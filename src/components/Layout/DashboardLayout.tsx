@@ -3,11 +3,11 @@ import { ReactNode, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { ClockWarning } from "./ClockWarning";
 import { Sidebar } from "@/components/Navigation/Sidebar";
-import { Bell, Menu, Search } from "lucide-react";
+import { Menu, Search } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { TaskBell } from "./TaskBell";
 import { UserProfileDropdown } from "./UserProfileDropdown";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -53,42 +53,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
           <div className="flex items-center gap-1 ml-auto">
             <ThemeToggle />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="relative text-muted-foreground hover:text-foreground">
-                  <Bell className="h-4 w-4" />
-                  <span className="absolute top-1.5 right-1.5 bg-primary text-primary-foreground text-[13px] font-semibold rounded-full h-4 w-4 flex items-center justify-center">
-                    3
-                  </span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-72">
-                <DropdownMenuLabel>Notifications</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="cursor-pointer">
-                  <div className="flex flex-col gap-1">
-                    <p className="font-medium">Quality Alert: Batch 452A</p>
-                    <p className="text-xs text-muted-foreground">10 minutes ago</p>
-                  </div>
-                </DropdownMenuItem>
-                <DropdownMenuItem className="cursor-pointer">
-                  <div className="flex flex-col gap-1">
-                    <p className="font-medium">Inventory Low: SKU-78452</p>
-                    <p className="text-xs text-muted-foreground">35 minutes ago</p>
-                  </div>
-                </DropdownMenuItem>
-                <DropdownMenuItem className="cursor-pointer">
-                  <div className="flex flex-col gap-1">
-                    <p className="font-medium">New PO Approval Required</p>
-                    <p className="text-xs text-muted-foreground">1 hour ago</p>
-                  </div>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="cursor-pointer justify-center text-primary">
-                  View all notifications
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <TaskBell />
 
             <UserProfileDropdown />
           </div>

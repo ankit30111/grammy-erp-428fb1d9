@@ -1,5 +1,5 @@
 
-import { Home, Plus, Wrench, Calendar, Package, BarChart2, Layers, ClipboardCheck, DollarSign, Users, FileText, UserPlus, Building2, MessageSquare, CheckSquare, Lightbulb, Container, ShieldCheck, Boxes, FileSpreadsheet } from "lucide-react";
+import { Home, Plus, Wrench, Calendar, Package, BarChart2, Layers, ClipboardCheck, DollarSign, Users, FileText, UserPlus, Building2, MessageSquare, CheckSquare, Lightbulb, Container, ShieldCheck, Boxes, FileSpreadsheet, ListTodo } from "lucide-react";
 
 interface NavigationSubItem {
   to: string;
@@ -22,6 +22,7 @@ export interface NavigationItem {
 
 export const navigationItems: NavigationItem[] = [
   { to: "/dashboard", icon: <Home size={18} />, label: "Dashboard", group: "OVERVIEW" },
+  { to: "/my-tasks", icon: <ListTodo size={18} />, label: "My Tasks", group: "OVERVIEW" },
   { to: "/approvals", icon: <CheckSquare size={18} />, label: "Approvals", group: "OVERVIEW", module: "approvals" },
   // Commerce bundle: purchase + planning + sales + imports
   { to: "/projection", icon: <Plus size={18} />, label: "Add Projection", group: "COMMERCE", module: "commerce" },

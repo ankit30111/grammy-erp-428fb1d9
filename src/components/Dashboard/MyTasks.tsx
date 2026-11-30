@@ -4,10 +4,10 @@ import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 
-interface Task { key: string; area: string; title: string; waiting: number; oldest: string | null; link: string }
+export interface Task { key: string; area: string; title: string; waiting: number; oldest: string | null; link: string }
 
 /** Days between a date and today, in words. */
-const age = (iso: string | null) => {
+export const age = (iso: string | null) => {
   if (!iso) return "";
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const days = Math.round((today.getTime() - new Date(iso.slice(0, 10) + "T00:00:00").getTime()) / 86_400_000);

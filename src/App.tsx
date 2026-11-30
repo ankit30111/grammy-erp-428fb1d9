@@ -43,6 +43,7 @@ import SalesDashboard from "@/pages/dashboards/SalesDashboard";
 import HRDashboard from "@/pages/dashboards/HRDashboard";
 import GRN from "./pages/GRN";
 import Approvals from "./pages/Approvals";
+import MyTasksPage from "./pages/MyTasksPage";
 import PurchaseDiscrepancies from "./pages/PurchaseDiscrepancies";
 import { AuthGuard } from "@/components/Auth/AuthGuard";
 import { ModuleGuard } from "@/components/Auth/ModuleGuard";
@@ -75,6 +76,12 @@ function App() {
               </AuthGuard>
             } />
             
+            <Route path="/my-tasks" element={
+              <AuthGuard>
+                <MyTasksPage />
+              </AuthGuard>
+            } />
+
             <Route path="/dashboard/ppc" element={
               <AuthGuard>
                 <PPCDashboard />
