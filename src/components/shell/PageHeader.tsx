@@ -51,7 +51,7 @@ export function PageHeader({
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="truncate text-[18px] font-semibold uppercase tracking-[0.085em] text-foreground">{title}</h1>
+          <h1 className="break-words text-[17px] font-semibold uppercase tracking-[0.085em] text-foreground sm:truncate sm:text-[18px]">{title}</h1>
 
         </div>
         {(meta || actions) && (

@@ -7,8 +7,10 @@ import { SidebarFooter } from "./SidebarFooter";
 import { navigationItems, managementItems, NavigationItem } from "./navigationConfig";
 import { useAuth } from "@/contexts/AuthContext";
 
-export function Sidebar() {
-  const [collapsed, setCollapsed] = useState(false);
+/** inDrawer: shown inside the slide-over menu on phones and tablets: full width, never collapsed. */
+export function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
+  const [collapsedState, setCollapsed] = useState(false);
+  const collapsed = inDrawer ? false : collapsedState;
   const { isAdmin, canAccessModule } = useAuth();
 
   const allowedTabs: string[] = [];
@@ -40,11 +42,12 @@ export function Sidebar() {
   return (
     <div
       className={cn(
-        "bg-sidebar h-screen flex flex-col transition-all duration-300 border-r border-sidebar-border",
-        collapsed ? "w-16" : "w-64"
+        "bg-sidebar flex flex-col transition-all duration-300 border-r border-sidebar-border",
+        inDrawer ? "h-full w-full" : "h-screen",
+        !inDrawer && (collapsed ? "w-16" : "w-64")
       )}
     >
-      <SidebarHeader collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
+      <SidebarHeader collapsed={collapsed} onToggle={inDrawer ? undefined : () => setCollapsed(!collapsed)} />
 
       <nav className="flex-1 py-3 px-2 space-y-4 overflow-y-auto">
         {grouped.map(([group, items]) => (

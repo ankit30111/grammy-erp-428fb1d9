@@ -336,8 +336,8 @@ const CAPA = () => {
             <Card>
               <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between space-y-2 sm:space-y-0">
                 <CardTitle>Vendor CAPAs</CardTitle>
-                <div className="flex items-center gap-2">
-                  <div className="relative w-64">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                  <div className="relative w-full sm:w-64">
                     <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input 
                       placeholder="Search vendor CAPAs..." 

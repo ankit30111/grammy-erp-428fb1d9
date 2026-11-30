@@ -38,8 +38,9 @@ const blank: ContainerForm = {
 /** The stage line: every stage with the date it was reached. */
 export function StageTrack({ container, compact }: { container: ImportContainer; compact?: boolean }) {
   const at = stageIndex(container.current_status);
-  return (
-    <ol className={cn("flex", compact ? "gap-1" : "gap-0")}>
+  // On a narrow screen the eight stages scroll sideways inside their own strip.
+  const track = (
+    <ol className={cn("flex", compact ? "gap-1" : "min-w-[36rem] gap-0")}>
       {STAGES.map((s, i) => {
         const done = i <= at;
         if (compact) {
@@ -62,6 +63,7 @@ export function StageTrack({ container, compact }: { container: ImportContainer;
       })}
     </ol>
   );
+  return compact ? track : <div className="overflow-x-auto pb-1">{track}</div>;
 }
 
 export function ContainerDialog({ container, presetPoId, poLines, canEdit, onClose }: {

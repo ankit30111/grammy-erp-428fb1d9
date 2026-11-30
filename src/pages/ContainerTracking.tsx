@@ -37,12 +37,12 @@ export default function ContainerTracking() {
   const onTheWay = containers.filter((c) => c.current_status !== "AT_FACTORY");
   const { data: times = [] } = useContainerTimes();
   // Average days per leg, from containers that have completed that leg.
-  const avg = (key: "days_to_load" | "days_at_sea" | "days_port_to_factory" | "days_loaded_to_factory" | "days_late") => {
+  const avg = (key: "days_to_load" | "days_at_sea" | "days_in_customs" | "days_port_to_factory" | "days_loaded_to_factory" | "days_late") => {
     const v = times.map((t) => t[key]).filter((d): d is number => d != null);
     return v.length ? { days: Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10, n: v.length } : null;
   };
   const legs: [string, ReturnType<typeof avg>][] = [
-    ["Order to loading", avg("days_to_load")], ["At sea", avg("days_at_sea")], ["Port to factory", avg("days_port_to_factory")],
+    ["Order to loading", avg("days_to_load")], ["At sea", avg("days_at_sea")], ["In customs", avg("days_in_customs")], ["Port to factory", avg("days_port_to_factory")],
     ["Loading to factory", avg("days_loaded_to_factory")], ["Later than expected", avg("days_late")],
   ];
   const tabs = [
@@ -121,7 +121,7 @@ export default function ContainerTracking() {
           }))}
 
         {tab === "containers" && (
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-3 xl:grid-cols-6">
             {legs.map(([label, a]) => (
               <div key={label} className="bg-card px-3 py-2">
                 <div className="text-xs text-muted-foreground">{label}</div>

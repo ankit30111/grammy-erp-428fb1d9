@@ -7190,6 +7190,7 @@ export type Database = {
         | "IN_TRANSIT"
         | "INDIA_CUSTOM"
         | "ARRIVED"
+        | "PORTED_OUT"
         | "AT_FACTORY"
       dispatch_status:
         | "DRAFT"
@@ -7396,6 +7397,7 @@ export const Constants = {
         "IN_TRANSIT",
         "INDIA_CUSTOM",
         "ARRIVED",
+        "PORTED_OUT",
         "AT_FACTORY",
       ],
       dispatch_status: [

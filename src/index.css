@@ -130,6 +130,12 @@
     overflow-wrap: break-word;
   }
 
+  /* A grid cell may be narrower than its widest content: a wide table then scrolls inside its own
+     box instead of pushing the whole page wider than a phone or tablet screen. */
+  main .grid > * {
+    min-width: 0;
+  }
+
   .font-mono,
   code,
   kbd,
@@ -179,14 +185,17 @@
     padding: 2px;
     scrollbar-width: none;
     -ms-overflow-style: none;
+    scroll-snap-type: x proximity;
   }
   .pill-tabs::-webkit-scrollbar { display: none; }
 
   .pill-tab {
     position: relative;
     display: inline-flex;
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: 1 0 auto;
+    min-width: max-content;
+    white-space: nowrap;
+    scroll-snap-align: start;
     justify-content: center;
     text-align: center;
     align-items: center;

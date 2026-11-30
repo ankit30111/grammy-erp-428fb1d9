@@ -55,7 +55,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
     <Card>
       <CardContent className="space-y-3 pt-6">
         <div className="flex flex-wrap items-center gap-2">
-          <Input className="h-9 w-64" placeholder="Search no., serial, product, part, customer…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input className="h-9 w-full sm:w-64" placeholder="Search no., serial, product, part, customer…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select className={sel} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
             <option value="OPEN_ALL">All open</option>
             {Object.entries(COMPLAINT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label} ({counts[k] ?? 0})</option>)}

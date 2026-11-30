@@ -32,7 +32,7 @@ export function UserProfileDropdown() {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" className="gap-2 h-10">
           <User className="h-5 w-5" />
-          <div className="flex flex-col items-start">
+          <div className="hidden flex-col items-start md:flex">
             <span className="text-sm font-medium">{userProfile.full_name || userProfile.email}</span>
             <div className="flex items-center gap-1">
               {isAdmin && <Shield className="h-3 w-3 text-primary" />}

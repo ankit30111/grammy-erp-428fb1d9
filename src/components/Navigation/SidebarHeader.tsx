@@ -3,7 +3,8 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 interface SidebarHeaderProps {
   collapsed: boolean;
-  onToggle: () => void;
+  /** Absent in the phone/tablet menu, which closes with its own button. */
+  onToggle?: () => void;
 }
 
 export const SidebarHeader = ({ collapsed, onToggle }: SidebarHeaderProps) => {
@@ -21,13 +22,13 @@ export const SidebarHeader = ({ collapsed, onToggle }: SidebarHeaderProps) => {
           G
         </div>
       )}
-      <button
+      {onToggle && <button
         onClick={onToggle}
         className="ml-auto p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground/60 hover:text-sidebar-accent-foreground transition-colors"
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
       >
         {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-      </button>
+      </button>}
     </div>
   );
 };

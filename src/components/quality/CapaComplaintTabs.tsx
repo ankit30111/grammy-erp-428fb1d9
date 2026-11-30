@@ -49,7 +49,7 @@ export function PartAnalysisCapasTab() {
     <Card>
       <CardContent className="space-y-3 pt-6">
         <div className="flex flex-wrap items-center gap-2">
-          <Input className="h-9 w-72" placeholder="Search complaint, part, vendor, root cause…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input className="h-9 w-full sm:w-72" placeholder="Search complaint, part, vendor, root cause…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select className={sel} value={show} onChange={(e) => setShow(e.target.value as any)} aria-label="Show">
             <option value="all">All parts</option><option value="open">Not closed</option>
           </select>

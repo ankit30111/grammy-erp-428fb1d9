@@ -10,7 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
  */
 const db = supabase as any;
 
-export type ContainerStage = "ORDERED" | "LOADED" | "SHIPPED" | "IN_TRANSIT" | "INDIA_CUSTOM" | "ARRIVED" | "AT_FACTORY";
+export type ContainerStage = "ORDERED" | "LOADED" | "SHIPPED" | "IN_TRANSIT" | "ARRIVED" | "INDIA_CUSTOM" | "PORTED_OUT" | "AT_FACTORY";
 
 /** Stage, its label, and the column that holds the date it was reached. */
 export const STAGES: { id: ContainerStage; label: string; dateField: string }[] = [
@@ -18,8 +18,9 @@ export const STAGES: { id: ContainerStage; label: string; dateField: string }[] 
   { id: "LOADED", label: "Loaded", dateField: "loaded_date" },
   { id: "SHIPPED", label: "Shipped", dateField: "shipped_date" },
   { id: "IN_TRANSIT", label: "In transit", dateField: "in_transit_date" },
+  { id: "ARRIVED", label: "Arrived at port", dateField: "arrived_date" },
   { id: "INDIA_CUSTOM", label: "Indian customs", dateField: "india_custom_date" },
-  { id: "ARRIVED", label: "Customs cleared", dateField: "arrived_date" },
+  { id: "PORTED_OUT", label: "Ported out", dateField: "port_out_date" },
   { id: "AT_FACTORY", label: "At factory", dateField: "factory_arrival_date" },
 ];
 export const stageIndex = (s: ContainerStage) => STAGES.findIndex((x) => x.id === s);
@@ -46,7 +47,7 @@ export interface ImportContainer {
   invoice_number: string | null; invoice_amount: number | null; currency: string | null; freight_cost: number | null;
   planned_loaded: string | null; planned_factory: string | null; notes: string | null;
   ordered_date: string | null; loaded_date: string | null; shipped_date: string | null; in_transit_date: string | null;
-  india_custom_date: string | null; arrived_date: string | null; factory_arrival_date: string | null;
+  india_custom_date: string | null; arrived_date: string | null; port_out_date: string | null; factory_arrival_date: string | null;
   last_location: string | null; last_tracked_at: string | null; eta: string | null;
   created_at: string;
   lines: ContainerLine[];
@@ -100,7 +101,7 @@ export function useContainerEvents(containerId?: string | null) {
 
 export interface ContainerTimes {
   container_id: string; days_to_load: number | null; days_at_sea: number | null;
-  days_port_to_factory: number | null; days_loaded_to_factory: number | null; days_late: number | null;
+  days_in_customs: number | null; days_port_to_factory: number | null; days_loaded_to_factory: number | null; days_late: number | null;
 }
 
 /** Days each container took between stages, for the averages. */
@@ -108,7 +109,7 @@ export function useContainerTimes() {
   return useQuery({
     queryKey: ["import-times"],
     queryFn: async () => {
-      const { data, error } = await db.from("import_container_times").select("container_id, days_to_load, days_at_sea, days_port_to_factory, days_loaded_to_factory, days_late");
+      const { data, error } = await db.from("import_container_times").select("container_id, days_to_load, days_at_sea, days_in_customs, days_port_to_factory, days_loaded_to_factory, days_late");
       if (error) throw error;
       return (data ?? []) as ContainerTimes[];
     },
