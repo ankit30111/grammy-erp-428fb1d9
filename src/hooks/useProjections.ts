@@ -10,9 +10,11 @@ export const useProjections = () => {
         .select(
           `*,
            customers!customer_id ( id, name ),
-           parts!part_id ( id, name, part_code, uom )`,
+           parts!part_id ( id, name, part_code, uom, category, brand )`,
         )
-        .order("created_at", { ascending: false });
+        // Earliest delivery month first (Jan above Mar); same month in the order entered.
+        .order("month", { ascending: true })
+        .order("created_at", { ascending: true });
 
       if (error) throw error;
       return data || [];

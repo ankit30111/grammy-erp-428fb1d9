@@ -1,11 +1,11 @@
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Calendar, Clock, Plus, Edit, Trash2 } from "lucide-react";
+import { Plus, Edit, Trash2, Search, X } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { 
@@ -20,6 +20,11 @@ import { useCustomers } from "@/hooks/useCustomers";
 import { useFinishedGoodParts } from "@/hooks/useProducts";
 import { useProjections, useCreateProjection, useDeleteProjection } from "@/hooks/useProjections";
 import { EditProjectionDialog } from "@/components/Projections/EditProjectionDialog";
+import { useBrands, usePartCategories } from "@/hooks/usePartCategories";
+
+const ALL = "all";
+type Filters = { brand: string; category: string; month: string; customer: string; search: string };
+const NO_FILTERS: Filters = { brand: ALL, category: ALL, month: ALL, customer: ALL, search: "" };
 
 // Generate the next 12 months
 const generateMonths = () => {
@@ -53,7 +58,42 @@ const Projection = () => {
   const { data: customers, isLoading: customersLoading } = useCustomers();
   const { data: products, isLoading: productsLoading } = useFinishedGoodParts();
   const { data: projections, isLoading: projectionsLoading } = useProjections();
+  const { categories } = usePartCategories();
+  const { brands } = useBrands();
   const createProjection = useCreateProjection();
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const setFilter = (key: keyof Filters, value: string) => setFilters((f) => ({ ...f, [key]: value }));
+  const filtersOn = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
+
+  const brandName = (code?: string | null) => (code ? brands.find((b) => b.letter === code)?.name ?? code : "");
+  const categoryName = (code?: string | null) => (code ? categories.find((c) => c.prefix === code)?.name ?? code : "");
+
+  // Filter choices come from the projections themselves, so every choice shows at least one row.
+  const options = useMemo(() => {
+    const rows = (projections ?? []) as any[];
+    const uniq = (vals: (string | null | undefined)[]) => [...new Set(vals.filter(Boolean) as string[])];
+    return {
+      brands: uniq(rows.map((r) => r.parts?.brand)).sort(),
+      categories: uniq(rows.map((r) => r.parts?.category)).sort(),
+      months: uniq(rows.map((r) => String(r.month ?? "").slice(0, 7))).sort(),
+      customers: uniq(rows.map((r) => r.customers?.id)).map((id) => ({ id, name: rows.find((r) => r.customers?.id === id)?.customers?.name ?? "" }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  }, [projections]);
+
+  // Earliest month first (the list arrives in that order); within a month, by finished good code.
+  const shown = useMemo(() => {
+    const q = filters.search.trim().toLowerCase();
+    return ((projections ?? []) as any[])
+      .filter((r) =>
+        (filters.brand === ALL || r.parts?.brand === filters.brand) &&
+        (filters.category === ALL || r.parts?.category === filters.category) &&
+        (filters.month === ALL || String(r.month ?? "").startsWith(filters.month)) &&
+        (filters.customer === ALL || r.customers?.id === filters.customer) &&
+        (!q || `${r.parts?.part_code ?? ""} ${r.parts?.name ?? ""}`.toLowerCase().includes(q)))
+      .sort((a, b) => String(a.month).localeCompare(String(b.month)) || String(a.parts?.part_code ?? "").localeCompare(String(b.parts?.part_code ?? "")));
+  }, [projections, filters]);
+  const shownQty = shown.reduce((n, r) => n + (Number(r.quantity) || 0), 0);
   const deleteProjection = useDeleteProjection();
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -249,29 +289,82 @@ const Projection = () => {
         </Card>
 
         <Card>
-          <CardHeader>
-            <CardTitle>Current Projections</CardTitle>
+          <CardHeader className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <CardTitle>Current Projections</CardTitle>
+              {!projectionsLoading && (
+                <span className="text-sm text-muted-foreground">
+                  {shown.length} of {projections?.length ?? 0} · {shownQty.toLocaleString("en-IN")} pcs
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))_auto]">
+              <div className="relative col-span-2 sm:col-span-3 lg:col-span-1">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input className="pl-9" placeholder="Search code or name" value={filters.search}
+                  onChange={(e) => setFilter("search", e.target.value)} aria-label="Search finished good" />
+              </div>
+              <Select value={filters.brand} onValueChange={(v) => setFilter("brand", v)}>
+                <SelectTrigger aria-label="Brand"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All brands</SelectItem>
+                  {options.brands.map((b) => <SelectItem key={b} value={b}>{brandName(b)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={filters.category} onValueChange={(v) => setFilter("category", v)}>
+                <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All categories</SelectItem>
+                  {options.categories.map((c) => <SelectItem key={c} value={c}>{categoryName(c)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={filters.month} onValueChange={(v) => setFilter("month", v)}>
+                <SelectTrigger aria-label="Month"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All months</SelectItem>
+                  {options.months.map((m) => <SelectItem key={m} value={m}>{formatMonth(`${m}-01`)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={filters.customer} onValueChange={(v) => setFilter("customer", v)}>
+                <SelectTrigger aria-label="Customer"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All customers</SelectItem>
+                  {options.customers.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Button variant="ghost" className="col-span-2 sm:col-span-1" disabled={!filtersOn} onClick={() => setFilters(NO_FILTERS)}>
+                <X className="mr-1 h-4 w-4" /> Clear
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             {projectionsLoading ? (
               <div className="text-center py-4">Loading projections...</div>
             ) : (
-              <Table>
+              <div className="overflow-x-auto">
+              <Table className="min-w-[52rem] [&_td]:px-3 [&_th]:px-3">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Customer</TableHead>
-                    <TableHead>Finished Good</TableHead>
-                    <TableHead>Projected Qty</TableHead>
-                    <TableHead>Scheduled Qty</TableHead>
-                    <TableHead>Vouchered Qty</TableHead>
-                    <TableHead>Remaining Qty</TableHead>
+                    <TableHead className="min-w-[9rem]">Customer</TableHead>
+                    <TableHead className="min-w-[12rem]">Finished Good</TableHead>
+                    <TableHead className="text-right">Projected</TableHead>
+                    <TableHead className="text-right">Scheduled</TableHead>
+                    <TableHead className="text-right">Vouchered</TableHead>
+                    <TableHead className="text-right">Remaining</TableHead>
                     <TableHead>Month</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
+                    <TableHead className="w-24"><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {projections?.map((projection: any) => {
+                  {shown.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={9} className="py-6 text-center text-muted-foreground">
+                        {filtersOn ? "No projection matches these filters." : "No projections yet."}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {shown.map((projection: any) => {
                     const scheduledQty = Number(projection.scheduled_quantity) || 0;
                     const voucheredQty = Number(projection.vouchered_quantity) || 0;
                     const remainingQty = Math.max(0, Number(projection.quantity) - scheduledQty);
@@ -283,17 +376,22 @@ const Projection = () => {
                         </TableCell>
                         <TableCell>
                           {projection.parts?.part_code ? (
-                            <span className="font-mono text-xs bg-muted px-1 rounded mr-2">{projection.parts.part_code}</span>
+                            <span className="block w-fit whitespace-nowrap rounded bg-muted px-1 font-mono text-xs">{projection.parts.part_code}</span>
                           ) : null}
                           {projection.parts?.name}
+                          {(projection.parts?.category || projection.parts?.brand) && (
+                            <span className="block text-xs text-muted-foreground">
+                              {[categoryName(projection.parts?.category), brandName(projection.parts?.brand)].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
                         </TableCell>
-                        <TableCell>{Number(projection.quantity).toLocaleString()}</TableCell>
-                        <TableCell>{scheduledQty.toLocaleString()}</TableCell>
-                        <TableCell>{voucheredQty.toLocaleString()}</TableCell>
-                        <TableCell className={remainingQty > 0 ? "text-warning font-medium" : "text-success"}>
-                          {remainingQty.toLocaleString()}
+                        <TableCell className="text-right tabular-nums">{Number(projection.quantity).toLocaleString("en-IN")}</TableCell>
+                        <TableCell className="text-right tabular-nums">{scheduledQty.toLocaleString("en-IN")}</TableCell>
+                        <TableCell className="text-right tabular-nums">{voucheredQty.toLocaleString("en-IN")}</TableCell>
+                        <TableCell className={`text-right tabular-nums ${remainingQty > 0 ? "text-warning font-medium" : "text-success"}`}>
+                          {remainingQty.toLocaleString("en-IN")}
                         </TableCell>
-                        <TableCell>{formatMonth(projection.month)}</TableCell>
+                        <TableCell className="whitespace-nowrap">{formatMonth(projection.month)}</TableCell>
                         <TableCell>
                           <span className={`px-2 py-1 rounded-full text-xs ${
                             projection.status === "New" ? "bg-accent text-primary" : 
@@ -304,17 +402,21 @@ const Projection = () => {
                           </span>
                         </TableCell>
                         <TableCell>
-                          <div className="flex gap-2">
+                          <div className="flex justify-end gap-1.5">
                             <Button
-                              size="sm"
+                              size="icon"
                               variant="outline"
+                              className="h-8 w-8"
+                              aria-label="Edit projection"
                               onClick={() => handleEditProjection(projection)}
                             >
                               <Edit className="h-4 w-4" />
                             </Button>
                             <Button
-                              size="sm"
+                              size="icon"
                               variant="outline"
+                              className="h-8 w-8"
+                              aria-label="Delete projection"
                               onClick={() => handleDeleteProjection(projection.id)}
                             >
                               <Trash2 className="h-4 w-4" />
@@ -326,6 +428,7 @@ const Projection = () => {
                   })}
                 </TableBody>
               </Table>
+              </div>
             )}
           </CardContent>
         </Card>
