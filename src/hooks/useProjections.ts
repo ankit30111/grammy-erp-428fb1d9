@@ -10,7 +10,7 @@ export const useProjections = () => {
         .select(
           `*,
            customers!customer_id ( id, name ),
-           parts!part_id ( id, name, part_code, uom, category, brand )`,
+           parts!part_id ( id, name, part_code, uom, category, brand, model:model_id ( part_code, name ) )`,
         )
         // Earliest delivery month first (Jan above Mar); same month in the order entered.
         .order("month", { ascending: true })

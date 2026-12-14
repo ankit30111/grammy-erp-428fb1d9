@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,6 +20,7 @@ import { useCustomers } from "@/hooks/useCustomers";
 import { useFinishedGoodParts } from "@/hooks/useProducts";
 import { useProjections, useCreateProjection, useDeleteProjection } from "@/hooks/useProjections";
 import { EditProjectionDialog } from "@/components/Projections/EditProjectionDialog";
+import { ProjectionGrid } from "@/components/Projections/ProjectionGrid";
 import { useBrands, usePartCategories } from "@/hooks/usePartCategories";
 
 const ALL = "all";
@@ -62,10 +63,11 @@ const Projection = () => {
   const { brands } = useBrands();
   const createProjection = useCreateProjection();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [view, setView] = useState<"grid" | "list">("grid");
   const setFilter = (key: keyof Filters, value: string) => setFilters((f) => ({ ...f, [key]: value }));
   const filtersOn = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
 
-  const brandName = (code?: string | null) => (code ? brands.find((b) => b.letter === code)?.name ?? code : "");
+  const brandName = useCallback((code?: string | null) => (code ? brands.find((b) => b.letter === code)?.name ?? code : ""), [brands]);
   const categoryName = (code?: string | null) => (code ? categories.find((c) => c.prefix === code)?.name ?? code : "");
 
   // Filter choices come from the projections themselves, so every choice shows at least one row.
@@ -290,8 +292,18 @@ const Projection = () => {
 
         <Card>
           <CardHeader className="space-y-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <CardTitle>Current Projections</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <CardTitle>Current Projections</CardTitle>
+                <div className="pill-tabs w-auto" role="tablist" aria-label="View">
+                  {(["grid", "list"] as const).map((v) => (
+                    <button key={v} type="button" role="tab" aria-selected={view === v}
+                      className={`pill-tab ${view === v ? "active" : ""}`} onClick={() => setView(v)}>
+                      {v === "grid" ? "Model × month" : "List"}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {!projectionsLoading && (
                 <span className="text-sm text-muted-foreground">
                   {shown.length} of {projections?.length ?? 0} · {shownQty.toLocaleString("en-IN")} pcs
@@ -340,6 +352,9 @@ const Projection = () => {
           <CardContent>
             {projectionsLoading ? (
               <div className="text-center py-4">Loading projections...</div>
+            ) : view === "grid" && shown.length > 0 ? (
+              <ProjectionGrid rows={shown} brandName={brandName}
+                onOpen={(partCode, month) => { setFilters({ ...NO_FILTERS, search: partCode, month }); setView("list"); }} />
             ) : (
               <div className="overflow-x-auto">
               <Table className="min-w-[52rem] [&_td]:px-3 [&_th]:px-3">
