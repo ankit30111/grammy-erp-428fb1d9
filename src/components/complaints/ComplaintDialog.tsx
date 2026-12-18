@@ -13,6 +13,10 @@ import {
   useCanHandleComplaints, useComplaint, useComplaintMutations, openComplaintDoc,
 } from "@/hooks/useComplaints";
 import { flattenBom } from "./ComplaintReceiptForm";
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
@@ -38,6 +42,9 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
   const bomParts = useMemo(() => flattenBom(tree).sort((a, b) => a.part_code.localeCompare(b.part_code, "en", { numeric: true })), [tree]);
   const [pick, setPick] = useState({ part_id: "", quantity: "1", problem: "" });
   const [resolution, setResolution] = useState<string | null>(null);
+  const { canApprove } = usePermissions();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteReason, setDeleteReason] = useState("");
 
   const st = c ? COMPLAINT_STATUS[c.status] ?? { label: c.status, tone: "outline" as const } : null;
   const openParts = (c?.partRows ?? []).filter((p: any) => p.status !== "CLOSED").length;
@@ -52,6 +59,12 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
                 <DialogTitle className="font-mono">{c.complaint_number}</DialogTitle>
                 <Badge variant={st!.tone}>{st!.label}</Badge>
                 <span className="text-sm text-muted-foreground">{closed ? `closed ${fmtDate(c.resolved_at)}` : `${ageDays(c.received_date)} days open`}</span>
+                {canApprove && (
+                  <Button variant="ghost" size="sm" className="ml-auto text-destructive hover:bg-destructive-wash hover:text-destructive"
+                          onClick={() => { setDeleteReason(""); setDeleting(true); }}>
+                    <Trash2 className="mr-1 h-4 w-4" /> Delete
+                  </Button>
+                )}
               </div>
               <DialogDescription>
                 {c.customer?.name} · <span className="font-mono">{c.product?.part_code}</span> {c.product?.name}
@@ -197,6 +210,28 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
           </>
         )}
       </DialogContent>
+      <AlertDialog open={deleting} onOpenChange={(o) => !o && setDeleting(false)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {c?.complaint_number}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The complaint and its {c?.partRows?.length ?? 0} analysed part(s) are removed for good. The audit log keeps a copy with your name and reason.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-1">
+            <Label htmlFor="delete-reason">Reason</Label>
+            <Textarea id="delete-reason" rows={2} value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)}
+                      placeholder="Entered twice, wrong customer, test entry…" />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button variant="destructive" disabled={!deleteReason.trim() || m.deleteComplaint.isPending}
+                    onClick={() => m.deleteComplaint.mutate({ id, reason: deleteReason.trim() }, { onSuccess: () => { setDeleting(false); onClose(); } })}>
+              {m.deleteComplaint.isPending ? "Deleting…" : "Delete complaint"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

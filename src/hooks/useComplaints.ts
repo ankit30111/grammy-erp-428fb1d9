@@ -190,7 +190,18 @@ export function useComplaintMutations() {
     onError: fail,
   });
 
-  return { createReceipt, updateComplaint, sendParts, updatePart, removePart };
+  /** Admin / Management only, with a reason; the audit log keeps the deleted record. */
+  const deleteComplaint = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const { data, error } = await db.rpc("complaint_delete", { p_id: id, p_reason: reason });
+      if (error) throw error;
+      return data as string;
+    },
+    onSuccess: (no) => { refresh(); toast.success(`${no} deleted`); },
+    onError: fail,
+  });
+
+  return { createReceipt, updateComplaint, sendParts, updatePart, removePart, deleteComplaint };
 }
 
 /** RCA / CAPA documents of a complaint part, kept with the IQC reports. */

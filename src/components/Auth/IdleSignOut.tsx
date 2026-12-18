@@ -8,12 +8,12 @@ import {
 } from "@/components/ui/alert-dialog";
 
 /**
- * Signs the person out after 10 minutes with no activity (mouse, keyboard,
+ * Signs the person out after 20 minutes with no activity (mouse, keyboard,
  * touch, scroll) in any ERP tab of this browser. A warning shows for the last
  * minute with a button to stay signed in. A shared PC on the floor is not left
  * open under someone's name.
  */
-export const IDLE_LIMIT_MS = 10 * 60_000;
+export const IDLE_LIMIT_MS = 20 * 60_000;
 const WARN_BEFORE_MS = 60_000;
 const KEY = "erp-last-activity";
 
@@ -57,7 +57,7 @@ export function IdleSignOut() {
         setLeftMs(null);
         await signOut();
         navigate("/", { replace: true });
-        toast.info("Signed out after 10 minutes without activity. Sign in again to continue.");
+        toast.info("Signed out after 20 minutes without activity. Sign in again to continue.");
         return;
       }
       setLeftMs(left <= WARN_BEFORE_MS ? left : null);
