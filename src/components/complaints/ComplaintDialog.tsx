@@ -36,6 +36,8 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
   const canEdit = useCanHandleComplaints();
   const m = useComplaintMutations();
   const closed = c?.status === "CLOSED";
+  // Only the faulty part came back: no product for OQC to open, the part went straight to IQC.
+  const partsOnly = c?.receipt?.receipt_type === "FAULTY_PARTS_ONLY";
   const edit = canEdit && !closed;
 
   const { tree } = useBomTree(c?.part_id ?? undefined);
@@ -85,8 +87,8 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
               </div>
             </section>
 
-            {/* 2. OQC analysis */}
-            <section className="space-y-2">
+            {/* 2. OQC analysis (not for a faulty part received on its own) */}
+            {!partsOnly && <section className="space-y-2">
               <h3 className="text-sm font-semibold">OQC analysis</h3>
               {/* Columns share the width instead of fixed 12rem/14rem: a 26-character serial number
                   used to run out of its column and print over Cause. */}
@@ -113,11 +115,12 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
                     : <p className="whitespace-pre-wrap text-sm">{c.analysis ?? "—"}</p>}
                 </div>
               </div>
-            </section>
+            </section>}
 
             {/* 3. Faulty parts → IQC */}
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">Faulty parts sent to IQC</h3>
+              {partsOnly && <p className="text-xs text-muted-foreground">Only the faulty part was received, so it went straight to IQC.</p>}
               <div className="overflow-x-auto rounded-md border">
                 <Table>
                   <TableHeader>
@@ -153,7 +156,7 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
                           </div>
                         </TableCell>
                         <TableCell>
-                          {edit && p.status === "UNDER_ANALYSIS" && (
+                          {edit && !partsOnly && p.status === "UNDER_ANALYSIS" && (
                             <Button variant="ghost" size="icon" aria-label="Take back" title="Take back from IQC"
                                     onClick={() => m.removePart.mutate({ id: p.id, complaintId: id })}><Trash2 className="h-4 w-4" /></Button>
                           )}
@@ -163,7 +166,7 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
                   </TableBody>
                 </Table>
               </div>
-              {edit && (
+              {edit && (!partsOnly || !c.partRows.length) && (
                 <form className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_5rem_minmax(0,1.2fr)_auto]"
                       onSubmit={(e) => {
                         e.preventDefault();

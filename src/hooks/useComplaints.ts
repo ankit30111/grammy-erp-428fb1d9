@@ -18,7 +18,7 @@ const db = supabase as any;
 
 export const RECEIPT_TYPES = [
   { value: "COMPLETE_PRODUCTS", label: "Complete products", hint: "Units sent back by the customer" },
-  { value: "FAULTY_PARTS_ONLY", label: "Faulty parts only", hint: "Only the failed part came back" },
+  { value: "FAULTY_PARTS_ONLY", label: "Faulty parts only", hint: "Only the failed part came back: goes straight to IQC" },
   { value: "DATA_ONLY", label: "Data only", hint: "Photos, videos or a report, no material" },
 ] as const;
 export type ReceiptType = (typeof RECEIPT_TYPES)[number]["value"];
