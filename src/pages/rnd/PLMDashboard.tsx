@@ -55,7 +55,10 @@ const PLMDashboard = () => {
     <DashboardLayout>
       <PageHeader
         title="R&D"
-        actions={canEdit && <Button onClick={() => setOpen(true)}><Plus /> New product</Button>}
+        actions={<div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild><Link to="/rnd/ics">IC library</Link></Button>
+          {canEdit && <Button onClick={() => setOpen(true)}><Plus /> New product</Button>}
+        </div>}
       />
       <div className="space-y-4">
         <div className="grid grid-cols-3 md:grid-cols-6 gap-2">

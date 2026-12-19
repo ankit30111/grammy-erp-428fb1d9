@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TableEmpty } from "@/components/ui/table-state";
 import { VersionTree } from "@/components/Engineering/VersionTree";
 import { BaseSoftwareCard, BrandSoftwarePanel, BrandSoftwareSummary } from "@/components/PLM/Software";
+import { ModelIcsCard } from "@/components/PLM/ModelIcs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useBrands } from "@/hooks/usePartCategories";
 import { type BrandRow, type ModelVersionRow, latestReleased, useModel, useModelMutations, versionCmp } from "@/hooks/useModels";
@@ -137,6 +138,12 @@ export function ModelWorkspace({ code, fromRnd }: { code: string; fromRnd?: bool
       </Card>
 
       {fromRnd && <BaseSoftwareCard model={model} canEdit={canEdit} />}
+
+      <Card>
+        <CardContent className="p-4">
+          <ModelIcsCard modelId={model.id} canEdit={canEdit} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-2">

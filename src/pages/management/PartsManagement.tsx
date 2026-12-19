@@ -53,6 +53,7 @@ import { ApprovalBadge } from "@/components/Approvals/ApprovalBadge";
 import { PartDocButtons, PartDocumentInputs, PartPhotoPanel, docFilesToInput, type DocFiles } from "@/components/Parts/PartDocuments";
 import { PartCrsButton } from "@/components/Parts/ModelCrs";
 import { ModelSoftwarePanel } from "@/components/Parts/ModelSoftware";
+import { ModelIcsCard } from "@/components/PLM/ModelIcs";
 import { DownloadBomButton } from "@/components/BOM/DownloadBomButton";
 
 
@@ -833,6 +834,10 @@ const RawMaterialsManagement = () => {
                   </div>
                 </div>
 
+
+                {viewTier === "FINISHED" && viewModelId && (
+                  <div className="rounded-lg border p-4"><ModelIcsCard modelId={viewModelId} compact /></div>
+                )}
 
                 {viewTier !== "PURCHASE" && (
                   <div className="space-y-2">

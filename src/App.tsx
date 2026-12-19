@@ -49,6 +49,7 @@ import { AuthGuard } from "@/components/Auth/AuthGuard";
 import { ModuleGuard } from "@/components/Auth/ModuleGuard";
 import PLMDashboard from "./pages/rnd/PLMDashboard";
 import PLMProduct from "./pages/rnd/PLMProduct";
+import IcLibrary from "./pages/rnd/IcLibrary";
 import Models from "./pages/models/Models";
 import ModelDetail from "./pages/models/ModelDetail";
 
@@ -290,6 +291,11 @@ function App() {
             <Route path="/rnd" element={
               <AuthGuard>
                 <PLMDashboard />
+              </AuthGuard>
+            } />
+            <Route path="/rnd/ics" element={
+              <AuthGuard>
+                <IcLibrary />
               </AuthGuard>
             } />
             <Route path="/rnd/products/:code" element={
