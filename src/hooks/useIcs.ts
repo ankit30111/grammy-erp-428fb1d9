@@ -7,24 +7,35 @@ export const IC_BUCKET = "ic-datasheets";
 
 export interface Ic {
   id: string; ic_number: string; manufacturer: string | null; category: string; description: string | null;
-  datasheet_path: string | null; datasheet_name: string | null;
+  value_rating: string | null; datasheet_path: string | null; datasheet_name: string | null;
 }
-export interface IcWithUse extends Ic { uses: { id: string; alternate_of: string | null; model: { id: string; part_code: string; name: string } | null }[] }
+export interface IcWithUse extends Ic {
+  uses: { id: string; alternate_of: string | null; model: { id: string; part_code: string; name: string } | null }[];
+  pcbs: { id: string; alternate_of: string | null; pcb: { id: string; part_code: string; name: string } | null }[];
+}
+export interface PcbComponent {
+  id: string; pcb_part_id: string; component_id: string; alternate_of: string | null; quantity: number | null; positions: string | null; notes: string | null;
+  ic: Ic;
+}
 export interface ModelIc {
   id: string; model_id: string; ic_id: string; alternate_of: string | null; function: string | null; quantity: number | null; notes: string | null;
   ic: Ic;
 }
 
-/** The IC categories (BT, DSP, amplifier…), in their set order. */
-export function useIcCategories() {
+/** Component types (BT, DSP, amplifier… capacitor, resistor…), in their set order. is_ic marks IC types. */
+export function useIcCategoryRows() {
   return useQuery({
     queryKey: ["ic-categories"],
     queryFn: async () => {
-      const { data, error } = await db.from("ic_categories").select("name, sort").order("sort").order("name");
+      const { data, error } = await db.from("ic_categories").select("name, sort, is_ic").order("sort").order("name");
       if (error) throw error;
-      return (data ?? []).map((c: any) => c.name as string);
+      return (data ?? []) as { name: string; sort: number; is_ic: boolean }[];
     },
   });
+}
+export function useIcCategories(onlyIc?: boolean) {
+  const q = useIcCategoryRows();
+  return { ...q, data: (q.data ?? []).filter((c) => !onlyIc || c.is_ic).map((c) => c.name) };
 }
 
 /** Every IC in the library, with the models it is used in. */
@@ -33,7 +44,7 @@ export function useIcLibrary() {
     queryKey: ["ic-library"],
     queryFn: async () => {
       const { data, error } = await db.from("ics")
-        .select("*, uses:model_ics ( id, alternate_of, model:parts!model_ics_model_id_fkey ( id, part_code, name ) )")
+        .select("*, uses:model_ics ( id, alternate_of, model:parts!model_ics_model_id_fkey ( id, part_code, name ) ), pcbs:pcb_components ( id, alternate_of, pcb:parts!pcb_components_pcb_part_id_fkey ( id, part_code, name ) )")
         .order("ic_number");
       if (error) throw error;
       return (data ?? []) as IcWithUse[];
@@ -50,6 +61,19 @@ export function useModelIcs(modelId?: string | null) {
       const { data, error } = await db.from("model_ics").select("*, ic:ics ( * )").eq("model_id", modelId).order("created_at");
       if (error) throw error;
       return (data ?? []) as ModelIc[];
+    },
+  });
+}
+
+/** The components on one PCB (E-, EE- codes). */
+export function usePcbComponents(partId?: string | null) {
+  return useQuery({
+    queryKey: ["pcb-components", partId],
+    enabled: !!partId,
+    queryFn: async () => {
+      const { data, error } = await db.from("pcb_components").select("*, ic:ics ( * )").eq("pcb_part_id", partId).order("created_at");
+      if (error) throw error;
+      return (data ?? []) as PcbComponent[];
     },
   });
 }
@@ -74,6 +98,7 @@ export function useIcMutations() {
     qc.invalidateQueries({ queryKey: ["ic-library"] });
     qc.invalidateQueries({ queryKey: ["model-ics"] });
     qc.invalidateQueries({ queryKey: ["ic-categories"] });
+    qc.invalidateQueries({ queryKey: ["pcb-components"] });
   };
   const fail = (e: any) => toast.error(/ics_number_maker_uq|duplicate key/.test(e?.message ?? "") ? "That IC from that manufacturer is already in the library" : e?.message ?? "Could not save");
 
@@ -82,7 +107,7 @@ export function useIcMutations() {
     mutationFn: async ({ id, file, ...ic }: Partial<Ic> & { file?: File | null }) => {
       const row: Record<string, any> = {
         ic_number: ic.ic_number?.trim(), manufacturer: ic.manufacturer?.trim() || null, category: ic.category,
-        description: ic.description?.trim() || null,
+        description: ic.description?.trim() || null, value_rating: ic.value_rating?.trim() || null,
       };
       if (file) Object.assign(row, await uploadDatasheet(row.ic_number, file));
       const q = id ? db.from("ics").update(row).eq("id", id) : db.from("ics").insert(row);
@@ -95,8 +120,8 @@ export function useIcMutations() {
   });
 
   const addCategory = useMutation({
-    mutationFn: async (name: string) => {
-      const { error } = await db.from("ic_categories").insert({ name: name.trim() });
+    mutationFn: async ({ name, isIc }: { name: string; isIc: boolean }) => {
+      const { error } = await db.from("ic_categories").insert({ name: name.trim(), is_ic: isIc });
       if (error) throw error;
     },
     onSuccess: () => refresh(),
@@ -130,5 +155,23 @@ export function useIcMutations() {
     onError: fail,
   });
 
-  return { saveIc, addCategory, addToModel, updateLine, removeLine };
+  const addToPcb = useMutation({
+    mutationFn: async (row: { pcb_part_id: string; component_id: string; alternate_of?: string | null; quantity?: number | null; positions?: string | null }) => {
+      const { error } = await db.from("pcb_components").insert(row);
+      if (error) throw error;
+    },
+    onSuccess: () => { refresh(); toast.success("Component added"); },
+    onError: (e: any) => toast.error(/pcb_components_pcb_part_id_component_id_key|duplicate key/.test(e?.message ?? "") ? "That component is already on this PCB" : e?.message ?? "Could not add"),
+  });
+
+  const removePcbLine = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await db.from("pcb_components").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => refresh(),
+    onError: fail,
+  });
+
+  return { saveIc, addCategory, addToModel, updateLine, removeLine, addToPcb, removePcbLine };
 }

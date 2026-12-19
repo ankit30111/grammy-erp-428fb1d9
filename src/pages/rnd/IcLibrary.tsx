@@ -30,23 +30,23 @@ export default function IcLibrary() {
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return ics.filter((ic) => (cat === "all" || ic.category === cat) &&
-      (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.uses.map((u) => u.model?.part_code).join(" ")}`.toLowerCase().includes(s)));
+      (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.value_rating ?? ""} ${ic.uses.map((u) => u.model?.part_code).join(" ")} ${ic.pcbs.map((u) => u.pcb?.part_code).join(" ")}`.toLowerCase().includes(s)));
   }, [ics, q, cat]);
 
   return (
     <DashboardLayout>
-      <PageHeader title="IC library" breadcrumb={[{ label: "R&D", to: "/rnd" }, { label: "IC library" }]}
-        meta={<span>{ics.length} IC{ics.length === 1 ? "" : "s"}</span>}
-        actions={canEdit && <Button onClick={() => setEditing("new")}><Plus /> New IC</Button>} />
+      <PageHeader title="Component library" breadcrumb={[{ label: "R&D", to: "/rnd" }, { label: "Component library" }]}
+        meta={<span>{ics.length} component{ics.length === 1 ? "" : "s"}</span>}
+        actions={canEdit && <Button onClick={() => setEditing("new")}><Plus /> New component</Button>} />
       <Card>
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap gap-2">
             <div className="relative w-full sm:w-72">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className="pl-9" placeholder="IC number, manufacturer or product" value={q} onChange={(e) => setQ(e.target.value)} />
+              <Input className="pl-9" placeholder="Part number, make, value, product or PCB" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
             <select className={sel} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category">
-              <option value="all">All categories</option>
+              <option value="all">All types</option>
               {categories.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
@@ -54,8 +54,8 @@ export default function IcLibrary() {
             <Table className="min-w-[44rem]">
               <TableHeader>
                 <TableRow>
-                  <TableHead>IC</TableHead>
-                  <TableHead>Category</TableHead>
+                  <TableHead>Part number</TableHead>
+                  <TableHead>Type</TableHead>
                   <TableHead>Used in</TableHead>
                   <TableHead className="w-24">Datasheet</TableHead>
                   {canEdit && <TableHead className="w-12" />}
@@ -63,20 +63,23 @@ export default function IcLibrary() {
               </TableHeader>
               <TableBody>
                 {isLoading ? <TableRow><TableCell colSpan={5} className="text-muted-foreground">Loading…</TableCell></TableRow>
-                  : !shown.length ? <TableRow><TableCell colSpan={5} className="py-6 text-center text-muted-foreground">{ics.length ? "No IC matches." : "No ICs yet. Add them here or from a product in R&D."}</TableCell></TableRow>
+                  : !shown.length ? <TableRow><TableCell colSpan={5} className="py-6 text-center text-muted-foreground">{ics.length ? "Nothing matches." : "No components yet. Add them here, on a product in R&D, or on a PCB."}</TableCell></TableRow>
                   : shown.map((ic) => {
                     const mains = ic.uses.filter((u) => !u.alternate_of && u.model);
                     const alts = ic.uses.filter((u) => u.alternate_of && u.model);
                     return (
                       <TableRow key={ic.id} className="align-top">
                         <TableCell><span className="font-mono font-semibold">{ic.ic_number}</span>
-                          <span className="block text-xs text-muted-foreground">{ic.manufacturer ?? "maker not set"}</span>
+                          <span className="block text-xs text-muted-foreground">{[ic.value_rating, ic.manufacturer ?? "make not set"].filter(Boolean).join(" · ")}</span>
                           {ic.description && <span className="block max-w-xs whitespace-pre-wrap text-xs text-muted-foreground">{ic.description}</span>}</TableCell>
                         <TableCell className="whitespace-nowrap">{ic.category}</TableCell>
                         <TableCell className="text-sm">
-                          <span className="font-medium">{mains.length} product{mains.length === 1 ? "" : "s"}</span>
+                          {mains.length > 0 && <span className="font-medium">{mains.length} product{mains.length === 1 ? "" : "s"}</span>}
                           {mains.length > 0 && <span className="block font-mono text-xs">{mains.map((u) => u.model!.part_code).sort().join(", ")}</span>}
                           {alts.length > 0 && <span className="block text-xs text-muted-foreground">alternate in {alts.map((u) => u.model!.part_code).sort().join(", ")}</span>}
+                          {ic.pcbs.some((u) => u.pcb) && (
+                            <span className="block text-xs">On PCB{ic.pcbs.filter((u) => u.pcb).length === 1 ? "" : "s"}: <span className="font-mono">{[...new Set(ic.pcbs.filter((u) => u.pcb).map((u) => u.pcb!.part_code + (u.alternate_of ? " (alt)" : "")))].sort().join(", ")}</span></span>
+                          )}
                         </TableCell>
                         <TableCell>{ic.datasheet_path
                           ? <Button variant="link" className="h-auto p-0" onClick={() => openDatasheet(ic.datasheet_path!)}><FileText className="mr-1 h-4 w-4" />Open</Button>
@@ -88,15 +91,15 @@ export default function IcLibrary() {
               </TableBody>
             </Table>
           </div>
-          <p className="text-xs text-muted-foreground">ICs are put on a product in R&amp;D (product → Versions &amp; brands) or on the <Link className="underline" to="/models">Models</Link> page.</p>
+          <p className="text-xs text-muted-foreground">ICs are listed on a product in R&amp;D (Versions &amp; brands) or the <Link className="underline" to="/models">Models</Link> page; all components of a bought PCB on that PCB's part page (E- and EE- codes).</p>
         </CardContent>
       </Card>
       {editing && (
         <Dialog open onOpenChange={(o) => !o && setEditing(null)}>
           <DialogContent className="max-w-lg">
             <DialogHeader>
-              <DialogTitle>{editing === "new" ? "New IC" : `Edit ${editing.ic_number}`}</DialogTitle>
-              <DialogDescription>Changes apply to every product that uses this IC.</DialogDescription>
+              <DialogTitle>{editing === "new" ? "New component" : `Edit ${editing.ic_number}`}</DialogTitle>
+              <DialogDescription>Changes apply to every product and PCB that uses it.</DialogDescription>
             </DialogHeader>
             <IcForm initial={editing === "new" ? undefined : editing} onSaved={() => setEditing(null)} onCancel={() => setEditing(null)} />
           </DialogContent>

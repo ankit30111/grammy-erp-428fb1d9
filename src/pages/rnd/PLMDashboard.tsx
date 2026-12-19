@@ -56,7 +56,7 @@ const PLMDashboard = () => {
       <PageHeader
         title="R&D"
         actions={<div className="flex flex-wrap gap-2">
-          <Button variant="outline" asChild><Link to="/rnd/ics">IC library</Link></Button>
+          <Button variant="outline" asChild><Link to="/rnd/ics">Component library</Link></Button>
           {canEdit && <Button onClick={() => setOpen(true)}><Plus /> New product</Button>}
         </div>}
       />

@@ -4,9 +4,14 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableEmpty, TableSkeleton } from "@/components/ui/table-state";
-import { COMPLAINT_STATUS, VERDICTS, ageDays, causeLabel, fmtDate, useComplaints, useComplaintReceipts, receiptTypeLabel } from "@/hooks/useComplaints";
+import { COMPLAINT_STATUS, VERDICTS, ageDays, causeLabel, fmtDate, useComplaints, useComplaintReceipts, receiptTypeLabel, useCanHandleComplaints, useComplaintMutations } from "@/hooks/useComplaints";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useCustomers } from "@/hooks/useCustomers";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Download } from "lucide-react";
+import { Download, Pencil, Trash2 } from "lucide-react";
 import { ddmmyyyy, downloadBytes, writeWorkbook } from "@/lib/xlsxLite";
 import { cn } from "@/lib/utils";
 import { ComplaintDialog } from "./ComplaintDialog";
@@ -173,6 +178,10 @@ function downloadComplaintSheet(rows: any[]) {
 export function ComplaintReceiptsList() {
   const { data = [], isLoading } = useComplaintReceipts();
   const [openReceipt, setOpenReceipt] = useState<string | null>(null);
+  const canEdit = useCanHandleComplaints();
+  const { canApprove } = usePermissions();
+  const [editing, setEditing] = useState<any>(null);
+  const [deleting, setDeleting] = useState<any>(null);
   return (
     <Card>
       <CardContent className="space-y-3 pt-6">
@@ -187,6 +196,7 @@ export function ComplaintReceiptsList() {
                 <TableHead>Products</TableHead>
                 <TableHead className="text-right">Complaints</TableHead>
                 <TableHead className="text-right">Closed</TableHead>
+                {(canEdit || canApprove) && <TableHead className="w-20" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -208,6 +218,12 @@ export function ComplaintReceiptsList() {
                       <TableCell className="max-w-[20rem] truncate font-mono text-sm">{codes}</TableCell>
                       <TableCell className="text-right tabular-nums">{n}</TableCell>
                       <TableCell className="text-right tabular-nums">{closed}/{n}</TableCell>
+                      {(canEdit || canApprove) && (
+                        <TableCell className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                          {canEdit && <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Edit ${r.receipt_number}`} onClick={() => setEditing(r)}><Pencil className="h-4 w-4" /></Button>}
+                          {canApprove && <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label={`Delete ${r.receipt_number}`} onClick={() => setDeleting(r)}><Trash2 className="h-4 w-4" /></Button>}
+                        </TableCell>
+                      )}
                     </TableRow>
                   );
                 })}
@@ -216,6 +232,77 @@ export function ComplaintReceiptsList() {
         </div>
         {openReceipt && <ComplaintsList receiptId={openReceipt} />}
       </CardContent>
+      {editing && <ReceiptEditDialog receipt={editing} onClose={() => setEditing(null)} />}
+      {deleting && <ReceiptDeleteDialog receipt={deleting} onClose={() => { if (openReceipt === deleting.id) setOpenReceipt(null); setDeleting(null); }} />}
     </Card>
+  );
+}
+
+const field = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+
+/** Correct a receipt: customer, bill / DC reference, dates, notes. Its complaints follow. */
+function ReceiptEditDialog({ receipt, onClose }: { receipt: any; onClose: () => void }) {
+  const { data: customers = [] } = useCustomers();
+  const m = useComplaintMutations();
+  const [f, setF] = useState({
+    customer_id: receipt.customer_id ?? "", customer_reference: receipt.customer_reference ?? "",
+    receipt_date: receipt.receipt_date ?? "", purchase_date: receipt.purchase_date ?? "", notes: receipt.notes ?? "",
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Edit {receipt.receipt_number}</DialogTitle>
+          <DialogDescription>{receiptTypeLabel(receipt.receipt_type)} · products and quantities can't be changed here; delete the receipt and receive it again for that.</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); m.updateReceipt.mutate({ id: receipt.id, ...f }, { onSuccess: onClose }); }}>
+          <div><Label htmlFor="r-cust">Customer</Label>
+            <select id="r-cust" className={field} required value={f.customer_id} onChange={(e) => setF({ ...f, customer_id: e.target.value })}>
+              <option value="">Choose customer…</option>
+              {(customers as any[]).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select></div>
+          <div><Label htmlFor="r-ref">Bill / DC / reference</Label><Input id="r-ref" value={f.customer_reference} onChange={(e) => setF({ ...f, customer_reference: e.target.value })} /></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div><Label htmlFor="r-date">Received on</Label><Input id="r-date" type="date" required value={f.receipt_date} onChange={(e) => setF({ ...f, receipt_date: e.target.value })} /></div>
+            <div><Label htmlFor="r-pdate">Purchase date</Label><Input id="r-pdate" type="date" value={f.purchase_date} onChange={(e) => setF({ ...f, purchase_date: e.target.value })} /></div>
+          </div>
+          <div><Label htmlFor="r-notes">Notes</Label><Textarea id="r-notes" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={!f.customer_id || !f.receipt_date || m.updateReceipt.isPending}>{m.updateReceipt.isPending ? "Saving…" : "Save"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Admin / Management: delete a receipt and every complaint made from it, with a reason. */
+function ReceiptDeleteDialog({ receipt, onClose }: { receipt: any; onClose: () => void }) {
+  const m = useComplaintMutations();
+  const [reason, setReason] = useState("");
+  const n = receipt.complaints?.length ?? 0;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete {receipt.receipt_number}?</DialogTitle>
+          <DialogDescription>
+            The receipt and its {n} complaint{n === 1 ? "" : "s"} (with any parts sent to IQC) are removed for good. The audit log keeps a copy with your name and reason.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1">
+          <Label htmlFor="r-reason">Reason</Label>
+          <Textarea id="r-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Entered twice, wrong customer, test entry…" />
+        </div>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button variant="destructive" disabled={!reason.trim() || m.deleteReceipt.isPending}
+                  onClick={() => m.deleteReceipt.mutate({ id: receipt.id, reason: reason.trim() }, { onSuccess: onClose })}>
+            {m.deleteReceipt.isPending ? "Deleting…" : "Delete receipt"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -109,7 +109,7 @@ export function useComplaintReceipts() {
     queryKey: ["complaint-receipts"],
     queryFn: async () => {
       const { data, error } = await db.from("complaint_receipts")
-        .select("id, receipt_number, receipt_type, customer_reference, receipt_date, notes, created_at, customer:customers ( name, customer_code ), items:complaint_receipt_items ( quantity, symptom, part:parts!complaint_receipt_items_part_id_fkey ( part_code ) ), complaints:customer_complaints ( status )")
+        .select("id, receipt_number, receipt_type, customer_id, customer_reference, receipt_date, purchase_date, notes, created_at, customer:customers ( name, customer_code ), items:complaint_receipt_items ( quantity, symptom, part:parts!complaint_receipt_items_part_id_fkey ( part_code ) ), complaints:customer_complaints ( status )")
         .order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
       return data ?? [];
@@ -201,7 +201,32 @@ export function useComplaintMutations() {
     onError: fail,
   });
 
-  return { createReceipt, updateComplaint, sendParts, updatePart, removePart, deleteComplaint };
+  /** Quality: correct a receipt's customer, reference, dates and notes; its complaints follow. */
+  const updateReceipt = useMutation({
+    mutationFn: async (r: { id: string; customer_id: string; customer_reference: string; receipt_date: string; purchase_date: string; notes: string }) => {
+      const { data, error } = await db.rpc("complaint_receipt_update", {
+        p_id: r.id, p_customer_id: r.customer_id, p_reference: r.customer_reference, p_receipt_date: r.receipt_date,
+        p_purchase_date: r.purchase_date || null, p_notes: r.notes,
+      });
+      if (error) throw error;
+      return data as string;
+    },
+    onSuccess: (no) => { refresh(); qc.invalidateQueries({ queryKey: ["complaint"] }); toast.success(`${no} saved`); },
+    onError: fail,
+  });
+
+  /** Admin / Management: delete a receipt with its complaints, with a reason. */
+  const deleteReceipt = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const { data, error } = await db.rpc("complaint_receipt_delete", { p_id: id, p_reason: reason });
+      if (error) throw error;
+      return data as string;
+    },
+    onSuccess: (no) => { refresh(); toast.success(`${no} deleted`); },
+    onError: fail,
+  });
+
+  return { createReceipt, updateComplaint, sendParts, updatePart, removePart, deleteComplaint, updateReceipt, deleteReceipt };
 }
 
 /** RCA / CAPA documents of a complaint part, kept with the IQC reports. */

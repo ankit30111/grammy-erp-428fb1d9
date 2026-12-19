@@ -12,11 +12,14 @@ import { type Ic, type ModelIc, openDatasheet, useIcCategories, useIcLibrary, us
 
 const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
-/** Create or edit one IC of the library: number, manufacturer, category, datasheet. */
-export function IcForm({ initial, onSaved, onCancel }: { initial?: Partial<Ic>; onSaved: (ic: Ic) => void; onCancel?: () => void }) {
-  const { data: categories = [] } = useIcCategories();
+/**
+ * Create or edit one component of the library (an IC, capacitor, resistor…): part number, make,
+ * type, value / rating, datasheet. onlyIc offers only IC types (for a model's "ICs used").
+ */
+export function IcForm({ initial, onSaved, onCancel, onlyIc }: { initial?: Partial<Ic>; onSaved: (ic: Ic) => void; onCancel?: () => void; onlyIc?: boolean }) {
+  const { data: categories = [] } = useIcCategories(onlyIc);
   const m = useIcMutations();
-  const [f, setF] = useState({ ic_number: initial?.ic_number ?? "", manufacturer: initial?.manufacturer ?? "", category: initial?.category ?? "", description: initial?.description ?? "" });
+  const [f, setF] = useState({ ic_number: initial?.ic_number ?? "", manufacturer: initial?.manufacturer ?? "", category: initial?.category ?? "", description: initial?.description ?? "", value_rating: initial?.value_rating ?? "" });
   const [file, setFile] = useState<File | null>(null);
   const [newCat, setNewCat] = useState<string | null>(null);
   const ok = f.ic_number.trim() && f.category;
@@ -27,14 +30,15 @@ export function IcForm({ initial, onSaved, onCancel }: { initial?: Partial<Ic>; 
       m.saveIc.mutate({ id: initial?.id, ...f, file }, { onSuccess: (ic) => onSaved(ic) });
     }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div><Label htmlFor="ic-no">IC number</Label><Input id="ic-no" required value={f.ic_number} placeholder="e.g. ATS2853" onChange={(e) => setF({ ...f, ic_number: e.target.value })} /></div>
-        <div><Label htmlFor="ic-mfr">Manufacturer</Label><Input id="ic-mfr" value={f.manufacturer} placeholder="e.g. Actions" onChange={(e) => setF({ ...f, manufacturer: e.target.value })} /></div>
-        <div className="sm:col-span-2">
-          <Label htmlFor="ic-cat">Category</Label>
+        <div><Label htmlFor="ic-no">Part number</Label><Input id="ic-no" required value={f.ic_number} placeholder="e.g. ATS2853, EEU-FR1E102" onChange={(e) => setF({ ...f, ic_number: e.target.value })} /></div>
+        <div><Label htmlFor="ic-mfr">Make / brand</Label><Input id="ic-mfr" value={f.manufacturer} placeholder="e.g. Actions, Panasonic" onChange={(e) => setF({ ...f, manufacturer: e.target.value })} /></div>
+        <div><Label htmlFor="ic-val">Value / rating</Label><Input id="ic-val" value={f.value_rating} placeholder="e.g. 1000µF 25V, 10kΩ 1% 0603" onChange={(e) => setF({ ...f, value_rating: e.target.value })} /></div>
+        <div>
+          <Label htmlFor="ic-cat">Type</Label>
           {newCat === null ? (
             <select id="ic-cat" className={sel} required value={f.category}
                     onChange={(e) => e.target.value === "__new" ? setNewCat("") : setF({ ...f, category: e.target.value })}>
-              <option value="">What kind of IC is it?</option>
+              <option value="">{onlyIc ? "What kind of IC is it?" : "What kind of component is it?"}</option>
               {categories.map((c) => <option key={c} value={c}>{c}</option>)}
               <option value="__new">+ New category…</option>
             </select>
@@ -42,7 +46,7 @@ export function IcForm({ initial, onSaved, onCancel }: { initial?: Partial<Ic>; 
             <div className="flex gap-2">
               <Input autoFocus value={newCat} placeholder="New category name" onChange={(e) => setNewCat(e.target.value)} />
               <Button type="button" variant="outline" disabled={!newCat.trim() || m.addCategory.isPending}
-                      onClick={() => m.addCategory.mutate(newCat, { onSuccess: () => { setF({ ...f, category: newCat.trim() }); setNewCat(null); } })}>Add</Button>
+                      onClick={() => m.addCategory.mutate({ name: newCat, isIc: !!onlyIc }, { onSuccess: () => { setF({ ...f, category: newCat.trim() }); setNewCat(null); } })}>Add</Button>
               <Button type="button" variant="ghost" onClick={() => setNewCat(null)}>Cancel</Button>
             </div>
           )}
@@ -62,7 +66,7 @@ export function IcForm({ initial, onSaved, onCancel }: { initial?: Partial<Ic>; 
       </div>
       <DialogFooter className="gap-2">
         {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}
-        <Button type="submit" disabled={!ok || m.saveIc.isPending}><Upload className="mr-1 h-4 w-4" />{m.saveIc.isPending ? "Saving…" : initial?.id ? "Save IC" : "Save to library"}</Button>
+        <Button type="submit" disabled={!ok || m.saveIc.isPending}><Upload className="mr-1 h-4 w-4" />{m.saveIc.isPending ? "Saving…" : initial?.id ? "Save" : "Save to library"}</Button>
       </DialogFooter>
     </form>
   );
@@ -73,6 +77,7 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
   modelId: string; alternateFor?: ModelIc | null; existingIds: Set<string>; onClose: () => void;
 }) {
   const { data: library = [] } = useIcLibrary();
+  const { data: icTypes = [] } = useIcCategories(true);
   const m = useIcMutations();
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
@@ -81,8 +86,8 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
   const [qty, setQty] = useState("1");
   const found = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return library.filter((ic) => !existingIds.has(ic.id) && (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.category}`.toLowerCase().includes(s))).slice(0, 30);
-  }, [library, q, existingIds]);
+    return library.filter((ic) => icTypes.includes(ic.category) && !existingIds.has(ic.id) && (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.category}`.toLowerCase().includes(s))).slice(0, 30);
+  }, [library, q, existingIds, icTypes]);
 
   const add = () => picked && m.addToModel.mutate(
     { model_id: modelId, ic_id: picked.id, alternate_of: alternateFor?.id ?? null, function: alternateFor ? null : fn.trim() || null, quantity: alternateFor ? null : Number(qty) || 1 },
@@ -98,7 +103,7 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
           </DialogDescription>
         </DialogHeader>
         {creating ? (
-          <IcForm onSaved={(ic) => { setPicked(ic); setCreating(false); }} onCancel={() => setCreating(false)} />
+          <IcForm onlyIc onSaved={(ic) => { setPicked(ic); setCreating(false); }} onCancel={() => setCreating(false)} />
         ) : picked ? (
           <div className="space-y-3">
             <div className="rounded-md border px-3 py-2 text-sm">
@@ -157,7 +162,7 @@ export function ModelIcsCard({ modelId, canEdit, compact }: { modelId?: string |
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground"><Cpu className="h-4 w-4" /> ICs used</span>
         <div className="flex items-center gap-2">
-          <Link to="/rnd/ics" className="text-xs text-primary underline-offset-2 hover:underline">IC library</Link>
+          <Link to="/rnd/ics" className="text-xs text-primary underline-offset-2 hover:underline">Component library</Link>
           {canEdit && <Button size="sm" variant="outline" onClick={() => setAdding({ alternateFor: null })}><Plus className="mr-1 h-4 w-4" /> Add IC</Button>}
         </div>
       </div>

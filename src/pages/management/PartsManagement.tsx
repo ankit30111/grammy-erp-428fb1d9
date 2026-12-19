@@ -54,6 +54,7 @@ import { PartDocButtons, PartDocumentInputs, PartPhotoPanel, docFilesToInput, ty
 import { PartCrsButton } from "@/components/Parts/ModelCrs";
 import { ModelSoftwarePanel } from "@/components/Parts/ModelSoftware";
 import { ModelIcsCard } from "@/components/PLM/ModelIcs";
+import { PcbComponentsCard } from "@/components/PLM/PcbComponents";
 import { DownloadBomButton } from "@/components/BOM/DownloadBomButton";
 
 
@@ -834,6 +835,10 @@ const RawMaterialsManagement = () => {
                   </div>
                 </div>
 
+
+                {(viewMaterial.category === "E" || viewMaterial.category === "EE") && (
+                  <div className="rounded-lg border p-4"><PcbComponentsCard partId={viewMaterial.id} canEdit={canEditMasters || canApprove} /></div>
+                )}
 
                 {viewTier === "FINISHED" && viewModelId && (
                   <div className="rounded-lg border p-4"><ModelIcsCard modelId={viewModelId} compact /></div>

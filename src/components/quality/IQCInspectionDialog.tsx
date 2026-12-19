@@ -18,6 +18,7 @@ import { IQC_OUTCOME, type IqcVerdict } from "@/constants/iqcOutcome";
 import { DOC_ACCEPT } from "@/lib/uploads";
 import { useGrnPlans } from "@/hooks/useInspectionFlags";
 import { SamplePlanBox } from "./SamplePlanBox";
+import { PcbComponentsCard } from "@/components/PLM/PcbComponents";
 
 interface IQCInspectionDialogProps {
   grn: any;
@@ -210,6 +211,8 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
                   
                   <div className="p-4 space-y-4">
                     <SamplePlanBox entry={plans?.[item.id]} />
+                    {/* A bought PCB: the components and makes R&D recorded, to check the board against. */}
+                    <PcbComponentsCard partId={item.part_id} hideWhenEmpty />
                     <div>
                       <Label>Inspection Outcome</Label>
                       <RadioGroup
