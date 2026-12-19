@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { PartUnitFields, unitColumns, unitProblem, unitValueFromPart, type UnitValue } from "@/components/Parts/PartUnitFields";
 import { format } from "date-fns";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
@@ -348,6 +348,9 @@ const RawMaterialsManagement = () => {
   };
   // A BOM line opens that part in the same window; Back returns to the part it came from.
   const [viewTrail, setViewTrail] = useState<any[]>([]);
+  // Opening a BOM line (or going back) shows the new part from its top, not where the last one was scrolled to.
+  const viewScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { viewScrollRef.current?.scrollTo({ top: 0 }); }, [viewMaterial?.id]);
   const openBomPart = (partId: string) => {
     const part = rawMaterials.find((m: any) => m.id === partId);
     if (!part) { toast.error("That part is not in the parts list (it may be inactive)."); return; }
@@ -693,7 +696,7 @@ const RawMaterialsManagement = () => {
 
         {/* View Material Dialog */}
         <Dialog open={isViewDialogOpen} onOpenChange={(o) => { setIsViewDialogOpen(o); if (!o) setViewTrail([]); }}>
-          <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto">
+          <DialogContent ref={viewScrollRef} className="max-w-5xl max-h-[92vh] overflow-y-auto">
             <DialogHeader className="pr-8">
               {viewTrail.length > 0 && (
                 <Button variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground" onClick={viewBack}>
