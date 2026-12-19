@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
+import { usePermissions } from "@/hooks/usePermissions";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -11,7 +12,8 @@ import {
  * Signs the person out after 20 minutes with no activity (mouse, keyboard,
  * touch, scroll) in any ERP tab of this browser. A warning shows for the last
  * minute with a button to stay signed in. A shared PC on the floor is not left
- * open under someone's name.
+ * open under someone's name. Admin and Management are never signed out for
+ * inactivity (Ankit, 19 Dec 2026).
  */
 export const IDLE_LIMIT_MS = 20 * 60_000;
 const WARN_BEFORE_MS = 60_000;
@@ -26,6 +28,8 @@ const writeLast = (t: number) => {
 
 export function IdleSignOut() {
   const { user, signOut } = useAuth();
+  const { canApprove } = usePermissions();
+  const exempt = canApprove; // Admin and Management
   const navigate = useNavigate();
   const lastRef = useRef(Date.now());
   const [leftMs, setLeftMs] = useState<number | null>(null);
@@ -38,7 +42,7 @@ export function IdleSignOut() {
   }, []);
 
   useEffect(() => {
-    if (!user) { setLeftMs(null); return; }
+    if (!user || exempt) { setLeftMs(null); return; }
     signingOut.current = false;
     lastRef.current = Date.now();
     writeLast(lastRef.current);
@@ -57,7 +61,7 @@ export function IdleSignOut() {
         setLeftMs(null);
         await signOut();
         navigate("/", { replace: true });
-        toast.info("Signed out after 20 minutes without activity. Sign in again to continue.");
+        toast.info(`Signed out after ${IDLE_LIMIT_MS / 60_000} minutes without activity. Sign in again to continue.`);
         return;
       }
       setLeftMs(left <= WARN_BEFORE_MS ? left : null);
@@ -70,7 +74,7 @@ export function IdleSignOut() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [user, signOut, navigate, touch]);
+  }, [user, exempt, signOut, navigate, touch]);
 
   const stay = () => { lastRef.current = Date.now(); writeLast(lastRef.current); setLeftMs(null); };
 
@@ -80,7 +84,7 @@ export function IdleSignOut() {
         <AlertDialogHeader>
           <AlertDialogTitle>Still there?</AlertDialogTitle>
           <AlertDialogDescription>
-            No activity for 9 minutes. You will be signed out in {Math.ceil((leftMs ?? 0) / 1000)} seconds;
+            No activity for {Math.round((IDLE_LIMIT_MS - WARN_BEFORE_MS) / 60_000)} minutes. You will be signed out in {Math.ceil((leftMs ?? 0) / 1000)} seconds;
             anything not saved will be lost.
           </AlertDialogDescription>
         </AlertDialogHeader>
