@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Cpu, Download } from "lucide-react";
+import { Cpu, Download, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadSoftwareFile, fmtDay, fmtSize, shortSum, useSoftwareInProduction } from "@/hooks/useSoftwareReleases";
 
@@ -27,6 +30,7 @@ export function ModelSoftwarePanel({ partId, isModel }: { partId?: string | null
     },
   });
   const { data: sw, isLoading } = useSoftwareInProduction(codes.map((c: any) => c.id));
+  const [historyOpen, setHistoryOpen] = useState(false);
   if (!partId) return null;
   return (
     <div className="space-y-1.5">
@@ -58,8 +62,75 @@ export function ModelSoftwarePanel({ partId, isModel }: { partId?: string | null
             </div>
           );
         })}
+      {codes.length > 0 && (
+        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-primary" onClick={() => setHistoryOpen(true)}>
+          <History className="mr-1 h-3.5 w-3.5" /> Release History
+        </Button>
+      )}
       <p className="text-xs text-muted-foreground">Downloads the version in production. Older versions and testing are in R&D.</p>
+      {historyOpen && <ReleaseHistoryDialog codes={codes} onClose={() => setHistoryOpen(false)} />}
     </div>
+  );
+}
+
+/**
+ * Every approved software version of these brand codes, newest first, with what changed in each.
+ * Reading only: files of older versions are downloaded in R&D, where they are uploaded and tested.
+ */
+function ReleaseHistoryDialog({ codes, onClose }: { codes: { id: string; part_code: string }[]; onClose: () => void }) {
+  const ids = codes.map((c) => c.id);
+  const { data: rows = [], isLoading, error } = useQuery({
+    queryKey: ["software-release-notes", [...ids].sort().join(",")],
+    enabled: ids.length > 0,
+    queryFn: async () => {
+      const { data, error } = await db.from("software_release_notes")
+        .select("id, part_id, version, approved_at, activated_at, details, decision_note, status, bom_version, approved_by_name, in_production")
+        .in("part_id", ids);
+      if (error) throw error;
+      return (data ?? []) as any[];
+    },
+  });
+  const newest = (a: any, b: any) => String(b.activated_at ?? b.approved_at).localeCompare(String(a.activated_at ?? a.approved_at))
+    || String(b.version).localeCompare(String(a.version), "en", { numeric: true });
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Release History</DialogTitle>
+          <DialogDescription>Approved software versions and what changed in each. Older files are downloaded in R&amp;D.</DialogDescription>
+        </DialogHeader>
+        {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
+          : error ? <p className="text-sm text-destructive">{(error as any).message}</p>
+          : codes.map((c) => {
+            const list = rows.filter((r) => r.part_id === c.id).sort(newest);
+            return (
+              <section key={c.id} className="space-y-2">
+                {codes.length > 1 && <h3 className="font-mono text-sm font-semibold">{c.part_code}</h3>}
+                {!list.length ? <p className="text-sm text-muted-foreground">No approved software yet.</p> : (
+                  <ol className="space-y-2">
+                    {list.map((r) => (
+                      <li key={r.id} className="rounded-md border px-3 py-2 text-sm">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-semibold">v{r.version}</span>
+                          {r.in_production ? <Badge>In production</Badge>
+                            : r.status === "WITHDRAWN" ? <Badge variant="destructive">Withdrawn</Badge>
+                            : <Badge variant="secondary">Earlier version</Badge>}
+                          <span className="text-xs text-muted-foreground">
+                            Approved {fmtDay(r.approved_at)}{r.approved_by_name ? ` by ${r.approved_by_name}` : ""}{r.bom_version ? ` · BOM v${r.bom_version}` : ""}
+                          </span>
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap break-words">{r.details || <span className="text-muted-foreground">No change description given.</span>}</p>
+                        {r.decision_note && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">Approval note: {r.decision_note}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            );
+          })}
+      </DialogContent>
+    </Dialog>
   );
 }
 
