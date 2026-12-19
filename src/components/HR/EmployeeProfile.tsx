@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useEmployeeTraining } from "@/hooks/useTraining";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Edit, ImageOff, Maximize2, Printer } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -157,6 +158,7 @@ export function EmployeeProfile({ employee: e, onClose, onEdit, onCard, printing
               ["Salary", s.salary != null ? `₹${Number(s.salary).toLocaleString("en-IN")}` : null],
             ]} />
             {data && !data.ok && <p className="text-xs text-muted-foreground">IDs, bank details, phone and salary are shown to HR and Admin only.</p>}
+            <EmployeeTrainingSection employeeId={e.id} />
           </div>
 
           {/* right: photo + ID card */}
@@ -200,5 +202,49 @@ export function EmployeeProfile({ employee: e, onClose, onEdit, onCard, printing
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Training done by the employee (latest result per program) and the skills it gave. */
+function EmployeeTrainingSection({ employeeId }: { employeeId: string }) {
+  const { data, isLoading } = useEmployeeTraining(employeeId);
+  const training = (data?.training ?? []).sort((a: any, b: any) => String(b.session?.session_date ?? b.enrollment_date ?? "").localeCompare(String(a.session?.session_date ?? a.enrollment_date ?? "")));
+  const skills = data?.skills ?? [];
+  const today = new Date().toISOString().slice(0, 10);
+  const day = (d?: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("-") : "");
+  return (
+    <section className="space-y-2">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        Training{training.length ? ` · ${training.filter((t: any) => t.passed).length} of ${training.length} passed` : ""}
+      </h3>
+      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !training.length ? (
+        <p className="text-sm text-muted-foreground">No training recorded yet.</p>
+      ) : (
+        <ul className="divide-y rounded-md border text-sm">
+          {training.map((t: any) => (
+            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2">
+              <span className="min-w-0 flex-1 font-medium">{t.program?.program_name}</span>
+              <span className="text-xs text-muted-foreground">{day(t.session?.session_date ?? t.enrollment_date)}</span>
+              <span className="tabular-nums">{t.score != null ? `${Number(t.score)}/${Number(t.max_score)}` : ""}</span>
+              <Badge variant={t.passed ? "default" : t.passed === false ? "destructive" : "secondary"}>
+                {t.passed ? "Passed" : t.passed === false ? "Failed" : "Test pending"}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      {skills.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {skills.map((sk: any) => {
+            const expired = sk.certification_expiry && sk.certification_expiry < today;
+            return (
+              <Badge key={sk.id} variant={expired ? "destructive" : "secondary"} title={sk.certification_expiry ? `Valid till ${day(sk.certification_expiry)}` : "No expiry"}>
+                {sk.skill?.skill_name}{sk.certification_expiry ? ` · ${expired ? "expired" : "till"} ${day(sk.certification_expiry)}` : ""}
+              </Badge>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
