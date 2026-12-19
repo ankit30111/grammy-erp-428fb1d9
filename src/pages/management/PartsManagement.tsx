@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, Layers, FileText, Package, Upload, Edit, Trash2, Download, Eye, ExternalLink, Loader2, Check, ChevronsUpDown, ArrowUp, ArrowDown, ArrowUpDown, RotateCcw } from "lucide-react";
+import { Search, Plus, Layers, FileText, Package, Upload, Edit, Trash2, Download, Eye, ExternalLink, Loader2, Check, ChevronsUpDown, ArrowUp, ArrowDown, ArrowUpDown, RotateCcw, ArrowLeft } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TabBar } from "@/components/shell/TabBar";
 import { BOMBuilder } from "@/components/BOM/BOMBuilder";
@@ -340,8 +340,20 @@ const RawMaterialsManagement = () => {
   };
 
   const handleViewMaterial = (material: any) => {
+    setViewTrail([]);
     setViewMaterial(material);
     setIsViewDialogOpen(true);
+  };
+  // A BOM line opens that part in the same window; Back returns to the part it came from.
+  const [viewTrail, setViewTrail] = useState<any[]>([]);
+  const openBomPart = (partId: string) => {
+    const part = rawMaterials.find((m: any) => m.id === partId);
+    if (!part) { toast.error("That part is not in the parts list (it may be inactive)."); return; }
+    setViewTrail((t) => [...t, viewMaterial]);
+    setViewMaterial(part);
+  };
+  const viewBack = () => {
+    setViewTrail((t) => { const prev = t[t.length - 1]; if (prev) setViewMaterial(prev); return t.slice(0, -1); });
   };
 
   const handleVendorChange = (vendorId: string, checked: boolean) => {
@@ -678,9 +690,14 @@ const RawMaterialsManagement = () => {
         </Card>
 
         {/* View Material Dialog */}
-        <Dialog open={isViewDialogOpen} onOpenChange={setIsViewDialogOpen}>
+        <Dialog open={isViewDialogOpen} onOpenChange={(o) => { setIsViewDialogOpen(o); if (!o) setViewTrail([]); }}>
           <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto">
             <DialogHeader className="pr-8">
+              {viewTrail.length > 0 && (
+                <Button variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground" onClick={viewBack}>
+                  <ArrowLeft className="mr-1 h-4 w-4" /> Back to {viewTrail[viewTrail.length - 1]?.part_code}
+                </Button>
+              )}
               <DialogTitle className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="font-mono text-2xl font-semibold">{viewMaterial?.part_code}</span>
                 <span className="text-lg font-medium break-words">{viewMaterial?.name}</span>
@@ -765,14 +782,23 @@ const RawMaterialsManagement = () => {
                             </div>
                             <div className="space-y-1.5">
                               <Label className="text-sm font-medium text-muted-foreground">Vendors</Label>
-                              <div className="flex flex-wrap gap-2">
-                                {!viewMaterial.part_vendors?.length && <span className="text-sm text-muted-foreground">No vendor assigned</span>}
-                                {viewMaterial.part_vendors?.map((rv: any) => (
-                                  <Badge key={rv.id} variant={rv.is_primary ? "default" : "secondary"}>
-                                    {rv.vendors.vendor_code} · {rv.vendors.name}{rv.is_primary && " (Primary)"}
-                                  </Badge>
+                              {!viewMaterial.part_vendors?.length && <p className="text-sm text-muted-foreground">No vendor assigned</p>}
+                              <ul className="space-y-2">
+                                {[...(viewMaterial.part_vendors ?? [])].sort((a: any, b: any) => Number(b.is_primary) - Number(a.is_primary)).map((rv: any) => (
+                                  <li key={rv.id} className="rounded-md border px-3 py-2 text-sm">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-medium">{rv.vendors?.name}</span>
+                                      <span className="font-mono text-xs text-muted-foreground">{rv.vendors?.vendor_code}</span>
+                                      {rv.is_primary && <Badge>Primary</Badge>}
+                                    </div>
+                                    {(rv.vendors?.contact_person_name || rv.vendors?.contact_number || rv.vendors?.email || rv.vendors?.location) && (
+                                      <div className="mt-0.5 break-words text-xs text-muted-foreground">
+                                        {[rv.vendors?.contact_person_name, rv.vendors?.contact_number, rv.vendors?.email, rv.vendors?.location].filter(Boolean).join(" · ")}
+                                      </div>
+                                    )}
+                                  </li>
                                 ))}
-                              </div>
+                              </ul>
                             </div>
                           </div>
                         ) : (
@@ -821,7 +847,8 @@ const RawMaterialsManagement = () => {
                         )}
                       </div>
                     </div>
-                    <PartBomView partId={viewMaterial.id} />
+                    <p className="text-xs text-muted-foreground">Click a line to open that part: its specification, IQC checklist, vendors and other documents.</p>
+                    <PartBomView partId={viewMaterial.id} onOpenPart={openBomPart} />
                   </div>
                 )}
 

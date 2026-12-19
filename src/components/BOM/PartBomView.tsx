@@ -8,13 +8,21 @@ import { useBomLines, useBomTree, type BomTreeNode } from "@/hooks/useBOM";
  * Materials tab. A sub-assembly inside it is opened underneath its line, so a
  * finished good shows everything down to the purchased parts.
  */
-export const PartBomView = ({ partId }: { partId: string }) => {
+export const PartBomView = ({ partId, onOpenPart }: { partId: string; onOpenPart?: (partId: string) => void }) => {
   const { tree, isLoading } = useBomTree(partId);
+
+  // With onOpenPart, a line opens that part's own page (documents, vendors, specification).
+  const open = (n: BomTreeNode) => onOpenPart && ({
+    role: "button" as const, tabIndex: 0, title: `Open ${n.part_code}`,
+    className: "cursor-pointer hover:bg-accent focus-visible:bg-accent focus-visible:outline-none",
+    onClick: () => onOpenPart(n.part_id),
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenPart(n.part_id); } },
+  });
 
   const rows = (nodes: BomTreeNode[]): JSX.Element[] =>
     nodes.map((n) => (
       <Fragment key={`${n.bom_id}-${n.level}`}>
-        <TableRow>
+        <TableRow {...(open(n) || {})}>
           <TableCell className="font-mono whitespace-nowrap" style={{ paddingLeft: `${12 + n.level * 20}px` }}>
             {n.level > 0 && <span className="text-muted-foreground mr-1">└</span>}
             {n.part_code}

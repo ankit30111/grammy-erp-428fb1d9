@@ -99,7 +99,7 @@ export const useParts = () => {
       const { data, error } = await supabase
         .from("parts")
         .select(
-          `*, part_vendors ( id, is_primary, vendor_id, vendors ( id, name, vendor_code ) )`,
+          `*, part_vendors ( id, is_primary, vendor_id, vendors ( id, name, vendor_code, contact_person_name, contact_number, email, location ) )`,
         )
         // Models (JA-006) are product identities, kept on the Models page - not parts.
         .neq("source_type", "MODEL")
