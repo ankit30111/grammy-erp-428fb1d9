@@ -9,6 +9,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 
 import Auth from "./pages/Auth";
+import OAuthConsent from "./pages/OAuthConsent";
 import Index from "./pages/Index";
 import Quality from "./pages/Quality";
 import IQC from "./pages/quality/IQC";
@@ -69,6 +70,8 @@ function App() {
           <Routes>
             {/* Login page - no authentication required */}
             <Route path="/" element={<Auth />} />
+            {/* Connecting Claude to the ERP: the person logs in, then allows it to act as them. */}
+            <Route path="/oauth/consent" element={<OAuthConsent />} />
 
             {/* All other routes require authentication */}
             <Route path="/dashboard" element={

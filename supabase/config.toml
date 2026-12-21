@@ -2,3 +2,6 @@ project_id = "oacdhvmpkuadlyvvvbpq"
 
 [functions.temp-master-import]
 verify_jwt = false
+
+[functions.erp-mcp]
+verify_jwt = false
