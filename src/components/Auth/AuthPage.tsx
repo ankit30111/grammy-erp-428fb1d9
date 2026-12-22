@@ -13,7 +13,8 @@ export function AuthPage() {
     if (!loading && user) {
       // Coming from "Connect to Grammy ERP" (Claude): go back to that step after logging in.
       let next: string | null = null;
-      try { next = sessionStorage.getItem("erp-after-login"); sessionStorage.removeItem("erp-after-login"); } catch { /* ignore */ }
+      // The consent page clears it once it has opened: this effect can run more than once per login.
+      try { next = sessionStorage.getItem("erp-after-login"); } catch { /* ignore */ }
       navigate(next && next.startsWith("/oauth/consent?") ? next : "/dashboard", { replace: true });
     }
   }, [user, loading, navigate]);

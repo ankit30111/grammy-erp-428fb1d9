@@ -46,6 +46,7 @@ export default function OAuthConsent() {
       navigate("/", { replace: true });
       return;
     }
+    try { sessionStorage.removeItem(AFTER_LOGIN_KEY); } catch { /* ignore */ }
     if (!id) { setError("This link is missing its authorization id. Start the connection again from Claude."); return; }
     (async () => {
       const { data } = await supabase.auth.getSession();
