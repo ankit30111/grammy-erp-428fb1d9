@@ -28,7 +28,7 @@ const norm = (s: string) => s.trim().toUpperCase();
 function buildServer(db: Db, user: { id: string; email?: string }) {
   const mcp = new McpServer({
     name: "grammy-erp",
-    version: "1.0.0",
+    version: "1.1.0",
     schemaAdapter: (schema) => z.toJSONSchema(schema as z.ZodType),
   });
 
@@ -208,6 +208,65 @@ function buildServer(db: Db, user: { id: string; email?: string }) {
       if (error) return fail(`Not saved: ${error.message}`);
       return text({ saved: true, result: data, ...preview,
         note: (data as any)?.applied === false ? "Sent to Management as a change request (Approvals). The current BOM stays in use until approved." : "Live BOM updated." });
+    },
+  });
+
+  // Team tasks (My Tasks). The database lets only the task heads add or change tasks; anyone else
+  // gets their own tasks and may change status and remarks.
+  mcp.tool("list_team_tasks", {
+    description: "Tasks given to people in the ERP (My Tasks). A task head sees everybody's tasks, anyone else only their own.",
+    inputSchema: z.object({
+      owner: z.string().optional().describe("Part of the owner's name"),
+      include_closed: z.boolean().optional(),
+      meeting_id: z.string().optional().describe("Only tasks added from this meeting"),
+    }),
+    handler: async ({ owner, include_closed, meeting_id }) => {
+      let q = db.from("team_tasks").select("id, title, assignee_name, due_date, status, remarks, source, meeting_id, meeting_title, meeting_date").order("due_date", { ascending: true, nullsFirst: false }).limit(1000);
+      if (owner) q = q.ilike("assignee_name", `%${owner.trim()}%`);
+      if (!include_closed) q = q.neq("status", "CLOSED");
+      if (meeting_id) q = q.eq("meeting_id", meeting_id);
+      const { data, error } = await q;
+      if (error) return fail(error.message);
+      return text({ found: data?.length ?? 0, tasks: data });
+    },
+  });
+
+  mcp.tool("add_meeting_tasks", {
+    description:
+      "Add the action items of one meeting to My Tasks and assign them to their owners at once (task heads only). " +
+      "Safe to repeat: a task already added from the same meeting (same key), or already open for the same owner with the same title, is skipped. " +
+      "It only adds; it never changes or closes a task. Before calling, use list_team_tasks and leave out items that say the same as an open task in other words. " +
+      "Write titles in short plain English.",
+    inputSchema: z.object({
+      meeting_id: z.string().min(1).describe("Id of the meeting session, the same every time for that session"),
+      meeting_title: z.string().min(1),
+      meeting_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD, India time"),
+      tasks: z.array(z.object({
+        key: z.string().min(1).describe("The item's position in the meeting's action items, e.g. '0'"),
+        title: z.string().min(2).max(300),
+        owner: z.string().optional().describe("Full name as in the meeting, e.g. 'Akshay Malhotra'. Leave out if unclear"),
+        due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Only if a date was said"),
+        remarks: z.string().max(1000).optional(),
+      })).min(1).max(200),
+    }),
+    handler: async ({ meeting_id, meeting_title, meeting_date, tasks }) => {
+      const { data, error } = await db.rpc("team_tasks_import", { p_meeting_id: meeting_id, p_meeting_title: meeting_title, p_meeting_date: meeting_date, p_tasks: tasks });
+      if (error) return fail(`Not saved: ${error.message}`);
+      return text({ saved: true, ...(data as any) });
+    },
+  });
+
+  mcp.tool("update_team_task", {
+    description: "Change the status or remarks of one task. Close a task only when the person says it is done.",
+    inputSchema: z.object({
+      id: z.string().min(1).describe("Task id from list_team_tasks"),
+      status: z.enum(["OPEN", "IN_PROGRESS", "CLOSED"]),
+      remarks: z.string().max(1000).optional().describe("Replaces the remarks; leave out to keep them"),
+    }),
+    handler: async ({ id, status, remarks }) => {
+      const { error } = await db.rpc("team_task_progress", { p_id: id, p_status: status, p_remarks: remarks ?? null });
+      if (error) return fail(`Not saved: ${error.message}`);
+      return text({ saved: true });
     },
   });
 

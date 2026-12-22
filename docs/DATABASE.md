@@ -24,6 +24,8 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 | `audit_logs` | Who changed what and when, written by audit_state_transition triggers. | — |
 | `department_permissions` | Which app module a department may open. | departments |
 | `departments` | A department (Management, R&D, Store...). Rights come from department membership. | — |
+| `task_heads` | A person who may see, add and change every team task. Gives no other right. | user_accounts |
+| `team_tasks` | A task given to a person, by hand or from a meeting (My Tasks). | user_accounts |
 | `plants` | A factory / legal entity. Everything with plant_id belongs to one. | — |
 | `user_accounts` | A person who can sign in (mirror of auth.users) with role and default plant. | departments, plants |
 | `user_departments` | User x department. Drives can_approve / can_edit_masters / has_role. | departments, user_accounts |
