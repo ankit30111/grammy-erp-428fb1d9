@@ -28,7 +28,7 @@ const norm = (s: string) => s.trim().toUpperCase();
 function buildServer(db: Db, user: { id: string; email?: string }) {
   const mcp = new McpServer({
     name: "grammy-erp",
-    version: "1.1.0",
+    version: "1.1.1",
     schemaAdapter: (schema) => z.toJSONSchema(schema as z.ZodType),
   });
 
@@ -292,4 +292,25 @@ async function handle(req: Request): Promise<Response> {
   return new StreamableHttpTransport().bind(mcp)(req);
 }
 
-Deno.serve(withOAuthProtectedResource(handle));
+// The permissions Claude should ask for. Without this it asks for everything Supabase lists, "openid"
+// included; an ID token cannot be signed with this project's HS256 secret, and the sign-in then
+// fails after Allow ("HS256 is not supported for ID token signing").
+const SCOPES = ["email", "offline_access"];
+const withDiscovery = withOAuthProtectedResource(handle);
+
+async function serve(req: Request): Promise<Response> {
+  const res = await withDiscovery(req);
+  const headers = new Headers(res.headers);
+  if (res.status === 401) {
+    const challenge = headers.get("WWW-Authenticate");
+    if (challenge && !/\bscope=/.test(challenge)) headers.set("WWW-Authenticate", `${challenge}, scope="${SCOPES.join(" ")}"`);
+    return new Response(res.body, { status: 401, headers });
+  }
+  if (req.method === "GET" && res.ok && new URL(req.url).pathname.endsWith("/oauth-protected-resource")) {
+    headers.delete("Content-Length");
+    return new Response(JSON.stringify({ ...(await res.json()), scopes_supported: SCOPES }), { status: res.status, headers });
+  }
+  return res;
+}
+
+Deno.serve(serve);
