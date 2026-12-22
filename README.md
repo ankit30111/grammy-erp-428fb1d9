@@ -1,73 +1,43 @@
-# Welcome to your Lovable project
+# Grammy ERP
 
-## Project info
+Manufacturing management system of Grammy Electronics (EMS, home audio).
+Live at https://erp.grammyelectronics.com
 
-**URL**: https://lovable.dev/projects/b2a326fa-aa45-4030-a67a-be1a110dc3c1
+## Parts
 
-## How can I edit this code?
+| Part | Where |
+|---|---|
+| Screens | This repository: React, TypeScript, Vite, Tailwind CSS, shadcn-ui |
+| Database, logins, file storage | Supabase; changes are SQL files in `supabase/migrations` |
+| Backend functions | `supabase/functions`, deployed to Supabase |
 
-There are several ways of editing your application.
+The database is described in `docs/DATABASE.md`.
 
-**Use Lovable**
+## Run it on a computer
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/b2a326fa-aa45-4030-a67a-be1a110dc3c1) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
+Needs Node.js and npm.
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
+npm ci
+npm run dev      # http://localhost:8080, uses the LIVE database
 ```
 
-**Edit a file directly in GitHub**
+## Build
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+```sh
+npm run build    # output in dist/
+```
 
-**Use GitHub Codespaces**
+`dist/` is a plain static site and runs on any web host. The host must return
+`index.html` for page addresses such as `/masters`. `public/.htaccess` does this
+on Apache and LiteSpeed (Hostinger); Cloudflare Pages does it by itself.
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+## Making changes
 
-## What technologies are used for this project?
+1. Work on a branch, never directly on `main`.
+2. Run `npm run check:terms` and `npm run build`; both must pass. (`npm run lint`
+   still reports many older issues.)
+3. Merge to `main` after approval, then deploy.
 
-This project is built with:
-
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
-
-## How can I deploy this project?
-
-Simply open [Lovable](https://lovable.dev/projects/b2a326fa-aa45-4030-a67a-be1a110dc3c1) and click on Share -> Publish.
-
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/tips-tricks/custom-domain#step-by-step-guide)
+Pushing code does not change the database. Run migrations and deploy backend
+functions on Supabase separately.
