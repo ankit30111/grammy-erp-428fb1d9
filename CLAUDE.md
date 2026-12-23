@@ -10,7 +10,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | Thing | The only place | Other pages |
 |---|---|---|
 | Projections: add, change, cancel | `/projection` (grid cell or the form on top) | The button in the top bar opens it |
-| A customer's confirmed PO | `/customer-pos` | The projection cell opens the same form |
+| A customer's confirmed PO | `/customer-pos`, by hand or from its file (`CustomerPoForm.tsx`) | The projection cell opens the same form |
 | What we build next | `/plans`, `/plans/:id` | The projection cell opens the same form |
 | What is short | `/purchase?tab=material-shortages`, for plans or for projections | |
 | Making a PO | `/purchase?tab=create-po` (`CreatePo.tsx`), from shortages or by hand, imports too | |
@@ -33,6 +33,12 @@ and extend that one. Links from other pages may lead to it; a second screen for 
   (prints a status as words), `PageHeader` (sets the browser tab), `TabBar`.
 - Few steps, plain words, no jargon. Undo or a second click instead of "Are you sure?". It has to work on a phone.
 - Never show a made-up or empty figure. If it cannot be worked out, leave it out.
+
+## Reading a customer's PO
+
+The file is read in the browser, never sent to a service. `src/lib/po/openFile.ts` opens it, `scan.worker.ts` reads scans
+with a small open model (PP-OCRv6 tiny, Apache 2.0; files in `public/reader`), `readPo.ts` finds the fields. After a change
+there run `node scripts/check-po-reader.mjs`. Add a made-up PO to its samples for a new layout, never a real one.
 
 ## Database
 

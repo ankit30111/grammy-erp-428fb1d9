@@ -29,7 +29,7 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_
 CREATE FUNCTION auth.email() RETURNS text LANGUAGE sql STABLE AS $$ SELECT NULL::text $$;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO anon, authenticated, service_role;
 CREATE SCHEMA storage; CREATE TABLE storage.buckets (id text PRIMARY KEY, name text, public boolean DEFAULT false, file_size_limit bigint, allowed_mime_types text[], owner uuid, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
-CREATE TABLE storage.objects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text, owner uuid, metadata jsonb, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now()); ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+CREATE TABLE storage.objects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text, owner uuid, metadata jsonb, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now()); ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY; GRANT USAGE ON SCHEMA storage TO authenticated; GRANT ALL ON storage.objects TO authenticated;
 CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT string_to_array(name, '/') $$;
 CREATE FUNCTION storage.filename(name text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT name $$; CREATE FUNCTION storage.extension(name text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT name $$;
 CREATE SCHEMA cron; CREATE TABLE cron.job (jobid bigserial, schedule text, command text, jobname text); CREATE FUNCTION cron.schedule(a text, b text, c text) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$; CREATE FUNCTION cron.unschedule(a text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
@@ -151,9 +151,20 @@ ok(sam.some((t) => t.key === "stock-confirm" && t.link.includes("stock-reconcili
 ok((await mine("qc")).every((t) => !["ap-po", "stock-confirm", "plan-order"].includes(t.key)), "Quality does not see other departments' work");
 ok(/Count Z-015 first, under Stock Reconciliation/.test(await fails("store", () => q("SELECT stock_entry($1,$2,'CONSUMED',5)", [PL, P["Z-015"]]))), "a stock entry says where to count");
 
+// ── customer POs from a file ──
+const CU = await val("INSERT INTO customers (customer_code, name) VALUES ('C-9','UNIT TWO') RETURNING id"), cpo = (id, n, extra = "") => `SELECT customer_po_save(${id ? `'${id}'` : "NULL"},'${CU}','${n}','2026-12-01','','[{"part_id":"${FG}","quantity":750,"due_on":"2027-01-20","customer_item":"E-156 · PCB Amplifier"}]'${extra})`;
+const c1 = await as("sam", () => val(cpo(null, "GE/59", ",'a.pdf','27AABCZ1234F1Z5'")));
+ok((await val("SELECT file_path || sender_gstin FROM customer_pos WHERE id=$1", [c1])) === "a.pdf27AABCZ1234F1Z5" && (await val("SELECT customer_item FROM customer_po_lines WHERE customer_po_id=$1", [c1])) === "E-156 · PCB Amplifier", "a PO keeps its file, the sender and the customer's wording");
+await as("sam", () => q(cpo(c1, "GE/59"))); ok((await val("SELECT file_path FROM customer_pos WHERE id=$1", [c1])) === "a.pdf", "a change without a file keeps the file");
+ok(/already logged/.test(await fails("sam", () => q(cpo(null, "ge/59")))), "the same PO twice is refused");
+ok(/Only Planning or Sales/.test(await fails("store", () => q(cpo(null, "GE/60")))), "the store cannot log a customer PO");
+await db.query("INSERT INTO storage.objects (bucket_id, name) VALUES ('customer-pos','a.pdf'), ('customer-pos','left.pdf')");
+ok((await as("store", () => val("SELECT count(*)::int FROM storage.objects WHERE bucket_id='customer-pos'"))) === 0 && (await as("sam", () => val("SELECT count(*)::int FROM storage.objects WHERE bucket_id='customer-pos'"))) === 2, "only Planning and Sales see the files, which show prices");
+await as("sam", () => q("DELETE FROM storage.objects WHERE bucket_id='customer-pos'")); ok((await val("SELECT string_agg(name,',') FROM storage.objects WHERE bucket_id='customer-pos'")) === "a.pdf", "the file of a logged PO cannot be removed");
+
 // ── search ──
 const find = (who, t) => as(who, () => q("SELECT * FROM search_everything($1)", [t]));
 ok((await find("buyer", "z015")).some((r) => r.code === "Z-015") && (await find("buyer", "lee")).some((r) => r.kind === "vendor") && (await find("buyer", a.po_number)).some((r) => r.kind === "po"), "search finds parts, vendors and POs");
 ok((await find("buyer", "%")).length === 0 && (await find("buyer", "a")).length === 0, "search ignores single signs");
-for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
+for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)", "customer_po_save(uuid,uuid,text,date,text,jsonb,text,text)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
 console.log(bad ? `FAILED: ${bad}` : "All good"); process.exit(bad ? 1 : 0);

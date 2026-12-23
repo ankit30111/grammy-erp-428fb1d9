@@ -24,7 +24,8 @@ import { useProjections, useDeleteProjection, useUpdateProjection } from "@/hook
 import { EditProjectionDialog } from "@/components/Projections/EditProjectionDialog";
 import { ForecastForm } from "@/components/Projections/ForecastForm";
 import { Confirmed, ProjectionGrid } from "@/components/Projections/ProjectionGrid";
-import { CustomerPoForm, useCanPlanSales } from "@/components/Projections/CustomerPos";
+import { useCanPlanSales } from "@/components/Projections/CustomerPos";
+import { CustomerPoForm } from "@/components/Projections/CustomerPoForm";
 import { PlanForm } from "@/components/Plans/PlanForm";
 import { Segmented } from "@/components/ui/segmented";
 import { useBrands, usePartCategories } from "@/hooks/usePartCategories";
@@ -84,7 +85,8 @@ const Projection = () => {
   const confirmed = useMemo<Confirmed[]>(() => {
     const q = filters.search.trim().toLowerCase();
     return customerPos.filter((po) => po.status === "OPEN" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
-      .filter((l) => l.parts && (filters.brand === ALL || l.parts.brand === filters.brand) && (filters.category === ALL || l.parts.category === filters.category)
+      // boards and other parts sold on their own have no projection
+      .filter((l) => l.parts && (l.parts.source_type ?? "FINISHED_GOOD") === "FINISHED_GOOD" && (filters.brand === ALL || l.parts.brand === filters.brand) && (filters.category === ALL || l.parts.category === filters.category)
         && (filters.month === ALL || l.due_on.startsWith(filters.month)) && (!q || `${l.parts.part_code} ${l.parts.name}`.toLowerCase().includes(q)))
       .map((l) => ({ part: { ...l.parts!, id: l.part_id }, month: l.due_on.slice(0, 7), quantity: Number(l.quantity), customer: { id: po.customer_id, name: po.customers?.name ?? "" } })));
   }, [customerPos, filters]);

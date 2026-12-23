@@ -1,32 +1,41 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { extOf } from "@/lib/uploads";
 
 const db = supabase as any;
 
 /** A confirmed order from a customer, with its products and delivery dates. */
-export interface CustomerPoLine { id: string; part_id: string; quantity: number; due_on: string; parts: { part_code: string; name: string; category?: string | null; brand?: string | null; model?: { part_code: string; name: string } | null } | null }
+export interface CustomerPoLine { id: string; part_id: string; quantity: number; due_on: string; customer_item: string | null; parts: { part_code: string; name: string; source_type?: string; category?: string | null; brand?: string | null; model?: { part_code: string; name: string } | null } | null }
 export interface CustomerPo {
-  id: string; customer_id: string; po_number: string; po_date: string; status: "OPEN" | "CANCELLED"; notes: string | null; created_at: string;
+  id: string; customer_id: string; po_number: string; po_date: string; status: "OPEN" | "CANCELLED"; notes: string | null; file_path: string | null; sender_gstin: string | null; created_at: string;
   customers: { id: string; name: string } | null; lines: CustomerPoLine[];
 }
 export const useCustomerPos = () => useQuery({
   queryKey: ["customer-pos"], refetchInterval: 60_000, refetchOnWindowFocus: true,
   queryFn: async (): Promise<CustomerPo[]> => {
     const { data, error } = await db.from("customer_pos")
-      .select("*, customers ( id, name ), lines:customer_po_lines ( id, part_id, quantity, due_on, parts ( part_code, name, category, brand, model:model_id ( part_code, name ) ) )")
+      .select("*, customers ( id, name ), lines:customer_po_lines ( id, part_id, quantity, due_on, customer_item, parts ( part_code, name, source_type, category, brand, model:model_id ( part_code, name ) ) )")
       .order("po_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000);
     if (error) throw error;
     return data ?? [];
   },
 });
-export interface PoDraft { id?: string; customer_id: string; po_number: string; po_date: string; notes: string; lines: { part_id: string; quantity: number; due_on: string }[] }
+export interface PoDraft { id?: string; customer_id: string; po_number: string; po_date: string; notes: string; file?: File; gstin?: string; lines: { part_id: string; quantity: number; due_on: string; customer_item?: string }[] }
+/** Where the POs are kept as they were received. */
+export const CUSTOMER_PO_BUCKET = "customer-pos";
 function useDone(message: string) {
   const qc = useQueryClient();
   return { onSuccess: () => { qc.invalidateQueries({ queryKey: ["customer-pos"] }); toast.success(message); }, onError: (e: any) => { toast.error(e?.message ?? "That could not be saved"); } };
 }
 export const useSaveCustomerPo = () => useMutation({
-  mutationFn: async (d: PoDraft) => { const { data, error } = await db.rpc("customer_po_save", { p_id: d.id ?? null, p_customer: d.customer_id, p_number: d.po_number, p_date: d.po_date, p_notes: d.notes, p_lines: d.lines }); if (error) throw error; return data as string; },
+  mutationFn: async (d: PoDraft) => {
+    const files = supabase.storage.from(CUSTOMER_PO_BUCKET), path = d.file ? `${crypto.randomUUID()}${extOf(d.file.name)}` : null;
+    if (path) { const { error } = await files.upload(path, d.file!, { contentType: d.file!.type || undefined }); if (error) throw error; }
+    const { data, error } = await db.rpc("customer_po_save", { p_id: d.id ?? null, p_customer: d.customer_id, p_number: d.po_number, p_date: d.po_date, p_notes: d.notes, p_lines: d.lines, ...(path ? { p_file: path } : {}), ...(d.gstin ? { p_gstin: d.gstin } : {}) });
+    if (error) { if (path) await files.remove([path]); throw error; }
+    return data as string;
+  },
   ...useDone("Customer PO saved"),
 });
 export const useCustomerPoStatus = () => useMutation({
