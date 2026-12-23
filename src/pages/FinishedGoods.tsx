@@ -6,8 +6,7 @@ import { KPICard } from "@/components/Dashboard/KPICard";
 import { ChartWidget } from "@/components/Dashboard/ChartWidget";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LineChart, Line } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import { Package, TrendingUp, AlertTriangle, Clock } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -59,15 +58,15 @@ const FinishedGoods = () => {
       const production = handle(productionRes, 'today\'s production');
       const dispatch = handle(dispatchRes, 'today\'s dispatches');
 
-      const totalStock = inventory.data?.reduce((sum: number, item: any) => sum + item.quantity, 0) || 0;
+      const totalStock = inventory.data?.reduce((sum: number, item: any) => sum + Number(item.quantity_available ?? 0), 0) || 0;
       const todayProduction = production.data?.reduce((sum: number, order: any) => sum + order.quantity, 0) || 0;
       const todayDispatches = dispatch.data?.length || 0;
 
       const oldStock = inventory.data?.filter((item: any) => {
         const daysDiff = Math.floor(
-          (new Date().getTime() - new Date(item.production_date || item.created_at).getTime()) / (1000 * 3600 * 24),
+          (new Date().getTime() - new Date(item.created_at).getTime()) / (1000 * 3600 * 24),
         );
-        return daysDiff > 30;
+        return daysDiff > 30 && Number(item.quantity_available) > 0;
       }).length || 0;
 
       // If the *primary* query (inventory) was denied, treat the whole
@@ -89,23 +88,15 @@ const FinishedGoods = () => {
   const stockByProduct = finishedGoodsData?.inventory?.reduce((acc: any[], item) => {
     const existing = acc.find(p => p.product === item.parts?.name);
     if (existing) {
-      existing.quantity += item.quantity;
+      existing.quantity += Number(item.quantity_available);
     } else {
       acc.push({
         product: item.parts?.name || 'Unknown',
-        quantity: item.quantity
+        quantity: Number(item.quantity_available)
       });
     }
     return acc;
   }, []) || [];
-
-  const mockFlowData = [
-    { day: 'Mon', inflow: 120, outflow: 80 },
-    { day: 'Tue', inflow: 150, outflow: 100 },
-    { day: 'Wed', inflow: 180, outflow: 120 },
-    { day: 'Thu', inflow: 200, outflow: 140 },
-    { day: 'Fri', inflow: 160, outflow: 110 },
-  ];
 
   if (finishedGoodsData?.allDenied) {
     return (
@@ -155,7 +146,7 @@ const FinishedGoods = () => {
         </div>
 
         {/* Charts */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <div>
             <ChartWidget title="Product-wise Stock Levels" description="Current inventory by product">
             <BarChart data={stockByProduct.slice(0, 8)}>
@@ -165,19 +156,6 @@ const FinishedGoods = () => {
               <Tooltip />
               <Bar dataKey="quantity" fill="hsl(var(--primary))" />
             </BarChart>
-            </ChartWidget>
-          </div>
-
-          <div>
-            <ChartWidget title="Daily Inflow vs Outflow" description="Production inflow vs sales outflow">
-            <LineChart data={mockFlowData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="day" />
-              <YAxis />
-              <Tooltip />
-              <Line type="monotone" dataKey="inflow" stroke="hsl(var(--primary))" name="Inflow" />
-              <Line type="monotone" dataKey="outflow" stroke="hsl(var(--warning))" name="Outflow" />
-            </LineChart>
             </ChartWidget>
           </div>
         </div>
@@ -194,31 +172,24 @@ const FinishedGoods = () => {
                   <TableRow>
                     <TableHead>Product</TableHead>
                     <TableHead>Lot Number</TableHead>
-                    <TableHead>Quantity</TableHead>
-                    <TableHead>Production Date</TableHead>
-                    <TableHead>Quality Status</TableHead>
-                    <TableHead>Location</TableHead>
+                    <TableHead className="text-right">Built</TableHead>
+                    <TableHead className="text-right">Dispatched</TableHead>
+                    <TableHead className="text-right">In stock</TableHead>
+                    <TableHead>Received on</TableHead>
                     <TableHead>Age (Days)</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {finishedGoodsData.inventory.slice(0, 10).map((item) => {
-                    const age = Math.floor((new Date().getTime() - new Date(item.production_date || item.created_at).getTime()) / (1000 * 3600 * 24));
+                  {finishedGoodsData.inventory.filter((item: any) => Number(item.quantity_available) > 0).map((item: any) => {
+                    const age = Math.floor((new Date().getTime() - new Date(item.created_at).getTime()) / (1000 * 3600 * 24));
                     return (
                       <TableRow key={item.id}>
-                        <TableCell className="font-medium">{item.parts?.name}</TableCell>
-                        <TableCell>{item.lot_number || 'N/A'}</TableCell>
-                        <TableCell>{item.quantity.toLocaleString()}</TableCell>
-                        <TableCell>{item.production_date ? new Date(item.production_date).toLocaleDateString() : 'N/A'}</TableCell>
-                        <TableCell>
-                          <Badge variant={
-                            item.quality_status === 'APPROVED' ? 'default' :
-                            item.quality_status === 'REJECTED' ? 'destructive' : 'secondary'
-                          }>
-                            {item.quality_status || 'PENDING'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{item.location || 'FG Store'}</TableCell>
+                        <TableCell className="font-medium"><span className="font-mono">{item.parts?.part_code}</span> {item.parts?.name}</TableCell>
+                        <TableCell>{item.lot_number || '—'}</TableCell>
+                        <TableCell className="text-right tabular-nums">{Number(item.quantity_in).toLocaleString("en-IN")}</TableCell>
+                        <TableCell className="text-right tabular-nums">{Number(item.quantity_dispatched).toLocaleString("en-IN")}</TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">{Number(item.quantity_available).toLocaleString("en-IN")}</TableCell>
+                        <TableCell>{new Date(item.created_at).toLocaleDateString("en-GB")}</TableCell>
                         <TableCell>
                           <span className={age > 30 ? 'text-destructive font-medium' : ''}>
                             {age} days

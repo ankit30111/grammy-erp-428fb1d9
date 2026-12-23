@@ -19,7 +19,7 @@ const fmt = (iso: string | null) => (iso ? new Date(iso.slice(0, 10) + "T00:00:0
 export default function MyTasksPage() {
   const { data = [], isLoading, error, dataUpdatedAt } = useMyTasks();
   // Tasks given to the person have their own list above.
-  const tasks = data.filter((t) => t.key !== "team-tasks");
+  const tasks = data.filter((t) => !t.key.startsWith("task-") && t.key !== "team-tasks");
   const { userProfile } = useAuth();
   const sorted = [...tasks].sort((a, b) => a.area.localeCompare(b.area) || (a.oldest ?? "9999").localeCompare(b.oldest ?? "9999"));
   const total = tasks.reduce((n, t) => n + t.waiting, 0);

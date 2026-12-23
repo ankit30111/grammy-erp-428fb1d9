@@ -23,6 +23,10 @@ export const MOVEMENT_TYPES = {
   KIT_RETURN: "KIT_RETURN",
   SUBASSEMBLY_RECEIPT: "SUBASSEMBLY_RECEIPT",
   OPENING_STOCK: "OPENING_STOCK",
+  REJECTED: "REJECTED",
+  CONSUMED: "CONSUMED",
+  SPARE_IN: "SPARE_IN",
+  SPARE_OUT: "SPARE_OUT",
 } as const;
 
 export type MovementType = (typeof MOVEMENT_TYPES)[keyof typeof MOVEMENT_TYPES];
@@ -44,6 +48,10 @@ export const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
   KIT_RETURN: "Kit Return",
   SUBASSEMBLY_RECEIPT: "Sub-assembly received (after OQC)",
   OPENING_STOCK: "Opening stock",
+  REJECTED: "Rejected",
+  CONSUMED: "Consumable used",
+  SPARE_IN: "Spares received",
+  SPARE_OUT: "Spares sent",
 };
 
 /** The subset offered in the LogBook filter dropdown, in display order. */
@@ -58,4 +66,8 @@ export const LOGBOOK_FILTER_TYPES: MovementType[] = [
   MOVEMENT_TYPES.ADJUSTMENT,
   MOVEMENT_TYPES.STOCK_RECONCILIATION,
   MOVEMENT_TYPES.OPENING_STOCK,
+  MOVEMENT_TYPES.REJECTED,
+  MOVEMENT_TYPES.CONSUMED,
+  MOVEMENT_TYPES.SPARE_IN,
+  MOVEMENT_TYPES.SPARE_OUT,
 ];

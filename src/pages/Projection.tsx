@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Plus, Edit, Trash2, Search, X } from "lucide-react";
+import { Ban, Plus, Edit, RotateCcw, Trash2, Search, X } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { 
@@ -18,7 +18,7 @@ import {
 import { format, addMonths } from "date-fns";
 import { useCustomers } from "@/hooks/useCustomers";
 import { useFinishedGoodParts } from "@/hooks/useProducts";
-import { useProjections, useCreateProjection, useDeleteProjection } from "@/hooks/useProjections";
+import { useProjections, useCreateProjection, useDeleteProjection, useUpdateProjection } from "@/hooks/useProjections";
 import { EditProjectionDialog } from "@/components/Projections/EditProjectionDialog";
 import { ProjectionGrid } from "@/components/Projections/ProjectionGrid";
 import { useBrands, usePartCategories } from "@/hooks/usePartCategories";
@@ -95,8 +95,15 @@ const Projection = () => {
         (!q || `${r.parts?.part_code ?? ""} ${r.parts?.name ?? ""}`.toLowerCase().includes(q)))
       .sort((a, b) => String(a.month).localeCompare(String(b.month)) || String(a.parts?.part_code ?? "").localeCompare(String(b.parts?.part_code ?? "")));
   }, [projections, filters]);
-  const shownQty = shown.reduce((n, r) => n + (Number(r.quantity) || 0), 0);
+  // A cancelled projection stays in the list and counts for nothing.
+  const active = useMemo(() => shown.filter((r) => r.status !== "CANCELLED"), [shown]);
+  const shownQty = active.reduce((n, r) => n + (Number(r.quantity) || 0), 0);
   const deleteProjection = useDeleteProjection();
+  const updateProjection = useUpdateProjection();
+  const setCancelled = (p: any, cancel: boolean) => updateProjection.mutate({ id: p.id, updates: { status: cancel ? "CANCELLED" : "NEW" } }, {
+    onSuccess: () => toast({ title: cancel ? "Projection cancelled" : "Projection is back", description: `${p.parts?.part_code} for ${p.customers?.name}, ${formatMonth(p.month)}` }),
+    onError: (e: any) => toast({ title: "That could not be saved", description: e?.message, variant: "destructive" }),
+  });
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -352,8 +359,8 @@ const Projection = () => {
           <CardContent>
             {projectionsLoading ? (
               <div className="text-center py-4">Loading projections...</div>
-            ) : view === "grid" && shown.length > 0 ? (
-              <ProjectionGrid rows={shown} brandName={brandName}
+            ) : view === "grid" && active.length > 0 ? (
+              <ProjectionGrid rows={active} brandName={brandName}
                 onOpen={(partCode, month) => { setFilters({ ...NO_FILTERS, search: partCode, month }); setView("list"); }} />
             ) : (
               <div className="overflow-x-auto">
@@ -385,7 +392,7 @@ const Projection = () => {
                     const remainingQty = Math.max(0, Number(projection.quantity) - scheduledQty);
 
                     return (
-                      <TableRow key={projection.id}>
+                      <TableRow key={projection.id} className={projection.status === "CANCELLED" ? "opacity-60" : undefined}>
                         <TableCell className="font-medium">
                           {projection.customers?.name}
                         </TableCell>
@@ -413,7 +420,7 @@ const Projection = () => {
                             projection.status === "Confirmed" ? "bg-success-wash text-success" : 
                             "bg-muted text-foreground"
                           }`}>
-                            {projection.status}
+                            {projection.status === "CANCELLED" ? "Cancelled" : projection.status === "NEW" ? "New" : projection.status}
                           </span>
                         </TableCell>
                         <TableCell>
@@ -426,6 +433,17 @@ const Projection = () => {
                               onClick={() => handleEditProjection(projection)}
                             >
                               <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="outline"
+                              className="h-8 w-8"
+                              aria-label={projection.status === "CANCELLED" ? "Bring projection back" : "Cancel projection"}
+                              title={projection.status === "CANCELLED" ? "Bring back" : "Cancel"}
+                              disabled={updateProjection.isPending}
+                              onClick={() => setCancelled(projection, projection.status !== "CANCELLED")}
+                            >
+                              {projection.status === "CANCELLED" ? <RotateCcw className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
                             </Button>
                             <Button
                               size="icon"

@@ -13,8 +13,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 
-export const EditablePurchaseOrders = () => {
-  const { data: purchaseOrders = [] } = usePurchaseOrders();
+/** Purchase orders as cards. poId: only that one. */
+export const EditablePurchaseOrders = ({ poId }: { poId?: string }) => {
+  const { data: allOrders = [] } = usePurchaseOrders();
+  const purchaseOrders = poId ? allOrders.filter((po: any) => po.id === poId) : allOrders;
   const [editingPO, setEditingPO] = useState<string | null>(null);
   const [editFormData, setEditFormData] = useState<any>({});
   const queryClient = useQueryClient();
@@ -272,7 +274,7 @@ export const EditablePurchaseOrders = () => {
                       <TableBody>
                         {po.purchase_order_items.map((item) => {
                           const receivedQty = item.received_quantity || 0;
-                          const pendingQty = item.pending_quantity || item.quantity;
+                          const pendingQty = item.pending_quantity ?? item.quantity;
                           const completionPercentage = Math.round((receivedQty / item.quantity) * 100);
                           
                           return (

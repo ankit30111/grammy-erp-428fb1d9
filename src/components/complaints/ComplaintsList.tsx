@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableEmpty, TableSkeleton } from "@/components/ui/table-state";
-import { COMPLAINT_STATUS, VERDICTS, ageDays, causeLabel, fmtDate, useComplaints, useComplaintReceipts, receiptTypeLabel, useCanHandleComplaints, useComplaintMutations } from "@/hooks/useComplaints";
+import { COMPLAINT_STATUS, VERDICTS, RECEIVED_AT, ageDays, causeLabel, fmtDate, useComplaints, useComplaintReceipts, receiptTypeLabel, useCanHandleComplaints, useComplaintMutations } from "@/hooks/useComplaints";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useCustomers } from "@/hooks/useCustomers";
 import { Label } from "@/components/ui/label";
@@ -15,6 +15,7 @@ import { Download, Pencil, Trash2 } from "lucide-react";
 import { ddmmyyyy, downloadBytes, writeWorkbook } from "@/lib/xlsxLite";
 import { cn } from "@/lib/utils";
 import { ComplaintDialog } from "./ComplaintDialog";
+import { partsUsedText } from "./RepairParts";
 
 const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
@@ -29,6 +30,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
   const [customer, setCustomer] = useState("");
   const [product, setProduct] = useState("");
   const [part, setPart] = useState("");
+  const [at, setAt] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
 
   const byCode = (a: any, b: any) => String(a.part_code).localeCompare(String(b.part_code), "en", { numeric: true });
@@ -42,6 +44,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
   const rows = data.filter((c: any) => {
     if (receiptId && c.receipt_id !== receiptId) return false;
     if (status === "OPEN_ALL" ? c.status === "CLOSED" : status && c.status !== status) return false;
+    if (at && c.receipt?.received_at !== at) return false;
     if (customer && c.customer?.id !== customer) return false;
     if (product && c.product?.id !== product) return false;
     if (part && !partsOf(c).some((p: any) => p.id === part)) return false;
@@ -54,7 +57,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
     return true;
   });
   const counts = data.reduce((m: Record<string, number>, c: any) => ({ ...m, [c.status]: (m[c.status] ?? 0) + 1 }), {});
-  const filtered = !!(q.trim() || customer || product || part || (status && status !== "OPEN_ALL"));
+  const filtered = !!(q.trim() || at || customer || product || part || (status && status !== "OPEN_ALL"));
 
   return (
     <Card>
@@ -65,6 +68,10 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
             <option value="OPEN_ALL">All open</option>
             {Object.entries(COMPLAINT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label} ({counts[k] ?? 0})</option>)}
             <option value="">Everything</option>
+          </select>
+          <select className={sel} value={at} onChange={(e) => setAt(e.target.value)} aria-label="Received at">
+            <option value="">GE and GA</option>
+            {RECEIVED_AT.map((p) => <option key={p.value} value={p.value}>Received at {p.label}</option>)}
           </select>
           <select className={cn(sel, "max-w-[14rem]")} value={customer} onChange={(e) => setCustomer(e.target.value)} aria-label="Customer">
             <option value="">All customers</option>
@@ -78,7 +85,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
             <option value="">All parts</option>
             {parts.map((p: any) => <option key={p.id} value={p.id}>{p.part_code} · {p.name}</option>)}
           </select>
-          {filtered && <Button variant="ghost" size="sm" onClick={() => { setQ(""); setCustomer(""); setProduct(""); setPart(""); setStatus(receiptId ? "" : "OPEN_ALL"); }}>Clear</Button>}
+          {filtered && <Button variant="ghost" size="sm" onClick={() => { setQ(""); setAt(""); setCustomer(""); setProduct(""); setPart(""); setStatus(receiptId ? "" : "OPEN_ALL"); }}>Clear</Button>}
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">{rows.length} complaint{rows.length === 1 ? "" : "s"}</span>
           <Button variant="outline" size="sm" disabled={!rows.length} onClick={() => downloadComplaintSheet(rows)}><Download className="h-4 w-4" /> Download sheet</Button>
         </div>
@@ -111,7 +118,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
                     <TableRow key={c.id} className="cursor-pointer align-top" onClick={() => setOpenId(c.id)}>
                       <TableCell>
                         <div className="whitespace-nowrap font-mono text-sm">{c.complaint_number}</div>
-                        <div className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{c.receipt?.receipt_number ?? "—"}</span> <span className="whitespace-nowrap">· {fmtDate(c.received_date)}</span></div>
+                        <div className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{c.receipt?.receipt_number ?? "—"}</span> <span className="whitespace-nowrap">· {fmtDate(c.received_date)}{c.receipt?.received_at ? ` · ${c.receipt.received_at}` : ""}</span></div>
                       </TableCell>
                       <TableCell className="text-sm">{c.customer?.name}</TableCell>
                       <TableCell className="text-sm">
@@ -123,6 +130,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
                         <div className="line-clamp-2">{c.complaint_details}</div>
                         {c.cause && <div className="line-clamp-2 text-xs text-muted-foreground">OQC: {causeLabel(c.cause)}{c.analysis ? ` · ${c.analysis}` : ""}</div>}
                         {iqc && <div className="line-clamp-2 text-xs text-muted-foreground">IQC: {iqc}</div>}
+                        {c.repaired && <div className="line-clamp-2 text-xs text-muted-foreground">Parts used: {partsUsedText(c) || (c.no_parts_used ? "none" : "not entered")}</div>}
                       </TableCell>
                       <TableCell>
                         <Badge variant={st.tone} className="whitespace-normal">{st.label}</Badge>
@@ -155,22 +163,22 @@ function iqcSummary(c: any) {
  */
 function downloadComplaintSheet(rows: any[]) {
   const parts = (c: any, f: (p: any) => any) => (c.parts ?? []).map((p: any) => `${p.part?.part_code ?? ""}: ${f(p) ?? "—"}`).join(" | ");
-  const header = ["Complaint no.", "Status", "Received on", "Receipt no.", "Customer", "Customer ref. (bill / DC)", "Product code", "Product", "Serial number",
+  const header = ["Complaint no.", "Status", "Received at", "Received on", "Receipt no.", "Customer", "Customer ref. (bill / DC)", "Product code", "Product", "Serial number",
     "Purchase date", "Customer's complaint", "Faulty part received", "OQC cause", "OQC findings", "OQC analysed on",
     "Parts sent to IQC", "Problem (OQC)", "IQC verdict", "Vendor", "Root cause", "Analysis / tests done", "RCA", "CAPA",
-    "Resolution to the customer", "Closed on", "Days open"];
+    "Repaired", "Parts used in the repair", "Resolution to the customer", "Closed on", "Days open"];
   const out = rows.map((c: any) => [
-    c.complaint_number, COMPLAINT_STATUS[c.status]?.label ?? c.status, fmtDate(c.received_date), c.receipt?.receipt_number, c.customer?.name,
+    c.complaint_number, COMPLAINT_STATUS[c.status]?.label ?? c.status, c.receipt?.received_at ?? "", fmtDate(c.received_date), c.receipt?.receipt_number, c.customer?.name,
     c.receipt?.customer_reference, c.product?.part_code, c.product?.name, c.serial_number, fmtDate(c.purchase_date), c.complaint_details,
     c.faulty ? `${c.faulty.part_code} ${c.faulty.name}` : "", causeLabel(c.cause), c.analysis, fmtDate(c.analysed_at),
     (c.parts ?? []).map((p: any) => `${p.part?.part_code ?? ""} ${p.part?.name ?? ""} × ${p.quantity ?? 1}`).join(" | "),
     parts(c, (p) => p.problem), parts(c, (p) => verdictLabel(p.verdict)), parts(c, (p) => p.vendor?.name),
     parts(c, (p) => p.root_cause), parts(c, (p) => p.analysis),
     parts(c, (p) => (p.rca_path ? "Attached" : "None")), parts(c, (p) => (p.capa_path ? "Attached" : "None")),
-    c.resolution, fmtDate(c.resolved_at), c.status === "CLOSED" ? "" : ageDays(c.received_date),
+    c.repaired === true ? "Yes" : c.repaired === false ? "No" : "", partsUsedText(c) || (c.no_parts_used ? "None" : ""), c.resolution, fmtDate(c.resolved_at), c.status === "CLOSED" ? "" : ageDays(c.received_date),
   ]);
   const bytes = writeWorkbook([{ name: "Complaints", header, rows: out,
-    widths: [17, 14, 12, 17, 26, 18, 13, 30, 30, 12, 34, 30, 22, 40, 14, 34, 30, 16, 22, 34, 40, 10, 10, 36, 12, 9] }]);
+    widths: [17, 14, 10, 12, 17, 26, 18, 13, 30, 30, 12, 34, 30, 22, 40, 14, 34, 30, 16, 22, 34, 40, 10, 10, 10, 44, 36, 12, 9] }]);
   downloadBytes(bytes, `Customer complaints ${ddmmyyyy()}.xlsx`);
 }
 
@@ -211,7 +219,7 @@ export function ComplaintReceiptsList() {
                               onClick={() => setOpenReceipt(openReceipt === r.id ? null : r.id)}>
                       <TableCell className="whitespace-nowrap">
                         <div className="font-mono text-sm">{r.receipt_number}</div>
-                        <div className="text-xs text-muted-foreground">{receiptTypeLabel(r.receipt_type)}{r.customer_reference ? ` · ${r.customer_reference}` : ""}</div>
+                        <div className="text-xs text-muted-foreground">{r.received_at ? `${r.received_at} · ` : ""}{receiptTypeLabel(r.receipt_type)}{r.customer_reference ? ` · ${r.customer_reference}` : ""}</div>
                       </TableCell>
                       <TableCell className="text-sm">{r.customer?.name}</TableCell>
                       <TableCell className="whitespace-nowrap text-sm">{fmtDate(r.receipt_date)}</TableCell>
@@ -246,7 +254,7 @@ function ReceiptEditDialog({ receipt, onClose }: { receipt: any; onClose: () => 
   const m = useComplaintMutations();
   const [f, setF] = useState({
     customer_id: receipt.customer_id ?? "", customer_reference: receipt.customer_reference ?? "",
-    receipt_date: receipt.receipt_date ?? "", purchase_date: receipt.purchase_date ?? "", notes: receipt.notes ?? "",
+    receipt_date: receipt.receipt_date ?? "", purchase_date: receipt.purchase_date ?? "", notes: receipt.notes ?? "", received_at: receipt.received_at ?? "",
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -260,6 +268,11 @@ function ReceiptEditDialog({ receipt, onClose }: { receipt: any; onClose: () => 
             <select id="r-cust" className={field} required value={f.customer_id} onChange={(e) => setF({ ...f, customer_id: e.target.value })}>
               <option value="">Choose customer…</option>
               {(customers as any[]).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select></div>
+          <div><Label htmlFor="r-at">Received at</Label>
+            <select id="r-at" className={field} value={f.received_at} onChange={(e) => setF({ ...f, received_at: e.target.value })}>
+              {!receipt.received_at && <option value="">Not recorded</option>}
+              {RECEIVED_AT.map((p) => <option key={p.value} value={p.value}>{p.label}, {p.hint}</option>)}
             </select></div>
           <div><Label htmlFor="r-ref">Bill / DC / reference</Label><Input id="r-ref" value={f.customer_reference} onChange={(e) => setF({ ...f, customer_reference: e.target.value })} /></div>
           <div className="grid gap-3 sm:grid-cols-2">

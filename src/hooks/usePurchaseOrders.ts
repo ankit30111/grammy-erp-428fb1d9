@@ -56,7 +56,8 @@ export const usePurchaseOrders = () => {
         purchase_order_items: (po.purchase_order_items || []).map((item: any) => ({
           ...item,
           received_quantity: Number(item.received_quantity || 0),
-          pending_quantity: Math.max(0, Number(item.quantity || 0) - Number(item.received_quantity || 0)),
+          // A line that was closed short is not waiting for anything more.
+          pending_quantity: item.closed_at ? 0 : Math.max(0, Number(item.quantity || 0) - Number(item.received_quantity || 0)),
         })),
       }));
     },

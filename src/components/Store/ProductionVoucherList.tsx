@@ -58,7 +58,8 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
           kit_preparation ( status ),
           parts!part_id ( part_code, name ),
           production_schedules!production_schedule_id (
-            projections!projection_id ( customers!customer_id ( name ) )
+            projections!projection_id ( customers!customer_id ( name ) ),
+            production_plans ( plan_number )
           )
         `)
         .eq("plant_id", plantId!)
@@ -168,7 +169,7 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
                         <div>
                           <span className="text-muted-foreground">Customer</span>
                           <div className="font-medium">
-                            {o.production_schedules?.projections?.customers?.name ?? "Stock build"}
+                            {o.production_schedules?.projections?.customers?.name ?? o.production_schedules?.production_plans?.plan_number ?? "Stock build"}
                           </div>
                         </div>
                         <div>

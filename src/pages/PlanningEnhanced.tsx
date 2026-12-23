@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { TabBar } from "@/components/shell/TabBar";
@@ -11,6 +12,7 @@ import { Edit, Factory, FileText, Trash2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { useProjections } from "@/hooks/useProjections";
 import { useProductionSchedules } from "@/hooks/useProductionSchedules";
+import { usePlanProgress, usePlans } from "@/hooks/usePlans";
 import { VoucherMaterials } from "@/components/Production/VoucherMaterials";
 import { EditScheduleDialog } from "@/components/Planning/EditScheduleDialog";
 import { DeleteScheduleDialog } from "@/components/Planning/DeleteScheduleDialog";
@@ -42,7 +44,18 @@ const TypeBadge = ({ kind }: { kind: "FG" | "SA" }) =>
 const PlanningEnhanced: React.FC = () => {
   const [activeTab, setActiveTab] = useState("schedule");
 
-  const { data: projections = [] } = useProjections();
+  const { data: allProjections = [] } = useProjections();
+  const { data: plans = [] } = usePlans();
+  const { data: progress } = usePlanProgress();
+  // Open production plans are scheduled the same way as projections, so they are listed in the same shape.
+  const projections = useMemo(() => {
+    const done = new Map((progress ?? []).map((g) => [g.plan_id, Number(g.vouchered)]));
+    const fromPlans = progress ? plans.filter((p) => p.status === "OPEN").map((p) => ({
+      id: p.id, is_plan: true, part_id: p.part_id, quantity: p.quantity, scheduled_quantity: done.get(p.id) ?? 0,
+      month: p.needed_on, customers: { name: p.plan_number }, parts: p.parts,
+    })) : [];
+    return [...fromPlans, ...(allProjections as any[]).filter((p) => p.status !== "CANCELLED")];
+  }, [allProjections, plans, progress]);
   const { data: schedules = [] } = useProductionSchedules();
 
   const [preset, setPreset] = useState<{ kind?: ProductionKind; projectionId?: string; date?: string; key: number } | null>(null);
@@ -51,6 +64,12 @@ const PlanningEnhanced: React.FC = () => {
     setPreset({ ...p, key: Date.now() });
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  // "Schedule production" on a plan opens this page with the plan chosen.
+  const [params] = useSearchParams();
+  const wantedPlan = params.get("plan");
+  const planReady = !!wantedPlan && projections.some((p: any) => p.id === wantedPlan);
+  useEffect(() => { if (planReady) prefill({ kind: "FG", projectionId: wantedPlan! }); }, [planReady, wantedPlan]);
 
   const [voucherScheduleId, setVoucherScheduleId] = useState<string>("");
   const [editSchedule, setEditSchedule] = useState<any>(null);
@@ -85,9 +104,10 @@ const PlanningEnhanced: React.FC = () => {
   }, [vouchers, voucherType]);
 
   const getMaxQuantityForEdit = (schedule: any) => {
-    // A sub-assembly has no projection to stay within.
-    if (!schedule.projection_id) return Infinity;
-    const projection = (projections as any[]).find((p) => p.id === schedule.projection_id);
+    // A sub-assembly has no projection to stay within. A plan's own product stays within the plan.
+    const forPlan = schedule.production_plan_id && plans.find((p) => p.id === schedule.production_plan_id)?.part_id === schedule.part_id;
+    if (!schedule.projection_id && !forPlan) return Infinity;
+    const projection = (projections as any[]).find((p) => p.id === (schedule.projection_id ?? schedule.production_plan_id));
     if (!projection) return 0;
     return Number(projection.quantity) - Number(projection.scheduled_quantity || 0) + Number(schedule.quantity || 0);
   };
@@ -109,11 +129,11 @@ const PlanningEnhanced: React.FC = () => {
           <>
             <Card>
               <CardHeader>
-                <CardTitle>Unscheduled Projections</CardTitle>
+                <CardTitle>Not scheduled yet</CardTitle>
               </CardHeader>
               <CardContent>
                 {toSchedule.length === 0 ? (
-                  <div className="text-center py-8 text-muted-foreground">All projections have been scheduled</div>
+                  <div className="text-center py-8 text-muted-foreground">Every plan and projection has been scheduled</div>
                 ) : (
                   <div className="space-y-2">
                     {toSchedule.map((p: any) => {
@@ -125,7 +145,7 @@ const PlanningEnhanced: React.FC = () => {
                               {p.customers?.name} — <span className="font-mono">{p.parts?.part_code}</span> {p.parts?.name}
                             </div>
                             <div className="text-sm text-muted-foreground">
-                              {p.month ? `${format(parseISO(p.month), "MMM yyyy")} · ` : ""}
+                              {p.month ? `${format(parseISO(p.month), p.is_plan ? "d MMM yyyy" : "MMM yyyy")} · ` : ""}
                               Total {n(p.quantity)} · Scheduled {n(p.scheduled_quantity)} · Balance {n(left)}
                             </div>
                           </div>

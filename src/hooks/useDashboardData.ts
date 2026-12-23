@@ -11,7 +11,7 @@ export const usePPCDashboardData = () => {
       let schedulesQ = supabase.from('production_schedules').select('*');
       if (scopePlantId) schedulesQ = schedulesQ.eq('plant_id', scopePlantId);
       const [projectionsData, shortagesData, schedulesData] = await Promise.all([
-        supabase.from('projections').select('*').gte('created_at', new Date(new Date().setDate(1)).toISOString()),
+        supabase.from('projections').select('*').neq('status', 'CANCELLED').gte('created_at', new Date(new Date().setDate(1)).toISOString()),
         (supabase as any).rpc('shortage_count', { p_plant: scopePlantId ?? null }),
         schedulesQ
       ]);

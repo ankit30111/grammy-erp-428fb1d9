@@ -13,14 +13,15 @@ import { useNavigate } from "react-router-dom";
 import { useProjections } from "@/hooks/useProjections";
 import { useProductionSchedules } from "@/hooks/useProductionSchedules";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { calculateMaterialShortages, MaterialShortage } from "@/utils/materialShortageCalculator";
 import { useToast } from "@/hooks/use-toast";
 
 const PPCDashboard = () => {
   const { data, isLoading } = usePPCDashboardData();
   const navigate = useNavigate();
-  const { data: projections } = useProjections();
+  const { data: allProjections } = useProjections();
+  const projections = useMemo(() => allProjections?.filter((p: any) => p.status !== "CANCELLED"), [allProjections]);
   const { data: schedules } = useProductionSchedules();
   const { data: purchaseOrders } = usePurchaseOrders();
   const [shortages, setShortages] = useState<MaterialShortage[]>([]);

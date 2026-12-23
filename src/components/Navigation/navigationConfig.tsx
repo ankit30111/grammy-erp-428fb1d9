@@ -1,5 +1,5 @@
 
-import { Home, Plus, Wrench, Calendar, Package, BarChart2, Layers, ClipboardCheck, DollarSign, Users, FileText, UserPlus, Building2, MessageSquare, CheckSquare, Lightbulb, Container, ShieldCheck, Boxes, FileSpreadsheet, ListTodo } from "lucide-react";
+import { Home, Plus, Wrench, Calendar, Package, BarChart2, Layers, ClipboardCheck, DollarSign, Users, FileText, UserPlus, Building2, MessageSquare, CheckSquare, Lightbulb, Container, ShieldCheck, Boxes, FileSpreadsheet, ListTodo, CalendarRange, ClipboardList, PackageCheck, FileCheck2 } from "lucide-react";
 
 interface NavigationSubItem {
   to: string;
@@ -23,9 +23,12 @@ export interface NavigationItem {
 export const navigationItems: NavigationItem[] = [
   { to: "/dashboard", icon: <Home size={18} />, label: "Dashboard", group: "OVERVIEW" },
   { to: "/my-tasks", icon: <ListTodo size={18} />, label: "My Tasks", group: "OVERVIEW" },
+  { to: "/board", icon: <CalendarRange size={18} />, label: "Plan Board", group: "OVERVIEW" },
   { to: "/approvals", icon: <CheckSquare size={18} />, label: "Approvals", group: "OVERVIEW", module: "approvals" },
   // Commerce bundle: purchase + planning + sales + imports
   { to: "/projection", icon: <Plus size={18} />, label: "Add Projection", group: "COMMERCE", module: "commerce" },
+  { to: "/customer-pos", icon: <FileCheck2 size={18} />, label: "Customer POs", group: "COMMERCE", module: "commerce" },
+  { to: "/plans", icon: <ClipboardList size={18} />, label: "Production Plans", group: "COMMERCE", module: "commerce" },
   { to: "/dashboard/ppc", icon: <Calendar size={18} />, label: "PPC", group: "COMMERCE", module: "commerce" },
   { to: "/purchase", icon: <FileText size={18} />, label: "Purchase", group: "COMMERCE", module: "commerce" },
   { to: "/sales", icon: <DollarSign size={18} />, label: "Sales", group: "COMMERCE", module: "commerce" },
@@ -33,6 +36,7 @@ export const navigationItems: NavigationItem[] = [
   { to: "/container-tracking", icon: <Container size={18} />, label: "Import Tracking", group: "COMMERCE", module: "commerce" },
   // Store
   { to: "/store", icon: <Package size={18} />, label: "Store", group: "STORE", module: "store" },
+  { to: "/grn", icon: <PackageCheck size={18} />, label: "GRN", group: "STORE", module: "store" },
   // Production
   { to: "/production", icon: <BarChart2 size={18} />, label: "Production", group: "PRODUCTION", module: "production" },
   { to: "/finished-goods", icon: <Layers size={18} />, label: "Finished Goods", group: "PRODUCTION", module: "production" },

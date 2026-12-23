@@ -53,6 +53,12 @@ export const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-
 export const ageDays = (iso?: string | null) =>
   iso ? Math.max(0, Math.floor((Date.now() - new Date(iso.slice(0, 10)).getTime()) / 86400000)) : 0;
 
+/** The plant that took the material in. */
+export const RECEIVED_AT = [
+  { value: "GE", label: "GE", hint: "Grammy Electronics, Himachal" },
+  { value: "GA", label: "GA", hint: "Grammy Acoustics, Murthal" },
+] as const;
+
 /** Quality (and Admin) receive and analyse complaints; everyone else reads. */
 export const useCanHandleComplaints = () => {
   const { canAccessModule } = useAuth();
@@ -61,11 +67,12 @@ export const useCanHandleComplaints = () => {
 
 const COMPLAINT_SELECT = `
   id, complaint_number, status, serial_number, received_date, purchase_date, complaint_details, cause, analysis,
-  analysed_at, resolution, resolved_at, created_at, receipt_id, part_id, faulty_part_id,
+  analysed_at, resolution, resolved_at, created_at, repaired, no_parts_used, receipt_id, part_id, faulty_part_id,
   customer:customers ( id, name, customer_code ),
   product:parts!customer_complaints_part_id_fkey ( id, part_code, name ),
   faulty:parts!customer_complaints_faulty_part_id_fkey ( id, part_code, name ),
-  receipt:complaint_receipts ( id, receipt_number, receipt_type, customer_reference, receipt_date ),
+  receipt:complaint_receipts ( id, receipt_number, receipt_type, customer_reference, receipt_date, received_at ),
+  used:complaint_repair_parts ( id, quantity, part:parts ( id, part_code, name ) ),
   parts:customer_complaint_parts ( id, status, quantity, problem, verdict, root_cause, analysis, rca_path, capa_path, closed_at,
     part:parts ( id, part_code, name ), vendor:vendors ( id, name ) )`;
 
@@ -109,7 +116,7 @@ export function useComplaintReceipts() {
     queryKey: ["complaint-receipts"],
     queryFn: async () => {
       const { data, error } = await db.from("complaint_receipts")
-        .select("id, receipt_number, receipt_type, customer_id, customer_reference, receipt_date, purchase_date, notes, created_at, customer:customers ( name, customer_code ), items:complaint_receipt_items ( quantity, symptom, part:parts!complaint_receipt_items_part_id_fkey ( part_code ) ), complaints:customer_complaints ( status )")
+        .select("id, receipt_number, receipt_type, customer_id, customer_reference, receipt_date, purchase_date, received_at, notes, created_at, customer:customers ( name, customer_code ), items:complaint_receipt_items ( quantity, symptom, part:parts!complaint_receipt_items_part_id_fkey ( part_code ) ), complaints:customer_complaints ( status )")
         .order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
       return data ?? [];
@@ -190,6 +197,24 @@ export function useComplaintMutations() {
     onError: fail,
   });
 
+  /** A part used in the repair. The same part added twice adds up. */
+  const addUsedPart = useMutation({
+    mutationFn: async ({ complaintId, part_id, quantity }: { complaintId: string; part_id: string; quantity: number }) => {
+      const { data: had, error: e } = await db.from("complaint_repair_parts").select("id, quantity").eq("complaint_id", complaintId).eq("part_id", part_id).maybeSingle();
+      if (e) throw e;
+      const { error } = had ? await db.from("complaint_repair_parts").update({ quantity: Number(had.quantity) + quantity }).eq("id", had.id)
+        : await db.from("complaint_repair_parts").insert({ complaint_id: complaintId, part_id, quantity });
+      if (error) throw error;
+    },
+    onSuccess: (_d, v) => refresh(v.complaintId),
+    onError: fail,
+  });
+  const removeUsedPart = useMutation({
+    mutationFn: async ({ id }: { id: string; complaintId: string }) => { const { error } = await db.from("complaint_repair_parts").delete().eq("id", id); if (error) throw error; },
+    onSuccess: (_d, v) => refresh(v.complaintId),
+    onError: fail,
+  });
+
   /** Admin / Management only, with a reason; the audit log keeps the deleted record. */
   const deleteComplaint = useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
@@ -203,10 +228,10 @@ export function useComplaintMutations() {
 
   /** Quality: correct a receipt's customer, reference, dates and notes; its complaints follow. */
   const updateReceipt = useMutation({
-    mutationFn: async (r: { id: string; customer_id: string; customer_reference: string; receipt_date: string; purchase_date: string; notes: string }) => {
+    mutationFn: async (r: { id: string; customer_id: string; customer_reference: string; receipt_date: string; purchase_date: string; notes: string; received_at?: string }) => {
       const { data, error } = await db.rpc("complaint_receipt_update", {
         p_id: r.id, p_customer_id: r.customer_id, p_reference: r.customer_reference, p_receipt_date: r.receipt_date,
-        p_purchase_date: r.purchase_date || null, p_notes: r.notes,
+        p_purchase_date: r.purchase_date || null, p_notes: r.notes, p_received_at: r.received_at || null,
       });
       if (error) throw error;
       return data as string;
@@ -226,7 +251,7 @@ export function useComplaintMutations() {
     onError: fail,
   });
 
-  return { createReceipt, updateComplaint, sendParts, updatePart, removePart, deleteComplaint, updateReceipt, deleteReceipt };
+  return { createReceipt, updateComplaint, addUsedPart, removeUsedPart, sendParts, updatePart, removePart, deleteComplaint, updateReceipt, deleteReceipt };
 }
 
 /** RCA / CAPA documents of a complaint part, kept with the IQC reports. */

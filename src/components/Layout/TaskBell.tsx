@@ -1,4 +1,6 @@
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Bell, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -8,6 +10,9 @@ import { age, useMyTasks } from "@/components/Dashboard/MyTasks";
 const byOldest = (a: { oldest: string | null }, b: { oldest: string | null }) =>
   (a.oldest ?? "9999").localeCompare(b.oldest ?? "9999");
 
+/** What the bell last said about next steps. Outside the component: every page brings its own bell. */
+let lastTurn: string | null = null;
+
 /**
  * The bell shows the signed-in person's pending tasks (the same list as "Waiting for you"). The
  * number is how many tasks are open; a task goes away by itself when the work is done.
@@ -16,6 +21,17 @@ export function TaskBell() {
   const { data: tasks = [], isLoading, error } = useMyTasks();
   const sorted = [...tasks].sort(byOldest);
   const count = tasks.length;
+
+  // A step before mine was just closed: say so at once, on whatever page I am.
+  const navigate = useNavigate();
+  const turn = tasks.filter((t) => t.key === "task-ready" || t.key === "task-tell").map((t) => `${t.title}|${t.waiting}`).join("~");
+  useEffect(() => {
+    if (isLoading) return;
+    if (lastTurn !== null && turn && turn !== lastTurn) {
+      for (const t of turn.split("~").filter((x) => !lastTurn!.split("~").includes(x))) toast.info(t.slice(0, t.lastIndexOf("|")), { duration: 12_000, action: { label: "Open", onClick: () => navigate("/my-tasks") } });
+    }
+    lastTurn = turn;
+  }, [turn, isLoading, navigate]);
 
   return (
     <DropdownMenu>

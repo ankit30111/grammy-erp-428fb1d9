@@ -22,6 +22,8 @@ import Store from "./pages/Store";
 import Sales from "./pages/Sales";
 import Purchase from "./pages/Purchase";
 import Projection from "./pages/Projection";
+import ProductionPlans, { ProductionPlanPage } from "./pages/ProductionPlans";
+import { CustomerPosPage, PlanBoardPage } from "./pages/BoardPages";
 import FinishedGoods from "./pages/FinishedGoods";
 import CustomerComplaints from "./pages/CustomerComplaints";
 import ContainerTracking from "./pages/ContainerTracking";
@@ -184,6 +186,11 @@ function App() {
               </AuthGuard>
             } />
             
+            <Route path="/board" element={<AuthGuard><PlanBoardPage /></AuthGuard>} />
+            <Route path="/plans" element={<AuthGuard><ProductionPlans /></AuthGuard>} />
+            <Route path="/plans/:id" element={<AuthGuard><ProductionPlanPage /></AuthGuard>} />
+            <Route path="/customer-pos" element={<AuthGuard><CustomerPosPage /></AuthGuard>} />
+
             <Route path="/finished-goods" element={
               <AuthGuard>
                 <FinishedGoods />

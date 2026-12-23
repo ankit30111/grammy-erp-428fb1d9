@@ -38,6 +38,7 @@ const ScheduledProductions = () => {
               name
             ),
             scheduled_date,
+            production_plans ( plan_number ),
             projections!projection_id (
               customers!customer_id (
                 name
@@ -160,7 +161,7 @@ const ScheduledProductions = () => {
                       {production.parts?.part_code || 'N/A'}
                     </TableCell>
                     <TableCell>
-                      {production.production_schedules?.projections?.customers?.name || 'Stock build'}
+                      {production.production_schedules?.projections?.customers?.name || (production.production_schedules as any)?.production_plans?.plan_number || 'Stock build'}
                     </TableCell>
                     <TableCell>
                       {production.planned_date ? format(new Date(production.planned_date), "MMM dd, yyyy") : 'N/A'}

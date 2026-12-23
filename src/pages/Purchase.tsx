@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ShoppingCart, Package } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useProjections } from "@/hooks/useProjections";
 import { usePurchaseOrders, useCreatePurchaseOrder } from "@/hooks/usePurchaseOrders";
 import { useShortages } from "@/hooks/useShortages";
@@ -20,17 +21,29 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { MaterialShortagesPage } from "@/components/Purchase/MaterialShortagesPage";
-import { EditablePurchaseOrders } from "@/components/Purchase/EditablePurchaseOrders";
+import { PurchaseOrderRegister } from "@/components/Purchase/PurchaseOrderRegister";
+import { PlanShortages } from "@/components/Purchase/PlanShortages";
+import { PlanCreatePo } from "@/components/Purchase/PlanCreatePo";
+import { groupDrafts, useDrafts } from "@/components/Purchase/drafts";
+import { usePlans } from "@/hooks/usePlans";
 import { ManualPOCreationDialog } from "@/components/Purchase/ManualPOCreationDialog";
 
-const purchaseTabs = [
-  { id: "material-shortages", label: "Material Shortages" },
-  { id: "create-po", label: "Create PO" },
-  { id: "purchase-orders", label: "Purchase Orders" },
-];
 
 const Purchase = () => {
   const [activeTab, setActiveTab] = useState("material-shortages");
+  // Shortages are worked out for the production plans or for the projections. The plans come
+  // first as soon as there is one; the switch on the page changes it.
+  const [params, setParams] = useSearchParams();
+  const { data: plans = [] } = usePlans();
+  const [drafts, setDrafts] = useDrafts();
+  const wanted = params.get("for");
+  const forPlans = wanted ? wanted === "plans" : drafts.length > 0 || plans.some((p) => p.status === "OPEN");
+  const setFor = (v: "plans" | "projections") => setParams((old) => { const next = new URLSearchParams(old); next.set("for", v); return next; }, { replace: true });
+  const purchaseTabs = [
+    { id: "material-shortages", label: "Material Shortages" },
+    { id: "create-po", label: "Create PO", count: forPlans ? groupDrafts(drafts).filter(([k]) => k !== "none").length : 0 },
+    { id: "purchase-orders", label: "Purchase Orders" },
+  ];
   const [selectedMaterials, setSelectedMaterials] = useState<string[]>([]);
 
   const [poDialogOpen, setPODialogOpen] = useState(false);
@@ -146,9 +159,21 @@ const Purchase = () => {
       <PageHeader title="Purchase" />
       <TabBar tabs={purchaseTabs} value={activeTab} onChange={setActiveTab} />
       <div className="grid gap-4 pt-4 md:gap-6">
-        {activeTab === "material-shortages" && <MaterialShortagesPage />}
+        {activeTab !== "purchase-orders" && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm text-muted-foreground">Parts needed for</span>
+            <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="Parts needed for">
+              {([["plans", "Production plans"], ["projections", "Projections"]] as const).map(([id, label]) => (
+                <Button key={id} type="button" size="sm" className="h-8" variant={(id === "plans") === forPlans ? "default" : "ghost"} aria-pressed={(id === "plans") === forPlans} onClick={() => setFor(id)}>{label}</Button>
+              ))}
+            </div>
+          </div>
+        )}
 
-        {activeTab === "create-po" && (
+        {activeTab === "material-shortages" && (forPlans ? <PlanShortages onPrepare={setDrafts} /> : <MaterialShortagesPage />)}
+        {activeTab === "create-po" && forPlans && <PlanCreatePo drafts={drafts} setDrafts={setDrafts} />}
+
+        {activeTab === "create-po" && !forPlans && (
           <div className="space-y-6">
             <div className="flex items-center gap-4">
               {availableMaterialsForPO.length > 0 && (
@@ -343,9 +368,9 @@ const Purchase = () => {
           </div>
         )}
 
-        {activeTab === "purchase-orders" && <EditablePurchaseOrders />}
+        {activeTab === "purchase-orders" && <PurchaseOrderRegister />}
 
-        {!projections?.length && (
+        {!forPlans && !projections?.length && (
           <Card>
             <CardHeader>
               <CardTitle>

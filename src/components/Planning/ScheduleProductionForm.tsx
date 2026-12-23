@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { usePlantId } from "@/hooks/usePlantId";
 import { useProductionLinesList } from "@/hooks/useProductionLinesList";
-import { useCreateStockBuild, useScheduleFinishedGood } from "@/hooks/useProductionSchedules";
+import { useCreateStockBuild, useScheduleFinishedGood, useSchedulePlan } from "@/hooks/useProductionSchedules";
 import { CLOSED_VOUCHER_STATES, useSubAssemblyPositions, type SubAssemblyPosition } from "@/hooks/useSubAssemblyPositions";
 import { useBrandIssues } from "@/components/Parts/PartBranding";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,7 @@ const subDate = (fgDate: string) => {
 };
 
 interface Props {
+  /** Customer projections, and open production plans (is_plan) in the same shape. */
   projections: any[];
   /** Set from outside (a projection row or a calendar day); the form takes it over. */
   preset?: { kind?: ProductionKind; projectionId?: string; date?: string; key: number } | null;
@@ -53,6 +54,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
   const { data: positions = [] } = useSubAssemblyPositions();
   const scheduleFg = useScheduleFinishedGood();
   const scheduleSa = useCreateStockBuild();
+  const schedulePlan = useSchedulePlan();
 
   const [kind, setKind] = useState<ProductionKind>("FG");
   const [itemId, setItemId] = useState("");
@@ -157,7 +159,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
     },
   });
 
-  const pending = scheduleFg.isPending || scheduleSa.isPending;
+  const pending = scheduleFg.isPending || scheduleSa.isPending || schedulePlan.isPending;
   const canSubmit = !!itemId && qtyOk && !!date && !pending && gaps.length === 0 && perBrandLines.length === 0
     && (kind === "FG" || (!!sub?.hasBom && !sub?.perBrand))
     && newOnes.every((r) => r.pos.hasBom && Number(r.c.qty) > 0 && r.c.date);
@@ -168,7 +170,9 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
 
   const submit = async () => {
     if (!canSubmit) return;
-    if (kind === "FG" && projection) {
+    if (kind === "FG" && projection?.is_plan) {
+      await schedulePlan.mutateAsync({ plan_id: projection.id, quantity: qty, scheduled_date: date, production_line_id: lineId || null, subassemblies: items });
+    } else if (kind === "FG" && projection) {
       await scheduleFg.mutateAsync({
         projection_id: projection.id,
         quantity: qty,
@@ -193,7 +197,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
   const pickerLabel = projection
     ? `${projection.customers?.name} — ${projection.parts?.part_code} ${projection.parts?.name}`
     : sub ? `${sub.part_code} — ${sub.name}`
-    : kind === "FG" ? "Choose a customer projection" : "Choose a sub-assembly";
+    : kind === "FG" ? "Choose a plan or a customer projection" : "Choose a sub-assembly";
 
   return (
     <Card>
@@ -211,7 +215,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4">
           <div className="space-y-1.5 min-w-0">
-            <Label>{kind === "FG" ? "Customer projection *" : "Sub-assembly *"}</Label>
+            <Label>{kind === "FG" ? "Plan or customer projection *" : "Sub-assembly *"}</Label>
             <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
               <PopoverTrigger asChild>
                 <Button type="button" variant="outline"
@@ -225,7 +229,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
                 <Command filter={(value, search) => (value.toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)}>
                   <CommandInput placeholder={kind === "FG" ? "Search customer, code or product…" : "Search code or name…"} />
                   <CommandList>
-                    <CommandEmpty>{kind === "FG" ? "No projection left to schedule." : "No sub-assembly found."}</CommandEmpty>
+                    <CommandEmpty>{kind === "FG" ? "No plan or projection left to schedule." : "No sub-assembly found."}</CommandEmpty>
                     <CommandGroup>
                       {kind === "FG"
                         ? open.map((p) => (
@@ -235,7 +239,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
                               <div className="min-w-0">
                                 <div className="truncate">{p.customers?.name} — <span className="font-mono">{p.parts?.part_code}</span> {p.parts?.name}</div>
                                 <div className="text-xs text-muted-foreground">
-                                  {p.month ? format(parseISO(p.month), "MMM yyyy") : ""} · {n(balanceOf(p))} left of {n(p.quantity)}
+                                  {p.month ? format(parseISO(p.month), p.is_plan ? "d MMM yyyy" : "MMM yyyy") : ""} · {n(balanceOf(p))} left of {n(p.quantity)}
                                 </div>
                               </div>
                             </CommandItem>

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useBomTree, type BomTreeNode } from "@/hooks/useBOM";
-import { RECEIPT_TYPES, type ReceiptType, useComplaintMutations } from "@/hooks/useComplaints";
+import { RECEIPT_TYPES, RECEIVED_AT, type ReceiptType, useComplaintMutations } from "@/hooks/useComplaints";
 import { usePlantId } from "@/hooks/usePlantId";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +19,10 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kol
 
 interface Line { key: number; part_id: string; faulty_part_id: string; quantity: string; symptom: string; serial_numbers: string }
 const blank = (key: number): Line => ({ key, part_id: "", faulty_part_id: "", quantity: "1", symptom: "", serial_numbers: "" });
+
+/** The plant chosen last time on this computer: people mostly enter for the same one. */
+const LAST_PLANT = "grammy.complaint-received-at";
+const lastPlant = () => { try { return localStorage.getItem(LAST_PLANT) ?? ""; } catch { return ""; } };
 
 /** Every part in a BOM, sub-assemblies opened, once each. */
 export const flattenBom = (nodes: BomTreeNode[], out = new Map<string, BomTreeNode>()) => {
@@ -44,7 +48,7 @@ function FaultyPartPicker({ productId, value, onChange }: { productId: string; v
 export function ComplaintReceiptForm() {
   const plantId = usePlantId();
   const { createReceipt } = useComplaintMutations();
-  const [head, setHead] = useState({ customer_id: "", receipt_type: "COMPLETE_PRODUCTS" as ReceiptType, customer_reference: "", receipt_date: today(), purchase_date: "", notes: "" });
+  const [head, setHead] = useState({ customer_id: "", received_at: lastPlant(), receipt_type: "COMPLETE_PRODUCTS" as ReceiptType, customer_reference: "", receipt_date: today(), purchase_date: "", notes: "" });
   const [lines, setLines] = useState<Line[]>([blank(1)]);
 
   const { data: customers = [] } = useQuery({
@@ -78,6 +82,7 @@ export function ComplaintReceiptForm() {
   const partsOnly = head.receipt_type === "FAULTY_PARTS_ONLY";
 
   const problems: string[] = [];
+  if (!head.received_at) problems.push("Choose where it was received: GE or GA");
   if (!head.customer_id) problems.push("Choose the customer");
   lines.forEach((l, i) => {
     if (!l.part_id) problems.push(`Line ${i + 1}: choose the product`);
@@ -121,6 +126,20 @@ export function ComplaintReceiptForm() {
           <div className="space-y-1">
             <Label>Purchase date</Label>
             <Input type="date" value={head.purchase_date} max={head.receipt_date} onChange={(e) => setHead({ ...head, purchase_date: e.target.value })} />
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <Label>Received at *</Label>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Received at">
+            {RECEIVED_AT.map((p) => (
+              <button key={p.value} type="button" aria-pressed={head.received_at === p.value}
+                      onClick={() => { setHead({ ...head, received_at: p.value }); try { localStorage.setItem(LAST_PLANT, p.value); } catch { /* asked again next time */ } }}
+                      className={cn("rounded-md border px-3 py-1.5 text-left text-sm", head.received_at === p.value ? "border-primary bg-primary/10" : "hover:bg-muted")}>
+                <div className="font-medium">{p.label}</div>
+                <div className="text-xs text-muted-foreground">{p.hint}</div>
+              </button>
+            ))}
           </div>
         </div>
 

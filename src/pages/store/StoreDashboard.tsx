@@ -1,10 +1,15 @@
 
 import { useState, lazy, Suspense } from "react";
-import { Package } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { PackagePlus, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { TabBar } from "@/components/shell/TabBar";
+import { Button } from "@/components/ui/button";
+import { StockEntryDialog } from "@/components/Store/StockEntryDialog";
+import { useAuth } from "@/contexts/AuthContext";
+import { useOldStock } from "@/hooks/usePlans";
 
 // Lazy load components for better performance
 const ProductionVoucherDetails = lazy(() => import("@/components/Store/ProductionVoucherDetails"));
@@ -16,6 +21,7 @@ const InventoryManagement = lazy(() => import("@/components/Store/InventoryManag
 const ProductionFeedbackTab = lazy(() => import("@/components/Store/ProductionFeedbackTab"));
 const ReturnsTab = lazy(() => import("@/components/Store/ReturnsTab"));
 const StockReconciliation = lazy(() => import("@/components/Store/StockReconciliation"));
+const ConfirmStock = lazy(() => import("@/components/Store/ConfirmStock"));
 
 // Loading component for tab content
 const TabLoader = () => (
@@ -29,6 +35,11 @@ const TabLoader = () => (
 const StoreDashboard = () => {
   const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("production-vouchers");
+  const [entry, setEntry] = useState(false);
+  const navigate = useNavigate();
+  const { canAccessModule } = useAuth() as any;
+  const { data: oldStock = [] } = useOldStock();
+  const [params] = useSearchParams();
 
   // Get pending feedback count for tab badge with optimized query
   const { data: pendingFeedbackCount = 0 } = useQuery({
@@ -53,6 +64,8 @@ const StoreDashboard = () => {
     { id: "material-requests", label: "Material Requests" },
     { id: "returns", label: "Returns" },
     { id: "inventory", label: "Inventory" },
+    // Only there while some of the stock from before the ERP is not counted yet.
+    ...(oldStock.length || activeTab === "confirm-stock" || params.get("tab") === "confirm-stock" ? [{ id: "confirm-stock", label: "Confirm Stock", count: oldStock.length }] : []),
     { id: "stock-reconciliation", label: "Stock Reconciliation" },
     { id: "logbook", label: "LogBook" },
   ];
@@ -65,7 +78,12 @@ const StoreDashboard = () => {
   return (
     <div className="mx-auto w-full min-w-0 py-4">
       {!selectedVoucherId && (
-        <PageHeader title="Store" />
+        <PageHeader title="Store" actions={canAccessModule("store") && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => navigate("/grn")}><PackagePlus className="h-4 w-4" /> Receive material</Button>
+            <Button onClick={() => setEntry(true)}><Plus className="h-4 w-4" /> New stock entry</Button>
+          </div>
+        )} />
       )}
 
       {!selectedVoucherId && <TabBar tabs={tabs} value={activeTab} onChange={handleTabChange} />}
@@ -116,6 +134,12 @@ const StoreDashboard = () => {
           </Suspense>
         )}
 
+        {activeTab === "confirm-stock" && (
+          <Suspense fallback={<TabLoader />}>
+            <ConfirmStock />
+          </Suspense>
+        )}
+
         {activeTab === "stock-reconciliation" && (
           <Suspense fallback={<TabLoader />}>
             <StockReconciliation />
@@ -128,6 +152,7 @@ const StoreDashboard = () => {
           </Suspense>
         )}
       </div>
+      {entry && <StockEntryDialog onClose={() => setEntry(false)} />}
     </div>
   );
 };

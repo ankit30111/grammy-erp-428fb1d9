@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Package, Edit, Search, Filter, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { useGRN, useDeleteGRN } from "@/hooks/useGRN";
 import GRNForm from "@/components/PPC/GRNForm";
@@ -29,7 +30,9 @@ const GRN = () => {
   const [selectedGRN, setSelectedGRN] = useState<string | null>(null);
   const [editingGRN, setEditingGRN] = useState<any>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [grnMode, setGrnMode] = useState<"po" | "container" | "none">("po");
+  // A link can open the right way to receive: /grn?mode=container
+  const [params] = useSearchParams();
+  const [grnMode, setGrnMode] = useState<"po" | "container" | "none">(() => { const m = params.get("mode"); return m === "container" || m === "none" ? m : "po"; });
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [grnToDelete, setGrnToDelete] = useState<any>(null);
   

@@ -88,7 +88,7 @@ export const useSubAssemblyPositions = () => {
           .eq("is_active", true),
         db.from("part_categories").select("prefix, name"),
         db.from("stock_locations").select("id").eq("plant_id", plantId).eq("code", "MAIN").maybeSingle(),
-        db.from("projections").select("part_id, quantity, vouchered_quantity, produced_quantity"),
+        db.from("projections").select("part_id, quantity, vouchered_quantity, produced_quantity").neq("status", "CANCELLED"),
       ]);
       for (const r of [partsRes, catsRes, locRes, projRes]) if (r.error) throw r.error;
 

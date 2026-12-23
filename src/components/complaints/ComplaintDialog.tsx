@@ -13,6 +13,7 @@ import {
   useCanHandleComplaints, useComplaint, useComplaintMutations, openComplaintDoc,
 } from "@/hooks/useComplaints";
 import { flattenBom } from "./ComplaintReceiptForm";
+import { RepairParts, repairMissing } from "./RepairParts";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -76,14 +77,15 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
             {/* 1. Received */}
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">Received</h3>
-              <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-3 lg:grid-cols-7">
                 <Field label="Receipt">{c.receipt ? <span className="font-mono">{c.receipt.receipt_number}</span> : null}</Field>
                 <Field label="Type">{receiptTypeLabel(c.receipt?.receipt_type)}</Field>
                 <Field label="Bill / DC / ref.">{c.receipt?.customer_reference}</Field>
+                <Field label="Received at">{c.receipt?.received_at}</Field>
                 <Field label="Received on">{fmtDate(c.received_date)}</Field>
                 <Field label="Purchase date">{fmtDate(c.purchase_date)}</Field>
                 <Field label="Faulty part received">{c.faulty ? <><span className="font-mono">{c.faulty.part_code}</span> {c.faulty.name}</> : null}</Field>
-                <div className="sm:col-span-3 lg:col-span-6"><Field label="Customer's complaint">{c.complaint_details}</Field></div>
+                <div className="sm:col-span-3 lg:col-span-7"><Field label="Customer's complaint">{c.complaint_details}</Field></div>
               </div>
             </section>
 
@@ -185,7 +187,10 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
               )}
             </section>
 
-            {/* 4. Close */}
+            {/* 4. Repair: the parts used are asked for before closing */}
+            {!partsOnly && c.receipt?.receipt_type !== "DATA_ONLY" && <RepairParts c={c} edit={edit} bomParts={bomParts} />}
+
+            {/* 5. Close */}
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">Resolution to the customer</h3>
               {canEdit ? (
@@ -193,7 +198,7 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
                   <Textarea rows={2} value={resolution ?? c.resolution ?? ""} onChange={(e) => setResolution(e.target.value)}
                             placeholder="Repaired and returned, unit replaced, credit note, CAPA shared…" />
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    {openParts > 0 && !closed && <span className="text-sm text-muted-foreground">{openParts} part(s) still at IQC</span>}
+                    {!closed && (openParts > 0 || repairMissing(c)) && <span className="text-sm text-muted-foreground">{openParts > 0 ? `${openParts} part(s) still at IQC` : `${repairMissing(c)} before closing`}</span>}
                     {closed ? (
                       <>
                         <Button variant="outline" disabled={resolution === null || resolution.trim() === (c.resolution ?? "")}
@@ -201,7 +206,7 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
                         <Button variant="ghost" onClick={() => m.updateComplaint.mutate({ id, status: c.partRows.length ? "RESOLVED" : c.cause || c.analysis ? "UNDER_REVIEW" : "OPEN" })}>Reopen</Button>
                       </>
                     ) : (
-                      <Button disabled={openParts > 0 || !(resolution ?? c.resolution ?? "").trim() || m.updateComplaint.isPending}
+                      <Button disabled={openParts > 0 || !!repairMissing(c) || !(resolution ?? c.resolution ?? "").trim() || m.updateComplaint.isPending}
                               onClick={() => m.updateComplaint.mutate({ id, status: "CLOSED", resolution: (resolution ?? c.resolution ?? "").trim() }, { onSuccess: () => setResolution(null) })}>
                         Close complaint
                       </Button>

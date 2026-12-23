@@ -21,17 +21,19 @@ export const STATUS_LABEL: Record<string, string> = {
 
 export const toVoucherRow = (s: any): VoucherRow => {
   const order = s.production_orders?.[0];
-  const isFg = !!s.projection_id;
+  // A finished good is built for a customer projection or for a production plan.
+  const plan = s.production_plans?.plan_number as string | undefined;
+  const isFg = !!s.projection_id || (!!s.production_plan_id && s.parts?.source_type === "FINISHED_GOOD");
   return {
     schedule: s,
     order,
     kind: isFg ? "FG" : "SA",
     product: s.projections?.parts ?? s.parts,
     forLabel: isFg
-      ? s.projections?.customers?.name ?? "—"
+      ? s.projections?.customers?.name ?? plan ?? "—"
       : order?.parent?.voucher_number
         ? `For ${order.parent.voucher_number} · ${order.parent.part_code ?? ""}`
-        : "Stock build",
+        : plan ?? "Stock build",
     status: order?.status ?? s.status,
   };
 };

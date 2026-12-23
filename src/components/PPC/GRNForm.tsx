@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Card, CardContent } from "@/components/ui/card";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { useToast } from "@/hooks/use-toast";
@@ -35,7 +36,7 @@ const GRNForm = () => {
     const po = purchaseOrders?.find(p => p.id === poId);
     if (po?.purchase_order_items) {
       const items: GRNItem[] = po.purchase_order_items
-        .filter(item => (item.pending_quantity || item.quantity) > 0) // Only show items with pending quantities
+        .filter(item => (item.pending_quantity ?? item.quantity) > 0) // Only show items with pending quantities
         .map(item => ({
           purchase_order_item_id: item.id,
           part_id: item.part_id,
@@ -43,7 +44,7 @@ const GRNForm = () => {
           material_name: item.parts?.name || '',
           po_quantity: item.quantity,
           received_quantity: 0,
-          pending_quantity: item.pending_quantity || item.quantity
+          pending_quantity: item.pending_quantity ?? item.quantity
         }));
       setGRNItems(items);
       
@@ -56,6 +57,13 @@ const GRNForm = () => {
       }
     }
   };
+
+  // Opened from a purchase order ("Receive material"): that PO is chosen already.
+  const [params] = useSearchParams();
+  const wantedPO = params.get("po");
+  useEffect(() => {
+    if (wantedPO && !selectedPO && purchaseOrders?.some((p) => p.id === wantedPO)) handlePOSelection(wantedPO);
+  }, [wantedPO, purchaseOrders]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateReceivedQuantity = (index: number, quantity: number) => {
     const updatedItems = [...grnItems];
@@ -142,7 +150,7 @@ const GRNForm = () => {
     
     // Check if PO has any items with pending quantities
     const hasPendingItems = po.purchase_order_items?.some((item: any) => {
-      const pending = item.pending_quantity || item.quantity;
+      const pending = item.pending_quantity ?? item.quantity;
       return pending > 0;
     });
     

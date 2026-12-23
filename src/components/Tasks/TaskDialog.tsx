@@ -15,21 +15,24 @@ interface Props {
   /** The task to change, or null for a new one. */
   task: TeamTask | null;
   people: { id: string; full_name: string }[];
-  /** Heads change everything; the owner changes status and remarks. */
+  /** Heads change everything, and the owner of a task its sub-tasks. The others change status and remarks. */
   full: boolean;
+  /** On a sub-task: the other steps it can wait for. */
+  steps?: TeamTask[];
   saving: boolean;
   onClose: () => void;
   onSave: (draft: TaskDraft) => void;
   onDelete?: () => void;
 }
 
-export function TaskDialog({ task, people, full, saving, onClose, onSave, onDelete }: Props) {
+export function TaskDialog({ task, people, full, steps, saving, onClose, onSave, onDelete }: Props) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [owner, setOwner] = useState(task ? task.assignee_id ?? OTHER : "");
   const [ownerName, setOwnerName] = useState(task && !task.assignee_id ? task.assignee_name : "");
   const [due, setDue] = useState(task?.due_date ?? "");
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? "OPEN");
   const [remarks, setRemarks] = useState(task?.remarks ?? "");
+  const [after, setAfter] = useState(task?.depends_on ?? "");
   const [askDelete, setAskDelete] = useState(false);
 
   const person = people.find((p) => p.id === owner);
@@ -39,13 +42,13 @@ export function TaskDialog({ task, people, full, saving, onClose, onSave, onDele
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready || saving) return;
-    onSave({ title: title.trim(), assignee_id: owner === OTHER ? null : owner, assignee_name: name, due_date: due || null, status, remarks: remarks.trim() });
+    onSave({ title: title.trim(), assignee_id: owner === OTHER ? null : owner, assignee_name: name, due_date: due || null, status, remarks: remarks.trim(), ...(steps ? { depends_on: after || null } : {}) });
   };
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg">
-        <DialogHeader><DialogTitle>{task ? "Change task" : "New task"}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{steps ? "Change sub-task" : task ? "Change task" : "New task"}</DialogTitle></DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           {full ? (
             <>
@@ -69,6 +72,18 @@ export function TaskDialog({ task, people, full, saving, onClose, onSave, onDele
                   <DatePicker id="task-due" value={due} onChange={setDue} placeholder="No date" />
                 </div>
               </div>
+              {steps && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="task-after">Starts</Label>
+                  <Select value={after || "now"} onValueChange={(v) => setAfter(v === "now" ? "" : v)}>
+                    <SelectTrigger id="task-after"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="now">Can start now</SelectItem>
+                      {steps.map((s) => <SelectItem key={s.id} value={s.id}>After: {s.title}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               {owner === OTHER && (
                 <div className="space-y-1.5">
                   <Label htmlFor="task-name">Name</Label>

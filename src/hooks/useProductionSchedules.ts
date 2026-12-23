@@ -20,7 +20,8 @@ export const useProductionSchedules = () => {
         .from('production_schedules')
         .select(`
           *,
-          parts ( id, name, part_code ),
+          parts ( id, name, part_code, source_type ),
+          production_plans ( plan_number ),
           production_lines (
             name
           ),
@@ -373,6 +374,37 @@ export const useScheduleFinishedGood = () => {
           ? `Voucher ${data.voucher_number}, with sub-assembly vouchers ${subs.join(", ")}`
           : `Voucher ${data.voucher_number}`,
       });
+    },
+    onError: (error: any) => {
+      toast({ title: "Could not schedule", description: error?.message ?? "Unknown error", variant: "destructive" });
+    },
+  });
+};
+
+/** The same, from a production plan instead of a projection. */
+export const useSchedulePlan = () => {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: async (input: {
+      plan_id: string; quantity: number; scheduled_date: string;
+      production_line_id?: string | null; subassemblies: SubAssemblyToIssue[];
+    }) => {
+      const { data, error } = await (supabase as any).rpc("schedule_plan", {
+        p_plan: input.plan_id,
+        p_quantity: input.quantity,
+        p_date: input.scheduled_date,
+        p_line_id: input.production_line_id || null,
+        p_subassemblies: input.subassemblies.map((s) => ({ ...s, line_id: s.line_id || null })),
+      });
+      if (error) throw error;
+      return data as { voucher_number: string; subassemblies: { voucher_number: string }[] };
+    },
+    onSuccess: (data) => {
+      for (const k of [...PLANNING_KEYS, "plans", "plan-lines", "plan-progress"]) queryClient.invalidateQueries({ queryKey: [k] });
+      const subs = data.subassemblies?.map((s) => s.voucher_number) ?? [];
+      toast({ title: "Production scheduled", description: subs.length ? `Voucher ${data.voucher_number}, with sub-assembly vouchers ${subs.join(", ")}` : `Voucher ${data.voucher_number}` });
     },
     onError: (error: any) => {
       toast({ title: "Could not schedule", description: error?.message ?? "Unknown error", variant: "destructive" });

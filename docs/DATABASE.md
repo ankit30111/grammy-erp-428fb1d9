@@ -1,6 +1,6 @@
 # ERP database map
 
-Generated 28 Sep 2026 from the live database. Every table also carries this description as a Postgres comment, so it shows in the Supabase table editor.
+Generated 28 Sep 2026 from the live database, last updated 23 Dec 2026. Every table also carries this description as a Postgres comment, so it shows in the Supabase table editor.
 
 ## How stock and production flow
 
@@ -25,7 +25,7 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 | `department_permissions` | Which app module a department may open. | departments |
 | `departments` | A department (Management, R&D, Store...). Rights come from department membership. | — |
 | `task_heads` | A person who may see, add and change every team task. Gives no other right. | user_accounts |
-| `team_tasks` | A task given to a person, by hand or from a meeting (My Tasks). | user_accounts |
+| `team_tasks` | A task given to a person, by hand or from a meeting (My Tasks). parent_id = the task a sub-task belongs to; depends_on = the step that has to be closed first (waiting and ready_at are kept by trigger). | team_tasks, user_accounts |
 | `plants` | A factory / legal entity. Everything with plant_id belongs to one. | — |
 | `user_accounts` | A person who can sign in (mirror of auth.users) with role and default plant. | departments, plants |
 | `user_departments` | User x department. Drives can_approve / can_edit_masters / has_role. | departments, user_accounts |
@@ -56,8 +56,11 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 
 | Table | What one row is | Links to |
 |---|---|---|
-| `production_schedules` | A planned build on a date. One per voucher. Finished goods need a projection; sub-assemblies do not. | parts, plants, production_lines, projections |
-| `projections` | Customer demand: finished good x quantity x month. Scheduled/vouchered/produced totals kept by trigger. | customers, parts |
+| `production_schedules` | A planned build on a date. One per voucher. Finished goods need a projection or a production plan; sub-assemblies do not. | parts, plants, production_lines, production_plans, projections |
+| `projections` | Customer demand: finished good x quantity x month. Scheduled/vouchered/produced totals kept by trigger. status CANCELLED = kept in the list, counted nowhere. | customers, parts |
+| `production_plans` | What we build next: product x quantity x date, with or without a container (PLAN-001). plan_lines() works out its shortages, plan_progress() where it stands. | import_containers, parts, plants |
+| `customer_pos` | A confirmed PO received from a customer. | customers |
+| `customer_po_lines` | One product, quantity and delivery date on a customer's PO. | customer_pos, parts |
 | `shortages` | Material shortages computed from projections, for Purchase. | parts, plants, production_orders, production_schedules, purchase_order_items |
 
 ## Production
@@ -84,6 +87,7 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 | `stock_balance` | Current quantity per part and location, kept equal to the ledger sum by trigger. | parts, plants, stock_locations |
 | `stock_holds` | Stock reserved for a voucher until its kit is issued (sync_voucher_holds). | parts, plants, production_orders, stock_locations |
 | `stock_ledger` | Every stock movement, append-only. The single source of truth for quantities. | parts, plants, stock_locations |
+| `stock_to_confirm` | A part whose stock from before the ERP is not counted yet, with the old figure. Leaves the list when the store counts it. | parts, plants |
 | `stock_locations` | MAIN / QUAR / REJECT store of a plant. | plants |
 
 ## Purchase
@@ -95,7 +99,7 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 | `grn_items` | One part received on a GRN, with IQC outcome. | grn, parts, purchase_order_items |
 | `grn_variance_resolutions` | How a store receiving difference was resolved. | grn_items, plants, stock_ledger |
 | `import_containers` | An import container and its shipping milestones. | purchase_orders |
-| `purchase_order_items` | One part on a PO; received quantity kept by trigger from GRNs. | parts, purchase_orders |
+| `purchase_order_items` | One part on a PO; received quantity kept by trigger from GRNs. production_plan_id = the plan it was ordered for; closed_at = the pending quantity was given up. | parts, production_plans, purchase_orders |
 | `purchase_orders` | A purchase order to a vendor. | plants, projections, vendors |
 
 ## Quality
@@ -104,6 +108,7 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 |---|---|---|
 | `capa` | Corrective / preventive action, internal or against a vendor. | grn_items, line_rejections, parts, plants, production_orders, vendors |
 | `customer_complaint_parts` | Parts involved in a customer complaint. | customer_complaints, parts, vendors |
+| `complaint_repair_parts` | A part used to repair a customer's unit. A repaired complaint cannot be closed without it. A record only: it does not move stock. | customer_complaints, parts |
 | `customer_complaints` | A complaint from a customer. | capa, customers, parts, plants |
 | `line_rejections` | Parts rejected on the line during production. | employees, parts, plants, production_orders, vendors |
 | `pqc_reports` | In-process (PQC) inspection report of a voucher. | plants, production_orders |
