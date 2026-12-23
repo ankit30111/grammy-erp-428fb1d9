@@ -12,7 +12,10 @@ import { CustomerPo, useCustomerPos, useCustomerPoStatus, useSaveCustomerPo } fr
 import { useCustomers } from "@/hooks/useCustomers";
 import { dmy, num, plural, today } from "@/hooks/usePlans";
 import { useFinishedGoodParts } from "@/hooks/useProducts";
+import { useAsked } from "@/hooks/useAsked";
+import { showRow } from "@/lib/showRow";
 import { cn } from "@/lib/utils";
+import { Loading } from "@/components/ui/meter";
 
 export const useCanPlanSales = () => { const { canAccessModule } = useAuth() as any; return canAccessModule("planning") || canAccessModule("sales"); };
 interface Preset { customer_id?: string; part_id?: string; quantity?: number; due_on?: string }
@@ -57,6 +60,8 @@ export function CustomerPoForm({ po, preset, onClose }: { po?: CustomerPo; prese
 export function CustomerPos() {
   const { data: pos = [], isLoading, error } = useCustomerPos(), status = useCustomerPoStatus(), canEdit = useCanPlanSales();
   const [customer, setCustomer] = useState(""), [show, setShow] = useState("OPEN"), [q, setQ] = useState(""), [open, setOpen] = useState(""), [form, setForm] = useState<CustomerPo | "new" | null>(null), [sure, setSure] = useState("");
+  useAsked("open", (id) => { setShow("all"); setOpen(id); showRow(id); }, !isLoading);
+  useAsked("new", () => setForm("new"), canEdit);
   const t = q.trim().toLowerCase(), customers = [...new Map(pos.map((p) => [p.customer_id, p.customers?.name ?? ""])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const rows = pos.filter((p) => (!customer || p.customer_id === customer) && (show === "all" || p.status === show) && (!t || `${p.po_number} ${p.customers?.name} ${p.lines.map((l) => `${l.parts?.part_code} ${l.parts?.name}`).join(" ")}`.toLowerCase().includes(t)));
   const total = (p: CustomerPo) => p.lines.reduce((n, l) => n + Number(l.quantity), 0), due = (p: CustomerPo) => p.lines.map((l) => l.due_on).sort()[0];
@@ -72,10 +77,10 @@ export function CustomerPos() {
       <Card><CardContent className="p-0"><Table>
         <TableHeader><TableRow><TableHead className="w-8 pr-0" /><TableHead>PO</TableHead><TableHead className="hidden sm:table-cell">Customer</TableHead><TableHead className="hidden sm:table-cell">First delivery</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
         <TableBody>
-          {!rows.length && <Empty cols={6}>{error ? (error as any).message : isLoading ? "Loading…" : pos.length ? "No PO matches." : "No customer PO is logged yet."}</Empty>}
+          {!rows.length && <Empty cols={6}>{error ? (error as any).message : isLoading ? <Loading className="justify-center" /> : pos.length ? "No PO matches." : "No customer PO is logged yet."}</Empty>}
           {rows.map((p) => { const on = open === p.id; return (
             <Fragment key={p.id}>
-              <TableRow className="cursor-pointer" data-cpo={p.po_number} onClick={() => setOpen(on ? "" : p.id)}>
+              <TableRow className="cursor-pointer" data-cpo={p.po_number} data-row={p.id} onClick={() => setOpen(on ? "" : p.id)}>
                 <TableCell className="pr-0"><button type="button" aria-expanded={on} aria-label={`Products of ${p.po_number}`} className="block"><ChevronDown className={cn("h-4 w-4 transition-transform", on && "rotate-180")} /></button></TableCell>
                 <TableCell><span className="font-mono font-medium">{p.po_number}</span><span className="block text-xs text-muted-foreground">{dmy(p.po_date)}</span><span className="block text-sm sm:hidden">{p.customers?.name}</span></TableCell>
                 <TableCell className="hidden text-sm sm:table-cell">{p.customers?.name}</TableCell><TableCell className="hidden whitespace-nowrap text-sm sm:table-cell">{dmy(due(p))}</TableCell><TableCell className="text-right tabular-nums">{num(total(p))}</TableCell>

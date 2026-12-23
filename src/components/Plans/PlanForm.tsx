@@ -33,9 +33,13 @@ export function PlanForm({ plan, copy, preset, onClose }: { plan?: Plan; copy?: 
     queryKey: ["plan-containers"], enabled: withBox,
     queryFn: async () => { const { data, error } = await db.from("import_containers").select("id, container_number, eta, planned_factory, factory_arrival_date").order("created_at", { ascending: false }).limit(100); if (error) throw error; return data ?? []; },
   });
+  // The number and the dates of a container live in Import Tracking. A linked plan takes them from there,
+  // now and whenever they change; only a container that is not in Import Tracking is described here.
+  const arrival = (c: any): string | undefined => c?.factory_arrival_date ?? c?.eta ?? c?.planned_factory ?? undefined;
+  const linked = withBox && f.link ? containers.find((x: any) => x.id === f.link) : undefined;
   const link = (id: string) => {
     const c = containers.find((x: any) => x.id === id);
-    set({ ...f, link: id, number: c?.container_number ?? f.number, date: c?.factory_arrival_date ?? c?.eta ?? c?.planned_factory ?? f.date, received: c?.factory_arrival_date ?? f.received });
+    set(c ? { ...f, link: id, number: c.container_number ?? "", date: arrival(c) ?? f.date, received: c.factory_arrival_date ?? "" } : { ...f, link: "", number: "", received: "" });
   };
 
   const days = (v: string) => Math.min(365, Math.max(0, Math.round(+v) || 0));
@@ -68,10 +72,10 @@ export function PlanForm({ plan, copy, preset, onClose }: { plan?: Plan; copy?: 
               ))}
             </RadioGroup></div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={withBox ? "Container reaches the factory on" : "Production starts on"} type="date" value={f.date} onChange={up("date")} />
-            {withBox && <Field label="Container number" placeholder="Can be added later" value={f.number} onChange={up("number")} />}
-            {withBox && <Field label="Received on" type="date" value={f.received} onChange={up("received")} hint="Leave empty while it is still on the way." />}
-            {withBox && containers.length > 0 && <Pick label="Same container in Import Tracking" value={f.link} onChange={link} options={[["", "Not linked"], ...containers.map((c: any): Option => [c.id, c.container_number])]} />}
+            {withBox && containers.length > 0 && <Pick className="sm:col-span-2" label="Which container" value={f.link} onChange={link} options={[["", "Not in Import Tracking"], ...containers.map((c: any): Option => [c.id, `${c.container_number}${arrival(c) ? `, ${c.factory_arrival_date ? "received" : "expected"} ${dmy(arrival(c))}` : ""}`])]} />}
+            <Field label={withBox ? "Container reaches the factory on" : "Production starts on"} type="date" value={f.date} onChange={up("date")} disabled={!!arrival(linked)} hint={arrival(linked) ? "From Import Tracking. A new date there also changes it here." : undefined} />
+            {withBox && !f.link && <Field label="Container number" placeholder="Can be added later" value={f.number} onChange={up("number")} />}
+            {withBox && !f.link && <Field label="Received on" type="date" value={f.received} onChange={up("received")} hint="Leave empty while it is still on the way." />}
           </div>
           {f.date && <div className="grid gap-3 rounded-md border bg-muted/40 p-3 text-sm sm:grid-cols-2"><p>Parts in by <b className="whitespace-nowrap">{dmy(shiftDate(f.date, -days(f.parts)))}</b></p><p>IQC finished by <b className="whitespace-nowrap">{dmy(shiftDate(f.date, -days(f.iqc)))}</b></p></div>}
           <button type="button" className="flex items-center gap-1 text-sm text-primary" aria-expanded={more} onClick={() => setMore(!more)}><ChevronDown className={cn("h-4 w-4 transition-transform", more && "rotate-180")} /> Target days and note</button>

@@ -26,6 +26,7 @@ export const useGRN = () => {
           ),
           grn_items (
             *,
+            po_line:purchase_order_items!grn_items_purchase_order_item_id_fkey ( quantity ),
             parts (
               id,
               name,

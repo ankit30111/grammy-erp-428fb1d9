@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { age, useMyTasks } from "@/components/Dashboard/MyTasks";
 import { TeamTasks } from "@/components/Tasks/TeamTasks";
 import { useAuth } from "@/contexts/AuthContext";
+import { Loading } from "@/components/ui/meter";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso.slice(0, 10) + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "");
 
@@ -34,7 +35,7 @@ export default function MyTasksPage() {
       <h2 className="mb-2 mt-6 text-base font-semibold">Waiting for your department</h2>
       <Card>
         <CardContent className="p-0">
-          {isLoading ? <p className="p-5 text-sm text-muted-foreground">Loading…</p>
+          {isLoading ? <Loading className="p-5" />
             : error ? <p className="p-5 text-sm text-destructive">{(error as any).message}</p>
             : !tasks.length ? (
               <p className="flex items-center gap-2 p-5 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-success" /> Nothing is waiting for your department.</p>

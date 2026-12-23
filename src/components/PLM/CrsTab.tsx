@@ -9,15 +9,17 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBrands } from "@/hooks/usePartCategories";
 import { type Stored, erpValues, filled, useCrsData } from "@/hooks/useCrs";
+import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 import { downloadBytes, ddmmyyyy } from "@/lib/xlsxLite";
 import {
   CRS_LISTS, CRS_REVISION, CRS_TEMPLATE_URL, CRS_TYPES, type CrsField, type CrsType, type CrsValue,
   buildCrsWorkbook, crsFieldsFor, crsTypeForCategory,
 } from "@/lib/crs/crsExport";
+import { Loading } from "@/components/ui/meter";
 
 const db = supabase as any;
-const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 export function CrsTab({ data, canEdit }: { data: any; canEdit: boolean }) {
   const p = data.product;
   const qc = useQueryClient();
@@ -101,7 +103,7 @@ export function CrsTab({ data, canEdit }: { data: any; canEdit: boolean }) {
     }
   };
 
-  if (isLoading) return <p className="text-muted-foreground">Loading…</p>;
+  if (isLoading) return <Loading />;
 
   return (
     <Card>
@@ -124,12 +126,7 @@ export function CrsTab({ data, canEdit }: { data: any; canEdit: boolean }) {
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {type && (
               <>
-                <div className="flex rounded-md border p-0.5 text-sm">
-                  {([["all", "All"], ["mandatory", "Mandatory"], ["empty", "Not filled"]] as const).map(([k, l]) => (
-                    <button key={k} type="button" onClick={() => setFilter(k)}
-                            className={cn("rounded px-2.5 py-1", filter === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>{l}</button>
-                  ))}
-                </div>
+                <Segmented label="Fields to show" value={filter} onChange={setFilter} options={[["all", "All"], ["mandatory", "Mandatory"], ["empty", "Not filled"]]} />
                 <Input className="h-9 w-48" placeholder="Search fields" value={q} onChange={(e) => setQ(e.target.value)} />
               </>
             )}

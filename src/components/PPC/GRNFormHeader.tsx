@@ -13,7 +13,7 @@ const GRNFormHeader = ({ onRefresh, isLoading }: GRNFormHeaderProps) => {
     <CardHeader>
       <div className="flex items-center justify-between">
         <CardTitle className="flex items-center gap-2">
-          Create GRN (Goods Receipt Note)
+          Receive against a PO
         </CardTitle>
         <Button
           variant="outline"

@@ -16,7 +16,7 @@ export const getMovementIcon = (type: string) => {
     case "PRODUCTION_DISCREPANCY_REJECTED":
       return <X className="h-4 w-4 text-destructive" />;
     case "STOCK_ADJUSTMENT":
-      return <RotateCcw className="h-4 w-4 text-purple-600" />;
+      return <RotateCcw className="h-4 w-4 text-primary" />;
     default:
       return <Package className="h-4 w-4 text-muted-foreground" />;
   }

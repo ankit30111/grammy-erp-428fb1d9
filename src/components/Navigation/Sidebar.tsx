@@ -1,108 +1,77 @@
-
 import { useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { useMyTasks } from "@/components/Dashboard/MyTasks";
 import { NavItem } from "./NavItem";
 import { SidebarHeader } from "./SidebarHeader";
 import { SidebarFooter } from "./SidebarFooter";
-import { navigationItems, managementItems, NavigationItem } from "./navigationConfig";
+import { managementItems, menuPathOf, navigationItems, NavigationItem } from "./navigationConfig";
 import { useAuth } from "@/contexts/AuthContext";
+
+const KEY = "erp-menu-small";
+const wasSmall = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
 
 /** inDrawer: shown inside the slide-over menu on phones and tablets: full width, never collapsed. */
 export function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
-  const [collapsedState, setCollapsed] = useState(false);
-  const collapsed = inDrawer ? false : collapsedState;
+  const [small, setSmall] = useState(wasSmall);
+  const collapsed = !inDrawer && small;
   const { isAdmin, canAccessModule } = useAuth();
+  const { data: tasks } = useMyTasks();
+  // A product page or an inspection page still belongs to its menu entry, so that entry stays lit.
+  const here = menuPathOf(useLocation().pathname);
 
-  const allowedTabs: string[] = [];
-  const userPermissions = null;
-  const isLoading = false;
+  const toggle = () => setSmall((s) => {
+    try { localStorage.setItem(KEY, s ? "0" : "1"); } catch { /* private window: only for this visit */ }
+    return !s;
+  });
 
-  const itemVisible = (item: NavigationItem) => {
-    if (item.adminOnly) return isAdmin;
-    if (item.module) return canAccessModule(item.module);
-    return true;
-  };
-
-  const grouped = useMemo(() => {
-    const groups = new Map<string, NavigationItem[]>();
-    for (const item of navigationItems) {
-      if (!itemVisible(item)) continue;
-      const key = item.group ?? "OTHER";
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(item);
+  const groups = useMemo(() => {
+    const visible = (item: NavigationItem) => (item.adminOnly ? isAdmin : item.module ? canAccessModule(item.module) : true);
+    const map = new Map<string, NavigationItem[]>();
+    for (const item of [...navigationItems, ...managementItems]) {
+      if (!visible(item)) continue;
+      const key = item.group ?? "Other";
+      map.set(key, [...(map.get(key) ?? []), item]);
     }
-    return Array.from(groups.entries());
+    return [...map.entries()];
   }, [isAdmin, canAccessModule]);
 
-  const visibleManagement = useMemo(
-    () => managementItems.filter(itemVisible),
-    [isAdmin, canAccessModule],
-  );
+  // The same work as "Waiting for you", counted next to the page where it is done.
+  const waiting = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const t of tasks ?? []) {
+      const to = menuPathOf(t.link);
+      if (to) n.set(to, (n.get(to) ?? 0) + t.waiting);
+    }
+    return n;
+  }, [tasks]);
 
   return (
     <div
       className={cn(
-        "bg-sidebar flex flex-col transition-all duration-300 border-r border-sidebar-border",
-        inDrawer ? "h-full w-full" : "h-screen",
-        !inDrawer && (collapsed ? "w-16" : "w-64")
+        "flex h-full flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-300 ease-settle",
+        inDrawer ? "w-full" : collapsed ? "w-[60px]" : "w-64",
       )}
     >
-      <SidebarHeader collapsed={collapsed} onToggle={inDrawer ? undefined : () => setCollapsed(!collapsed)} />
+      <SidebarHeader collapsed={collapsed} onToggle={inDrawer ? undefined : toggle} />
 
-      <nav className="flex-1 py-3 px-2 space-y-4 overflow-y-auto">
-        {grouped.map(([group, items]) => (
-          <div key={group} className="space-y-0.5">
-            {!collapsed && (
-              <div className="text-[14px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 px-3 py-1.5">
-                {group}
-              </div>
-            )}
+      <nav aria-label="Menu" className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-2 py-3">
+        {groups.map(([group, items]) => (
+          <div key={group}>
+            {collapsed
+              ? <div aria-hidden className="mx-2 mb-2 border-t border-sidebar-border first:hidden" />
+              : <div className="px-2 pb-1 text-[13px] font-semibold text-muted-foreground/80">{group}</div>}
             <ul className="space-y-0.5">
               {items.map((item) => (
-                <NavItem
-                  key={item.to}
-                  to={item.to}
-                  icon={item.icon}
-                  label={item.label}
-                  collapsed={collapsed}
-                  allowedTabs={allowedTabs}
-                  subItems={item.subItems}
-                  badge={item.badge}
-                />
+                <NavItem key={item.to} to={item.to} icon={item.icon} label={item.label} collapsed={collapsed}
+                  active={item.to === here} waiting={waiting.get(item.to)} />
               ))}
             </ul>
           </div>
         ))}
-
-        {visibleManagement.length > 0 && (
-          <div className="space-y-0.5">
-            {!collapsed && (
-              <div className="text-[14px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 px-3 py-1.5">
-                MANAGEMENT
-              </div>
-            )}
-            <ul className="space-y-0.5">
-              {visibleManagement.map((item) => (
-                <NavItem
-                  key={item.to}
-                  to={item.to}
-                  icon={item.icon}
-                  label={item.label}
-                  collapsed={collapsed}
-                  allowedTabs={allowedTabs}
-                />
-              ))}
-            </ul>
-          </div>
-        )}
       </nav>
 
-      <SidebarFooter 
-        collapsed={collapsed} 
-        allowedTabs={allowedTabs} 
-        userPermissions={userPermissions} 
-        isLoading={isLoading} 
-      />
+      <SidebarFooter collapsed={collapsed} />
     </div>
   );
 }

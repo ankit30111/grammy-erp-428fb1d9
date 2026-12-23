@@ -317,7 +317,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
 
         {rows.length > 0 && (
           <div className="space-y-2">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <h4 className="group-title">
               Built here, going into this {kind === "FG" ? "product" : "sub-assembly"}
             </h4>
             <div className="rounded-md border divide-y">

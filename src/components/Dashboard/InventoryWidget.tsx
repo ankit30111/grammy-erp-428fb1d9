@@ -71,7 +71,7 @@ export const InventoryWidget = () => {
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Total Inventory</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Total Inventory</CardTitle>
           <Package2 className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
@@ -84,7 +84,7 @@ export const InventoryWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Material Shortages</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Material Shortages</CardTitle>
           <AlertTriangle className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
@@ -97,7 +97,7 @@ export const InventoryWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Open POs</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Open POs</CardTitle>
           <ShoppingCart className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
@@ -110,7 +110,7 @@ export const InventoryWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Pending GRNs</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Pending GRNs</CardTitle>
           <Truck className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>

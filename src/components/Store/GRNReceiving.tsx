@@ -5,6 +5,7 @@ import { Package } from "lucide-react";
 import { GRNItemsTable } from "./GRNReceiving/GRNItemsTable";
 import { GRNEmptyState } from "./GRNReceiving/GRNEmptyState";
 import { useGRNReceiving } from "./GRNReceiving/hooks/useGRNReceiving";
+import { Loading } from "@/components/ui/meter";
 
 const GRNReceiving = () => {
   const {
@@ -19,9 +20,7 @@ const GRNReceiving = () => {
   if (isLoading) {
     return (
       <Card>
-        <CardContent className="text-center py-8">
-          <div className="text-muted-foreground">Loading GRN items for receipt...</div>
-        </CardContent>
+        <CardContent className="p-0"><Loading className="justify-center py-10">Loading GRN items for receipt…</Loading></CardContent>
       </Card>
     );
   }

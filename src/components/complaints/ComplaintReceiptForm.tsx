@@ -14,7 +14,7 @@ import { usePlantId } from "@/hooks/usePlantId";
 import { cn } from "@/lib/utils";
 
 const db = supabase as any;
-const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 interface Line { key: number; part_id: string; faulty_part_id: string; quantity: string; symptom: string; serial_numbers: string }

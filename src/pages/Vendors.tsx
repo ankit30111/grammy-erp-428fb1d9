@@ -1,40 +1,40 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Edit, FileText, Plus, Search, Trash2 } from "lucide-react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { 
-  Card, CardContent, CardHeader, CardTitle 
-} from "@/components/ui/card";
-import { 
-  Table, TableHeader, TableBody, TableRow, TableHead, TableCell 
-} from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { 
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger
-} from "@/components/ui/dialog";
-import { 
-  Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter, SheetClose, SheetTrigger
-} from "@/components/ui/sheet";
-import { 
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, 
-  AlertDialogTitle, AlertDialogTrigger 
-} from "@/components/ui/alert-dialog";
-import { Search, Plus, Building2, Edit, Trash2, FileText } from "lucide-react";
-import { useVendors, useVendorFinance, useVendorContacts } from "@/hooks/useVendors";
-import { VendorForm } from "@/components/forms/VendorForm";
-import { SignedStorageLink } from "@/components/ui/signed-storage-link";
-import { usePermissions } from "@/hooks/usePermissions";
+import { RecordNav } from "@/components/shell/RecordNav";
 import { ApprovalBadge } from "@/components/Approvals/ApprovalBadge";
+import { VendorForm } from "@/components/forms/VendorForm";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/meter";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SignedStorageLink } from "@/components/ui/signed-storage-link";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableEmpty, TableSkeleton } from "@/components/ui/table-state";
+import { useAsked } from "@/hooks/useAsked";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useSafeClose } from "@/hooks/useSafeClose";
+import { useVendorContacts, useVendorFinance, useVendors } from "@/hooks/useVendors";
+import { showRow } from "@/lib/showRow";
 
-/** Admin-only finance section. Fetches bank + certificate URLs via RPC. */
+const Detail = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="min-w-0">
+    <dt className="text-sm text-muted-foreground">{label}</dt>
+    <dd className="break-words">{children || <span className="text-muted-foreground">—</span>}</dd>
+  </div>
+);
+
 /** Everyone at the vendor beyond the main contact. */
 const VendorContactsSection = ({ vendorId }: { vendorId: string }) => {
   const { data: contacts = [] } = useVendorContacts(vendorId);
   if (!contacts.length) return null;
   return (
     <div className="space-y-2">
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Other contacts</h4>
+      <h4 className="group-title">Other contacts</h4>
       <div className="divide-y rounded-md border">
         {contacts.map((c) => (
           // Name | phone | email, with the email given the most room: names are
@@ -54,6 +54,7 @@ const VendorContactsSection = ({ vendorId }: { vendorId: string }) => {
   );
 };
 
+/** Bank details and certificates, for Management and Admin. */
 const VendorFinanceSection = ({ vendorId }: { vendorId: string }) => {
   const { canApprove: isAdmin } = usePermissions();
   const { data: finance, isLoading, error } = useVendorFinance(vendorId, isAdmin);
@@ -65,35 +66,20 @@ const VendorFinanceSection = ({ vendorId }: { vendorId: string }) => {
       </p>
     );
   }
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (isLoading) return <Loading />;
   if (error) return <p className="text-sm text-destructive">Unable to load sensitive details.</p>;
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <span className="text-muted-foreground text-sm">Bank:</span>
-          <p>{finance?.bank_name || '-'}</p>
-        </div>
-        <div>
-          <span className="text-muted-foreground text-sm">Account Holder:</span>
-          <p>{finance?.account_holder_name || '-'}</p>
-        </div>
-        <div>
-          <span className="text-muted-foreground text-sm">PAN:</span>
-          <p>{finance?.pan_number || '-'}</p>
-        </div>
-        <div>
-          <span className="text-muted-foreground text-sm">Bank Account:</span>
-          <p>{finance?.bank_account_number || '-'}</p>
-        </div>
-        <div>
-          <span className="text-muted-foreground text-sm">IFSC Code:</span>
-          <p>{finance?.ifsc_code || '-'}</p>
-        </div>
-      </div>
+      <dl className="grid grid-cols-2 gap-4">
+        <Detail label="Bank">{finance?.bank_name}</Detail>
+        <Detail label="Account holder">{finance?.account_holder_name}</Detail>
+        <Detail label="Account number">{finance?.bank_account_number}</Detail>
+        <Detail label="IFSC">{finance?.ifsc_code}</Detail>
+        <Detail label="PAN">{finance?.pan_number}</Detail>
+      </dl>
       <div className="space-y-2">
-        <h4 className="font-medium">Documents</h4>
+        <h4 className="group-title">Documents</h4>
         <div className="flex flex-col space-y-2">
           {finance?.gst_certificate_url && (
             <SignedStorageLink
@@ -104,7 +90,7 @@ const VendorFinanceSection = ({ vendorId }: { vendorId: string }) => {
               className="flex items-center justify-start space-x-2 text-primary hover:text-primary px-0 h-auto"
             >
               <FileText className="h-4 w-4" />
-              <span>GST Certificate</span>
+              <span>GST certificate</span>
             </SignedStorageLink>
           )}
           {finance?.msme_certificate_url && (
@@ -116,11 +102,11 @@ const VendorFinanceSection = ({ vendorId }: { vendorId: string }) => {
               className="flex items-center justify-start space-x-2 text-primary hover:text-primary px-0 h-auto"
             >
               <FileText className="h-4 w-4" />
-              <span>MSME/UDYAM Certificate</span>
+              <span>MSME / Udyam certificate</span>
             </SignedStorageLink>
           )}
           {!finance?.gst_certificate_url && !finance?.msme_certificate_url && (
-            <p className="text-muted-foreground">No documents uploaded</p>
+            <p className="text-muted-foreground">No documents yet</p>
           )}
         </div>
       </div>
@@ -132,249 +118,127 @@ const Vendors = () => {
   const { vendors, isLoading, deleteVendor } = useVendors();
   const { canEditMasters, canApprove } = usePermissions();
   const [searchQuery, setSearchQuery] = useState("");
-  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
-  const [editingVendor, setEditingVendor] = useState<any>(null);
+  const [adding, setAdding] = useState(false);
+  const [viewId, setViewId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [typed, setTyped] = useState(false);
+  const [removing, setRemoving] = useState<any>(null);
 
-  const filteredVendors = vendors.filter(vendor => 
-    vendor.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    vendor.vendor_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (vendor.email && vendor.email.toLowerCase().includes(searchQuery.toLowerCase())) ||
-    (vendor.supplies && vendor.supplies.toLowerCase().includes(searchQuery.toLowerCase())) ||
-    (vendor.gst_number && vendor.gst_number.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
-
-  const handleDeleteVendor = async (vendorId: string) => {
-    console.log("Deleting vendor with ID:", vendorId);
-    try {
-      await deleteVendor.mutateAsync(vendorId);
-      console.log("Vendor deleted successfully");
-    } catch (error) {
-      console.error("Error deleting vendor:", error);
-    }
-  };
-
-  const openEditDialog = (vendor: any) => {
-    setEditingVendor(vendor);
-    setIsEditDialogOpen(true);
-  };
-
-  const handleAddSuccess = () => {
-    setIsAddDialogOpen(false);
-  };
-
-  const handleEditSuccess = () => {
-    setIsEditDialogOpen(false);
-    setEditingVendor(null);
-  };
-
-  if (isLoading) {
-    return (
-      <DashboardLayout>
-        <div className="container mx-auto p-6">
-          <div className="flex items-center justify-center min-h-[400px]">
-            <div className="text-lg">Loading vendors...</div>
-          </div>
-        </div>
-      </DashboardLayout>
-    );
-  }
+  const q = searchQuery.trim().toLowerCase();
+  const shown = vendors.filter((v) => !q || [v.vendor_code, v.name, v.email, v.supplies, v.gst_number, v.contact_person_name, v.location].some((x) => String(x ?? "").toLowerCase().includes(q)));
+  const ids = shown.map((v) => v.id), vendor = (id: string | null) => vendors.find((v) => v.id === id);
+  const viewed = vendor(viewId), edited = vendor(editId), nextId = editId ? ids[ids.indexOf(editId) + 1] : undefined;
+  const edit = (id: string) => { setTyped(false); setViewId(null); setEditId(id); };
+  const closeEdit = useSafeClose(typed, () => { const was = editId; setEditId(null); showRow(was); });
+  useAsked("open", setViewId, !isLoading);
+  useAsked("new", () => setAdding(true), canEditMasters);
 
   return (
     <DashboardLayout>
-      <PageHeader
-        title="Vendors"
-        actions={canEditMasters && (
-          <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-            <DialogTrigger asChild>
-              <Button>
-                <Plus className="mr-2 h-4 w-4" />
-                Add New Vendor
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Add New Vendor</DialogTitle>
-              </DialogHeader>
-              <VendorForm onSuccess={handleAddSuccess} />
-            </DialogContent>
-          </Dialog>
-        )}
-      />
-      <div className="pt-4">
+      <PageHeader title="Vendors" actions={canEditMasters && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add vendor</Button>} />
 
-
-        {/* Edit Dialog */}
-        <Dialog open={isEditDialogOpen} onOpenChange={(open) => {
-          setIsEditDialogOpen(open);
-          if (!open) {
-            setEditingVendor(null);
-          }
-        }}>
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Edit Vendor</DialogTitle>
-            </DialogHeader>
-            <VendorForm 
-              editingVendor={editingVendor}
-              onSuccess={handleEditSuccess}
-            />
-          </DialogContent>
-        </Dialog>
-
-        <Card className="mb-6">
-          <CardContent className="pt-6">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search vendors..."
-                className="pl-8"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+      <Card>
+        <CardContent className="space-y-4 p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[16rem] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="Search vendors" placeholder="Code, name, what they supply, contact, GST" className="pl-9" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
             </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Vendors List</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table className="table-auto w-full">
+            <span className="text-sm text-muted-foreground">{!isLoading && `${shown.length} vendor${shown.length === 1 ? "" : "s"}${q ? " found" : ""}`}</span>
+          </div>
+          <div className="overflow-x-auto rounded-md border">
+            <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-20">Code</TableHead>
-                  <TableHead>Vendor Name</TableHead>
-                  <TableHead className="hidden md:table-cell">Contact Person</TableHead>
-                  <TableHead className="hidden lg:table-cell">Contact</TableHead>
-                  <TableHead className="hidden xl:table-cell">GST Number</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>Vendor</TableHead>
+                  <TableHead className="hidden md:table-cell">Contact person</TableHead>
+                  <TableHead className="hidden lg:table-cell">Phone</TableHead>
+                  <TableHead className="hidden xl:table-cell">GST number</TableHead>
+                  <TableHead className="w-24"><span className="sr-only">Actions</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredVendors.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center py-6 text-muted-foreground">
-                      No vendors found. Try adjusting your search or add a new vendor.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredVendors.map((vendor) => (
-                    <TableRow key={vendor.id}>
-                      <TableCell className="font-mono whitespace-nowrap">{vendor.vendor_code}</TableCell>
-                      <TableCell className="break-words">{vendor.name}<ApprovalBadge status={vendor.approval_status} reason={vendor.rejection_reason} /></TableCell>
-                      <TableCell className="hidden md:table-cell">{vendor.contact_person_name || '-'}</TableCell>
-                      <TableCell className="hidden lg:table-cell whitespace-nowrap">{vendor.contact_number || '-'}</TableCell>
-                      <TableCell className="hidden xl:table-cell font-mono whitespace-nowrap">{vendor.gst_number || '-'}</TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {canEditMasters && (
-                          <Button 
-                            variant="outline" 
-                            size="sm"
-                            onClick={() => openEditDialog(vendor)}
-                          >
-                            <Edit />
-                            Edit
-                          </Button>
-                          )}
-
-                          {canApprove && (
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button variant="outline" size="sm">
-                                <Trash2 />
-                                Delete
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  This will deactivate the vendor "{vendor.name}". This action cannot be undone.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => handleDeleteVendor(vendor.id)}>
-                                  Delete
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                          )}
-
-                          <Sheet>
-                            <SheetTrigger asChild>
-                              <Button variant="outline" size="sm">View Details</Button>
-                            </SheetTrigger>
-                            <SheetContent className="w-full sm:max-w-2xl overflow-y-auto">
-                              <SheetHeader>
-                                <SheetTitle>{vendor.name} Details</SheetTitle>
-                              </SheetHeader>
-                              <div className="py-4 space-y-6">
-                                <div className="grid grid-cols-2 gap-4">
-                                  <div>
-                                    <span className="text-muted-foreground text-sm">Vendor Code:</span>
-                                    <p className="font-medium">{vendor.vendor_code}</p>
-                                  </div>
-                                  <div>
-                                    <span className="text-muted-foreground text-sm">Name:</span>
-                                    <p>{vendor.name}</p>
-                                  </div>
-                                  <div>
-                                    <span className="text-muted-foreground text-sm">Supplies:</span>
-                                    <p>{vendor.supplies || '-'}</p>
-                                  </div>
-                                  <div>
-                                    <span className="text-muted-foreground text-sm">Area / City:</span>
-                                    <p>{vendor.location || '-'}</p>
-                                  </div>
-                                  <div>
-                                    <span className="text-muted-foreground text-sm">Contact Person:</span>
-                                    <p>{[vendor.contact_person_name, vendor.contact_designation].filter(Boolean).join(' · ') || '-'}</p>
-                                  </div>
-                                  <div>
-                                    <span className="text-muted-foreground text-sm">Email:</span>
-                                    <p>{vendor.email || '-'}</p>
-                                  </div>
-                                  <div>
-                                    <span className="text-muted-foreground text-sm">Contact:</span>
-                                    <p>{vendor.contact_number || '-'}</p>
-                                  </div>
-                                  <div>
-                                    <span className="text-muted-foreground text-sm">GST Number:</span>
-                                    <p>{vendor.gst_number || '-'}</p>
-                                  </div>
-                                </div>
-                                
-                                <div>
-                                  <span className="text-muted-foreground text-sm">Address:</span>
-                                  <p className="mt-1">{vendor.address || '-'}</p>
-                                </div>
-
-                                <VendorContactsSection vendorId={vendor.id} />
-
-                                <VendorFinanceSection vendorId={vendor.id} />
-                              </div>
-                              <SheetFooter className="pt-2">
-                                <SheetClose asChild>
-                                  <Button variant="outline">Close</Button>
-                                </SheetClose>
-                              </SheetFooter>
-                            </SheetContent>
-                          </Sheet>
+                {isLoading ? <TableSkeleton columns={6} rows={8} />
+                  : !shown.length ? <TableEmpty columns={6} message={q ? "No vendor matches" : "No vendors yet"} hint={q ? "Try another word, or part of the name." : canEditMasters ? "Add the first one with Add vendor." : undefined} />
+                  : shown.map((v) => (
+                    <TableRow key={v.id} data-row={v.id} className="cursor-pointer" onClick={() => setViewId(v.id)}>
+                      <TableCell className="whitespace-nowrap font-mono">{v.vendor_code}</TableCell>
+                      <TableCell className="break-words"><span className="font-medium">{v.name}</span><ApprovalBadge status={v.approval_status} reason={v.rejection_reason} />{v.supplies && <span className="block text-sm text-muted-foreground">{v.supplies}</span>}</TableCell>
+                      <TableCell className="hidden md:table-cell">{v.contact_person_name || <span className="text-muted-foreground">—</span>}</TableCell>
+                      <TableCell className="hidden whitespace-nowrap lg:table-cell">{v.contact_number || <span className="text-muted-foreground">—</span>}</TableCell>
+                      <TableCell className="hidden whitespace-nowrap font-mono xl:table-cell">{v.gst_number || <span className="text-muted-foreground">—</span>}</TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <div className="flex justify-end gap-1">
+                          {canEditMasters && <Button variant="ghost" size="icon" aria-label={`Edit ${v.name}`} title="Edit" onClick={() => edit(v.id)}><Edit className="h-4 w-4" /></Button>}
+                          {canApprove && <Button variant="ghost" size="icon" aria-label={`Remove ${v.name}`} title="Remove" onClick={() => setRemoving(v)}><Trash2 className="h-4 w-4" /></Button>}
                         </div>
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
+                  ))}
               </TableBody>
             </Table>
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* One vendor, with the arrows to the ones before and after */}
+      <Sheet open={!!viewed} onOpenChange={(o) => { if (!o) { showRow(viewId); setViewId(null); } }}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-2xl" nav={viewed && <RecordNav ids={ids} current={viewed.id} onGo={setViewId} noun="vendor" />}>
+          {viewed && (
+            <>
+              <SheetHeader className="space-y-1">
+                <SheetTitle className="text-[21px]">{viewed.name}</SheetTitle>
+                <SheetDescription>{[viewed.vendor_code, viewed.supplies, viewed.location].filter(Boolean).join(", ")}</SheetDescription>
+              </SheetHeader>
+              {canEditMasters && <Button size="sm" className="mt-4" onClick={() => edit(viewed.id)}><Edit className="h-4 w-4" /> Edit</Button>}
+              <div key={viewed.id} className="space-y-6 py-5">
+                <dl className="grid grid-cols-2 gap-4">
+                  <Detail label="Contact person">{[viewed.contact_person_name, viewed.contact_designation].filter(Boolean).join(", ")}</Detail>
+                  <Detail label="Phone">{viewed.contact_number}</Detail>
+                  <Detail label="Email">{viewed.email}</Detail>
+                  <Detail label="GST number">{viewed.gst_number}</Detail>
+                  <div className="col-span-2"><Detail label="Address">{viewed.address}</Detail></div>
+                </dl>
+                <VendorContactsSection vendorId={viewed.id} />
+                <VendorFinanceSection vendorId={viewed.id} />
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      <Dialog open={!!edited} onOpenChange={(o) => !o && closeEdit()}>
+        <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto" nav={edited && <RecordNav ids={ids} current={edited.id} onGo={edit} noun="vendor" unsaved={typed} />}>
+          {edited && (
+            <>
+              <DialogHeader><DialogTitle className="leading-snug">Edit {edited.name}</DialogTitle></DialogHeader>
+              <VendorForm key={edited.id} editingVendor={edited} onTyped={() => setTyped(true)} hasNext={!!nextId}
+                onSuccess={(next) => { if (next && nextId) { edit(nextId); return; } const was = editId; setTyped(false); setEditId(null); showRow(was); }} />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Add a vendor</DialogTitle></DialogHeader>
+          <VendorForm onSuccess={() => setAdding(false)} />
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {removing?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>The vendor is taken off the lists and cannot be chosen any more. Its purchase orders and receipts stay.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive hover:bg-destructive/90" onClick={() => deleteVendor.mutate(removing.id)}>Remove</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DashboardLayout>
   );
 };

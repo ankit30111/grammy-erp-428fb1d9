@@ -1,7 +1,7 @@
 import { ReactNode } from "react";
-import { Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { AccessDenied } from "@/components/Auth/AccessDenied";
+import { Loading } from "@/components/ui/meter";
 
 interface ModuleGuardProps {
   /** Module name as defined in department_permissions.tab_name. */
@@ -24,10 +24,7 @@ export function ModuleGuard({ module, area, children, fallback }: ModuleGuardPro
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        <span className="ml-2 text-muted-foreground">Checking access…</span>
-      </div>
+      <Loading className="justify-center py-10">Checking access…</Loading>
     );
   }
 

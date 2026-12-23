@@ -17,6 +17,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { Plus, Pencil, Loader2, Trash2, Factory, MapPin } from "lucide-react";
+import { Loading } from "@/components/ui/meter";
 
 type LineType = "LINE" | "SUB_ASSEMBLY";
 
@@ -168,9 +169,7 @@ export function PlantLinesDialog({
           </div>
 
           {isLoading ? (
-            <div className="flex items-center justify-center py-8 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading…
-            </div>
+            <Loading className="justify-center py-10" />
           ) : rows.length === 0 ? (
             <Card>
               <CardContent className="py-8 text-center text-muted-foreground text-sm">

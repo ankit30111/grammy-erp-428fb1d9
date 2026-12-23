@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,13 @@ import { useToast } from "@/hooks/use-toast";
 import { Plus, Edit, Eye, IdCard, Search, Trash2, Upload } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PHOTO_BUCKET, makeIdCards, preparePhoto } from "@/lib/employeeIdCard";
+import { useAsked } from "@/hooks/useAsked";
+import { useSafeClose } from "@/hooks/useSafeClose";
+import { showRow } from "@/lib/showRow";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { Segmented } from "@/components/ui/segmented";
 import { EmployeePhoto, EmployeeProfile, employeeName, loadSensitive } from "./EmployeeProfile";
+import { Loading } from "@/components/ui/meter";
 
 /** Today in India, as YYYY-MM-DD (leaving dates are compared with it). */
 const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -60,7 +66,11 @@ export function EmployeeManagement() {
   // IDs, bank, phone, DOB and salary come from get_employee_sensitive (HR and Admin).
   // If they could not be loaded, saving leaves them as they are instead of blanking them.
   const [sensitiveLoaded, setSensitiveLoaded] = useState(true);
-  const [viewing, setViewing] = useState<any>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  /** The form as it was when it opened: anything different is not saved yet. */
+  const [before, setBefore] = useState("");
+  /** Set by "Save and next": which employee opens after saving. */
+  const nextId = useRef<string | null>(null);
   const [photo, setPhoto] = useState<{ file: File | null; remove: boolean }>({ file: null, remove: false });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [printing, setPrinting] = useState(false);
@@ -258,12 +268,17 @@ export function EmployeeManagement() {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
       queryClient.invalidateQueries({ queryKey: ['employee-sensitive'] });
       queryClient.invalidateQueries({ queryKey: ['employee-photo'] });
-      toast({ title: "Employee updated successfully" });
+      toast({ title: `${formData.first_name} ${formData.last_name} saved` });
+      const saved = editingEmployee?.id, next = (employees ?? []).find((e: any) => e.id === nextId.current);
+      nextId.current = null;
+      if (next) { void handleEdit(next); return; }
       setIsDialogOpen(false);
       setEditingEmployee(null);
       resetForm();
+      showRow(saved);
     },
     onError: (error: any) => {
+      nextId.current = null;
       toast({ title: "Error updating employee", description: error.message, variant: "destructive" });
     }
   });
@@ -315,13 +330,18 @@ export function EmployeeManagement() {
     }
   };
 
+  const opening = useRef(0);
   const handleEdit = async (employee: any) => {
+    // The name in the window and the figures under it change together, once everything is loaded. Until
+    // then the form still belongs to the employee before, so nothing can be saved on the wrong person.
+    const turn = ++opening.current;
+    const { sensitive, ok } = await loadSensitive(employee.id);
+    if (turn !== opening.current) return;
     setEditingEmployee(employee);
     setPhoto({ file: null, remove: false });
-    const { sensitive, ok } = await loadSensitive(employee.id);
     setSensitiveLoaded(ok);
     if (!ok) toast({ title: "IDs and bank details could not be loaded", description: "They will be kept as they are when you save.", variant: "destructive" });
-    setFormData({
+    const filled = {
       employee_code: employee.employee_code,
       first_name: employee.first_name,
       last_name: employee.last_name ?? "",
@@ -350,7 +370,9 @@ export function EmployeeManagement() {
       permanent_pincode: employee.permanent_pincode || "",
       emergency_contact_name: employee.emergency_contact_name || "",
       emergency_contact_phone: employee.emergency_contact_phone || "",
-    });
+    };
+    setFormData(filled as typeof formData);
+    setBefore(JSON.stringify(filled));
     setIsDialogOpen(true);
   };
 
@@ -368,22 +390,29 @@ export function EmployeeManagement() {
     .filter((e: any) => !q || [e.employee_code, e.first_name, e.last_name, e.position, e.department, e.email, e.city]
       .some((v) => String(v ?? '').toLowerCase().includes(q)));
 
+  const ids = shown.map((e: any) => e.id as string);
+  const viewing = (employees ?? []).find((e: any) => e.id === viewingId);
+  const unsaved = !!editingEmployee && (JSON.stringify(formData) !== before || !!photo.file || photo.remove);
+  const after = editingEmployee ? ids[ids.indexOf(editingEmployee.id) + 1] : undefined;
+  const editById = (id: string) => { const e = (employees ?? []).find((x: any) => x.id === id); if (e) void handleEdit(e); };
+  const closeEdit = useSafeClose(unsaved, () => { opening.current++; setIsDialogOpen(false); showRow(editingEmployee?.id); });
+  useAsked("open", (id) => setViewingId(id), !isLoading);
+  useAsked("new", () => handleAddNew());
+
   const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
   return (
     <div className="space-y-6">
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <Dialog open={isDialogOpen} onOpenChange={(o) => (o ? setIsDialogOpen(true) : closeEdit())}>
+          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" nav={editingEmployee && <RecordNav ids={ids} current={editingEmployee.id} onGo={editById} noun="employee" unsaved={unsaved} />}>
             <DialogHeader>
-              <DialogTitle>{editingEmployee ? 'Edit Employee' : 'Add New Employee'}</DialogTitle>
-              <DialogDescription>
-                Enter employee details including personal information, government IDs, and bank details.
-              </DialogDescription>
+              <DialogTitle className="truncate leading-snug">{editingEmployee ? employeeName(editingEmployee) : 'Add an employee'}</DialogTitle>
+              <DialogDescription>{editingEmployee ? `${editingEmployee.employee_code}, ${editingEmployee.position}` : 'Personal details, government IDs and bank details.'}</DialogDescription>
             </DialogHeader>
             
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form key={editingEmployee?.id ?? 'new'} onSubmit={handleSubmit} className="space-y-6">
               <PhotoPicker current={photo.remove ? null : editingEmployee?.photo_path ?? null} file={photo.file}
                            onPick={(file) => setPhoto({ file, remove: false })}
                            onRemove={() => setPhoto({ file: null, remove: true })}
@@ -644,9 +673,12 @@ export function EmployeeManagement() {
                 </div>
               </div>
 
-              <DialogFooter>
-                <Button type="submit" disabled={createEmployeeMutation.isPending || updateEmployeeMutation.isPending}>
-                  {editingEmployee ? 'Update Employee' : 'Create Employee'}
+              <DialogFooter sticky>
+                {after && (
+                  <Button type="button" variant="outline" disabled={updateEmployeeMutation.isPending} onClick={(e) => { nextId.current = after; e.currentTarget.form?.requestSubmit(); }}>Save and next</Button>
+                )}
+                <Button type="submit" disabled={createEmployeeMutation.isPending || updateEmployeeMutation.isPending} onClick={() => { nextId.current = null; }}>
+                  {createEmployeeMutation.isPending || updateEmployeeMutation.isPending ? 'Saving…' : editingEmployee ? 'Save' : 'Add employee'}
                 </Button>
               </DialogFooter>
             </form>
@@ -660,12 +692,7 @@ export function EmployeeManagement() {
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input className="pl-9" placeholder="Search code, name, position, department, phone…" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
-            <div className="flex rounded-md border p-0.5 text-sm">
-              {([['working', 'Working'], ['left', 'Left'], ['all', 'All']] as const).map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setView(k)}
-                        className={`rounded px-3 py-1.5 ${view === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{l}</button>
-              ))}
-            </div>
+            <Segmented label="Show" value={view} onChange={setView} options={[['working', 'Working'], ['left', 'Left'], ['all', 'All']]} />
             <Button onClick={handleAddNew}><Plus className="h-4 w-4 mr-1" /> Add employee</Button>
           </div>
 
@@ -686,7 +713,7 @@ export function EmployeeManagement() {
           </div>
 
           {isLoading ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">Loading employees…</p>
+            <Loading className="justify-center py-10">Loading employees…</Loading>
           ) : !shown.length ? (
             <p className="py-10 text-center text-sm text-muted-foreground">{search ? 'No employee matches the search.' : 'No employees here.'}</p>
           ) : (
@@ -711,14 +738,14 @@ export function EmployeeManagement() {
                 {shown.map((employee: any) => {
                   const left = employee.leaving_date && employee.leaving_date <= todayIso();
                   return (
-                  <TableRow key={employee.id} className="cursor-pointer" onClick={() => setViewing(employee)}>
+                  <TableRow key={employee.id} data-row={employee.id} className="cursor-pointer" onClick={() => setViewingId(employee.id)}>
                     <TableCell onClick={(ev) => ev.stopPropagation()}>
                       <Checkbox aria-label={`Select ${employee.employee_code}`} checked={selected.has(employee.id)}
                                 onCheckedChange={(v) => setSelected((cur) => { const n = new Set(cur); v ? n.add(employee.id) : n.delete(employee.id); return n; })} />
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <EmployeePhoto path={employee.photo_path} className="w-9" />
+                        <EmployeePhoto path={employee.photo_path} name={employeeName(employee)} className="w-9" />
                         <div className="min-w-0">
                           <div className="truncate font-medium">{employeeName(employee)}</div>
                           <div className="font-mono text-xs text-muted-foreground">{employee.employee_code}</div>
@@ -729,7 +756,7 @@ export function EmployeeManagement() {
                     <TableCell className="whitespace-nowrap">{employee.department}</TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums">{employee.hire_date ? fmtDate(employee.hire_date) : '—'}</TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <Badge variant={employee.status === 'active' ? 'default' : 'secondary'}>{employee.status.replace('_', ' ')}</Badge>
+                      <Badge variant={employee.status === 'active' ? 'default' : 'secondary'}>{employee.status}</Badge>
                       {employee.leaving_date && (
                         <div className="mt-1 text-xs text-muted-foreground" title={employee.leaving_reason ?? undefined}>
                           {left ? 'Left' : 'Leaving'} {fmtDate(employee.leaving_date)}
@@ -738,7 +765,7 @@ export function EmployeeManagement() {
                     </TableCell>
                     <TableCell className="text-right" onClick={(ev) => ev.stopPropagation()}>
                       <div className="flex justify-end gap-1">
-                        <Button variant="ghost" size="icon" className="h-8 w-8" title="View details and ID card" onClick={() => setViewing(employee)}><Eye className="h-4 w-4" /></Button>
+                        <Button variant="ghost" size="icon" className="h-8 w-8" title="View details and ID card" onClick={() => setViewingId(employee.id)}><Eye className="h-4 w-4" /></Button>
                         <Button variant="ghost" size="icon" className="h-8 w-8" title="Print ID card" disabled={printing} onClick={() => printCards([employee], 'card')}><IdCard className="h-4 w-4" /></Button>
                         <Button variant="ghost" size="icon" className="h-8 w-8" title="Edit" onClick={() => handleEdit(employee)}><Edit className="h-4 w-4" /></Button>
                       </div>
@@ -752,8 +779,8 @@ export function EmployeeManagement() {
           )}
         </CardContent>
       </Card>
-      {viewing && <EmployeeProfile employee={viewing} printing={printing} onClose={() => setViewing(null)}
-                                   onEdit={() => { const e = viewing; setViewing(null); handleEdit(e); }}
+      {viewing && <EmployeeProfile employee={viewing} ids={ids} onGo={setViewingId} printing={printing} onClose={() => { setViewingId(null); showRow(viewing.id); }}
+                                   onEdit={() => { setViewingId(null); void handleEdit(viewing); }}
                                    onCard={(layout) => printCards([viewing], layout)} />}
     </div>
   );

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { RecordNav } from "@/components/shell/RecordNav";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -6,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useSafeClose } from "@/hooks/useSafeClose";
 import type { TaskDraft, TaskStatus, TeamTask } from "@/hooks/useTeamTasks";
 
 export const STATUS_LABEL: Record<TaskStatus, string> = { OPEN: "Open", IN_PROGRESS: "In progress", CLOSED: "Closed" };
@@ -21,11 +23,25 @@ interface Props {
   steps?: TeamTask[];
   saving: boolean;
   onClose: () => void;
-  onSave: (draft: TaskDraft) => void;
+  onSave: (draft: TaskDraft, andNext: boolean) => void;
   onDelete?: () => void;
+  /** The tasks in the order of the list behind the window, for the arrows. */
+  ids?: string[];
+  onGo?: (id: string) => void;
 }
 
-export function TaskDialog({ task, people, full, steps, saving, onClose, onSave, onDelete }: Props) {
+export function TaskDialog({ ids = [], onGo, ...p }: Props) {
+  const [unsaved, setUnsaved] = useState(false), close = useSafeClose(unsaved, p.onClose), id = p.task?.id;
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent className="sm:max-w-lg" nav={id && onGo && <RecordNav ids={ids} current={id} noun="task" unsaved={unsaved} onGo={onGo} />}>
+        <TaskForm key={id ?? "new"} {...p} hasNext={!!id && !!ids[ids.indexOf(id) + 1] && ids.includes(id)} onDirty={setUnsaved} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TaskForm({ task, people, full, steps, saving, hasNext, onDirty, onClose, onSave, onDelete }: Omit<Props, "ids" | "onGo"> & { hasNext: boolean; onDirty: (dirty: boolean) => void }) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [owner, setOwner] = useState(task ? task.assignee_id ?? OTHER : "");
   const [ownerName, setOwnerName] = useState(task && !task.assignee_id ? task.assignee_name : "");
@@ -39,17 +55,18 @@ export function TaskDialog({ task, people, full, steps, saving, onClose, onSave,
   const name = owner === OTHER ? ownerName.trim() : person?.full_name ?? task?.assignee_name ?? "";
   const ready = !!title.trim() && !!owner && !!name;
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const dirty = JSON.stringify([title, owner, ownerName, due, status, remarks, after]) !== JSON.stringify([task?.title ?? "", task ? task.assignee_id ?? OTHER : "", task && !task.assignee_id ? task.assignee_name : "", task?.due_date ?? "", task?.status ?? "OPEN", task?.remarks ?? "", task?.depends_on ?? ""]);
+  useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submit = (andNext: boolean) => {
     if (!ready || saving) return;
-    onSave({ title: title.trim(), assignee_id: owner === OTHER ? null : owner, assignee_name: name, due_date: due || null, status, remarks: remarks.trim(), ...(steps ? { depends_on: after || null } : {}) });
+    onSave({ title: title.trim(), assignee_id: owner === OTHER ? null : owner, assignee_name: name, due_date: due || null, status, remarks: remarks.trim(), ...(steps ? { depends_on: after || null } : {}) }, andNext);
   };
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+    <>
         <DialogHeader><DialogTitle>{steps ? "Change sub-task" : task ? "Change task" : "New task"}</DialogTitle></DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={(e) => { e.preventDefault(); submit(false); }} className="space-y-4">
           {full ? (
             <>
               <div className="space-y-1.5">
@@ -110,10 +127,10 @@ export function TaskDialog({ task, people, full, steps, saving, onClose, onSave,
                 onClick={() => (askDelete ? onDelete() : setAskDelete(true))}>{askDelete ? "Delete for good?" : "Delete"}</Button>
             )}
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            {hasNext && <Button type="button" variant="outline" disabled={!ready || saving} onClick={() => submit(true)}>Save and next</Button>}
             <Button type="submit" disabled={!ready || saving}>{saving ? "Saving…" : "Save"}</Button>
           </DialogFooter>
         </form>
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

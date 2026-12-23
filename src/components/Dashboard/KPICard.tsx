@@ -26,11 +26,11 @@ export function KPICard({
   isLoading = false 
 }: KPICardProps) {
   return (
-    <Card className={cn("relative overflow-hidden", className)}>
+    <Card className={cn("relative", className)}>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-sm font-medium">
+        <CardTitle className="text-[14.5px] font-medium text-muted-foreground">
           {isLoading ? (
-            <div className="h-4 w-24 bg-muted rounded animate-pulse" />
+            <div className="shimmer h-4 w-24 rounded" />
           ) : (
             title
           )}
@@ -40,9 +40,9 @@ export function KPICard({
       <CardContent>
         <div className="space-y-1">
           {isLoading ? (
-            <div className="h-8 w-16 bg-muted rounded animate-pulse" />
+            <div className="shimmer h-8 w-16 rounded" />
           ) : (
-            <div className="text-2xl font-bold">{value}</div>
+            <div className="text-[26px] font-bold leading-tight tracking-[-0.02em]">{value}</div>
           )}
           
           <div className="flex items-center space-x-2">

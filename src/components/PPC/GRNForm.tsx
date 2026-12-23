@@ -7,6 +7,8 @@ import { useCreateGRN } from "@/hooks/useGRN";
 import GRNFormHeader from "./GRNFormHeader";
 import GRNFormInputs from "./GRNFormInputs";
 import GRNItemsTable from "./GRNItemsTable";
+import { EmptyState, Loading } from "@/components/ui/meter";
+import { plural, today } from "@/hooks/usePlans";
 
 interface GRNItem {
   /** The PO line this receipt is against. Without it the PO's received/pending
@@ -23,7 +25,7 @@ interface GRNItem {
 const GRNForm = () => {
   const [selectedPO, setSelectedPO] = useState<string>("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [receivedDate, setReceivedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [receivedDate, setReceivedDate] = useState(today());
   const [grnItems, setGRNItems] = useState<GRNItem[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   
@@ -65,22 +67,9 @@ const GRNForm = () => {
     if (wantedPO && !selectedPO && purchaseOrders?.some((p) => p.id === wantedPO)) handlePOSelection(wantedPO);
   }, [wantedPO, purchaseOrders]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const updateReceivedQuantity = (index: number, quantity: number) => {
-    const updatedItems = [...grnItems];
-    const maxReceivable = updatedItems[index].pending_quantity;
-    
-    if (quantity > maxReceivable) {
-      toast({
-        title: "Invalid Quantity",
-        description: `Cannot receive more than ${maxReceivable} items. Only ${maxReceivable} items are pending for this material.`,
-        variant: "destructive",
-      });
-      return;
-    }
-    
-    updatedItems[index].received_quantity = quantity;
-    setGRNItems(updatedItems);
-  };
+  // More than pending is shown on the line itself, and the GRN cannot be created until it is right.
+  const updateReceivedQuantity = (index: number, quantity: number) => setGRNItems(grnItems.map((item, i) => (i === index ? { ...item, received_quantity: quantity } : item)));
+  const receiveAll = () => setGRNItems(grnItems.map((item) => ({ ...item, received_quantity: item.pending_quantity })));
 
   const handleSubmit = async () => {
     if (!selectedPO || !invoiceNumber || grnItems.length === 0) {
@@ -130,7 +119,7 @@ const GRNForm = () => {
       setSelectedPO("");
       setInvoiceNumber("");
       setGRNItems([]);
-      setReceivedDate(new Date().toISOString().split('T')[0]);
+      setReceivedDate(today());
 
       // Refresh PO data to update pending quantities
       refetchPOs();
@@ -145,8 +134,7 @@ const GRNForm = () => {
 
   // Enhanced filtering for available POs - only show APPROVED POs that have items with pending quantities > 0
   const availablePOs = purchaseOrders?.filter(po => {
-    // Check if PO status is APPROVED (removed SENT from the list)
-    const validStatus = po.status === 'APPROVED';
+    const validStatus = po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED';
     
     // Check if PO has any items with pending quantities
     const hasPendingItems = po.purchase_order_items?.some((item: any) => {
@@ -156,10 +144,6 @@ const GRNForm = () => {
     
     return validStatus && hasPendingItems;
   }) || [];
-
-  console.log('Available POs for GRN:', availablePOs);
-  console.log('Total Available PO count:', availablePOs.length);
-  console.log('All POs:', purchaseOrders?.length);
 
   return (
     <Card>
@@ -176,14 +160,13 @@ const GRNForm = () => {
           receivedDate={receivedDate}
           onReceivedDateChange={setReceivedDate}
           availablePOs={availablePOs}
-          onRefresh={() => refetchPOs()}
-          isLoading={isLoading}
         />
 
         {grnItems.length > 0 && (
           <GRNItemsTable
             grnItems={grnItems}
             onQuantityUpdate={updateReceivedQuantity}
+            onReceiveAll={receiveAll}
             onSubmit={handleSubmit}
             isSubmitting={isSubmitting}
             invoiceNumber={invoiceNumber}
@@ -191,39 +174,12 @@ const GRNForm = () => {
         )}
 
         {selectedPO && grnItems.length === 0 && (
-          <div className="text-center py-8 text-muted-foreground">
-            <div className="bg-warning-wash border border-warning/30 rounded-lg p-4">
-              <p className="text-warning font-medium">No pending items found for selected PO</p>
-              <p className="text-warning text-sm mt-1">All items in this purchase order may have been fully received.</p>
-            </div>
-          </div>
+          <EmptyState title="Nothing is pending on this PO" hint="Everything on it has come in, or the pending lines were closed." />
         )}
 
-        {!selectedPO && (
-          <div className="text-center py-8 text-muted-foreground">
-            {isLoading ? (
-              <div className="bg-accent border border-primary/30 rounded-lg p-4">
-                <p className="text-primary">Loading purchase orders...</p>
-              </div>
-            ) : availablePOs.length === 0 ? (
-              <div className="bg-warning-wash border border-warning/30 rounded-lg p-4">
-                <p className="text-warning font-medium">No approved purchase orders available for GRN creation</p>
-                <p className="text-warning text-sm mt-1">
-                  Purchase orders must be approved and have pending items to receive.
-                </p>
-                <p className="text-warning text-sm">
-                  Total POs in system: {purchaseOrders?.length || 0} | 
-                  Go to <strong>Approvals</strong> page to approve pending purchase orders.
-                </p>
-              </div>
-            ) : (
-              <div className="bg-muted border border-border rounded-lg p-4">
-                <p className="text-foreground font-medium">Select a Purchase Order to begin creating GRN</p>
-                <p className="text-muted-foreground text-sm mt-1">{availablePOs.length} approved purchase orders available</p>
-              </div>
-            )}
-          </div>
-        )}
+        {!selectedPO && (isLoading ? <Loading className="justify-center py-12" />
+          : availablePOs.length === 0 ? <EmptyState title="No PO is waiting for material" hint="A PO shows here once it is approved, until everything on it has come in." />
+          : <EmptyState title="Choose the PO that came in" hint={`${plural(availablePOs.length, "approved PO")} with pending parts.`} />)}
       </CardContent>
     </Card>
   );

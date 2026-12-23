@@ -14,6 +14,7 @@ import {
 } from "@/hooks/useTraining";
 import { ProgramForm } from "../TrainingManagement";
 import { TestTaker } from "./TestTaker";
+import { Loading } from "@/components/ui/meter";
 
 const fmtD = (d?: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("-") : "");
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -52,7 +53,7 @@ export function ProgramWorkspace({ program: p, onClose }: { program: Program; on
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={cn("pill-tab", tab === t.id && "active")} onClick={() => setTab(t.id)}>{t.label}</button>
           ))}
         </div>
-        {isLoading || !data ? <p className="text-sm text-muted-foreground">Loading…</p> : (
+        {isLoading || !data ? <Loading /> : (
           <>
             {tab === "details" && <DetailsTab p={p} onDeleted={onClose} />}
             {tab === "modules" && <ModulesTab p={p} modules={data.modules} />}

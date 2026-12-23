@@ -5,7 +5,7 @@ import { TabBar } from "@/components/shell/TabBar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Package, Edit, Search, Filter, Trash2 } from "lucide-react";
+import { Edit, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,13 @@ import { GRNEditDialog } from "@/components/Store/GRNEditDialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { EmptyState, Loading } from "@/components/ui/meter";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Segmented } from "@/components/ui/segmented";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { useAsked } from "@/hooks/useAsked";
+import { dmy, num } from "@/hooks/usePlans";
+import { showRow } from "@/lib/showRow";
 
 const grnTabs = [
   { id: "create", label: "Create GRN" },
@@ -75,14 +82,17 @@ const GRN = () => {
     grn.purchase_orders?.po_number?.toLowerCase().includes(searchQuery.toLowerCase())
   ) || [];
 
+  const opened = existingGRNs?.find((g) => g.id === selectedGRN) as any;
+  useAsked("open", setSelectedGRN, !grnLoading);
+
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'IQC_PENDING':
-        return <Badge variant="outline" className="bg-accent text-primary hover:bg-accent">Received</Badge>;
+        return <Badge variant="warning">Waiting for IQC</Badge>;
       case 'IQC_DONE':
-        return <Badge variant="outline" className="bg-success-wash text-success hover:bg-success-wash">IQC Completed</Badge>;
+        return <Badge variant="secondary">IQC done, to count</Badge>;
       case 'STORE_CONFIRMED':
-        return <Badge variant="default">Store Received</Badge>;
+        return <Badge>In the store</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
@@ -101,12 +111,7 @@ const GRN = () => {
                     : grnMode === "container" ? "Receive an import container from its packing list."
                     : "Receive material that has no purchase order."}
                 </p>
-                <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="How to receive">
-                  {([["po", "Against a PO"], ["container", "From a packing list"], ["none", "Without a PO"]] as const).map(([id, label]) => (
-                    <Button key={id} type="button" size="sm" variant={grnMode === id ? "default" : "ghost"} className="h-8"
-                            aria-pressed={grnMode === id} onClick={() => setGrnMode(id)}>{label}</Button>
-                  ))}
-                </div>
+                <Segmented label="How to receive" value={grnMode} onChange={setGrnMode} options={[["po", "Against a PO"], ["container", "From a packing list"], ["none", "Without a PO"]]} />
               </div>
 
               {grnMode === "po" ? <GRNForm /> : grnMode === "container" ? <ContainerGRNForm /> : <NonPOGRNForm />}
@@ -118,7 +123,7 @@ const GRN = () => {
 
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
-                <CardTitle>GRN Tracking</CardTitle>
+                <CardTitle>Received material</CardTitle>
                 <div className="flex items-center gap-2">
                   <div className="relative">
                     <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -129,159 +134,88 @@ const GRN = () => {
                       onChange={(e) => setSearchQuery(e.target.value)}
                     />
                   </div>
-                  <Button variant="outline" size="sm">
-                    <Filter className="h-4 w-4 mr-2" />
-                    Filter
-                  </Button>
                 </div>
               </CardHeader>
               <CardContent>
                 {grnLoading ? (
-                  <div className="text-center py-8">Loading GRNs...</div>
+                  <Loading className="justify-center py-8">Loading GRNs…</Loading>
                 ) : filteredGRNs && filteredGRNs.length > 0 ? (
                   <>
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>GRN Number</TableHead>
+                          <TableHead>GRN</TableHead>
                           <TableHead>Date</TableHead>
                           <TableHead>Vendor</TableHead>
-                          <TableHead>PO Reference</TableHead>
-                          <TableHead>Items Count</TableHead>
+                          <TableHead>PO</TableHead>
+                          <TableHead className="text-right">Lines</TableHead>
                           <TableHead>Status</TableHead>
-                          <TableHead>Actions</TableHead>
+                          <TableHead><span className="sr-only">Actions</span></TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {filteredGRNs.map((grn) => (
-                          <TableRow key={grn.id}>
+                          <TableRow key={grn.id} data-row={grn.id} className="cursor-pointer" onClick={() => setSelectedGRN(grn.id)}>
                             <TableCell className="whitespace-nowrap font-mono font-medium">{grn.grn_number}</TableCell>
-                            <TableCell>{new Date(grn.received_date).toLocaleDateString()}</TableCell>
-                            <TableCell>{grn.vendors?.name || 'N/A'}</TableCell>
+                            <TableCell className="whitespace-nowrap">{dmy(grn.received_date)}</TableCell>
+                            <TableCell>{grn.vendors?.name || <span className="text-muted-foreground">—</span>}</TableCell>
                             <TableCell className="text-primary font-medium">
                               {grn.purchase_orders?.po_number || (
-                                <span className="text-muted-foreground italic">Non-PO</span>
+                                <span className="font-normal text-muted-foreground">Without a PO</span>
                               )}
                             </TableCell>
-                            <TableCell>{grn.grn_items?.length || 0}</TableCell>
+                            <TableCell className="text-right">{grn.grn_items?.length || 0}</TableCell>
                             <TableCell>{getStatusBadge(grn.status)}</TableCell>
-                            <TableCell><div className="flex flex-nowrap items-center gap-2">
-                              <Button 
-                                variant="outline" 
-                                size="sm"
-                                onClick={() => setSelectedGRN(selectedGRN === grn.id ? null : grn.id)}
-                              >
-                                {selectedGRN === grn.id ? "Hide Details" : "View Details"}
-                              </Button>
-                              {canEdit && (
-                                <Button 
-                                  variant="outline" 
-                                  size="sm"
-                                  onClick={() => setEditingGRN(grn)}
-                                  className="gap-1"
-                                >
-                                  <Edit className="h-4 w-4" />
-                                  Edit
-                                </Button>
-                              )}
-                              {canEdit && canDeleteGRN(grn) && (
-                                <Button 
-                                  variant="outline" 
-                                  size="sm"
-                                  onClick={() => handleDeleteGRN(grn)}
-                                  className="gap-1 text-destructive hover:text-destructive"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                  Delete
-                                </Button>
-                              )}
+                            <TableCell onClick={(e) => e.stopPropagation()}><div className="flex justify-end gap-1">
+                              {canEdit && <Button variant="ghost" size="icon" title="Edit" aria-label={`Edit ${grn.grn_number}`} onClick={() => setEditingGRN(grn)}><Edit className="h-4 w-4" /></Button>}
+                              {canEdit && canDeleteGRN(grn) && <Button variant="ghost" size="icon" title="Delete" aria-label={`Delete ${grn.grn_number}`} onClick={() => handleDeleteGRN(grn)}><Trash2 className="h-4 w-4" /></Button>}
                             </div></TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
-                    
-                    {selectedGRN && (
-                      <div className="mt-6 border-t pt-4">
-                        <h3 className="text-lg font-medium mb-4">GRN Details: {filteredGRNs.find(grn => grn.id === selectedGRN)?.grn_number}</h3>
-                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
-                          <div>
-                            <span className="text-sm text-muted-foreground">Status</span>
-                            <p className="font-medium">
-                              {filteredGRNs.find(grn => grn.id === selectedGRN)?.status}
-                            </p>
-                          </div>
-                          <div>
-                            <span className="text-sm text-muted-foreground">PO Reference</span>
-                            <p className="font-medium">
-                              {filteredGRNs.find(grn => grn.id === selectedGRN)?.purchase_orders?.po_number || (
-                                <span className="text-muted-foreground italic">Non-PO GRN</span>
-                              )}
-                            </p>
-                          </div>
-                          <div>
-                            <span className="text-sm text-muted-foreground">Vendor</span>
-                            <p className="font-medium">
-                              {filteredGRNs.find(grn => grn.id === selectedGRN)?.vendors?.name}
-                            </p>
-                          </div>
-                          <div>
-                            <span className="text-sm text-muted-foreground">Invoice</span>
-                            <p className="font-medium">
-                              {(() => { const g: any = filteredGRNs.find(grn => grn.id === selectedGRN);
-                                return g?.invoice_number ? `${g.invoice_number}${g.invoice_date ? ` · ${new Date(g.invoice_date).toLocaleDateString()}` : ''}` : g?.notes || 'N/A'; })()}
-                            </p>
-                          </div>
-                        </div>
-                        
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>Material Code</TableHead>
-                              <TableHead>Material Name</TableHead>
-                              <TableHead>Expected/PO Quantity</TableHead>
-                              <TableHead>Received Quantity</TableHead>
-                              <TableHead>IQC Status</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {filteredGRNs.find(grn => grn.id === selectedGRN)?.grn_items?.map((item, idx) => (
-                              <TableRow key={idx}>
-                                <TableCell className="font-mono">{item.parts?.part_code}</TableCell>
-                                <TableCell>{item.parts?.name}</TableCell>
-                                <TableCell>{(item as any).po_quantity?.toLocaleString?.() ?? item.received_quantity?.toLocaleString()}</TableCell>
-                                <TableCell>{item.received_quantity?.toLocaleString()}</TableCell>
-                                <TableCell>
-                                  <Badge 
-                                    variant="outline"
-                                    className={
-                                      item.iqc_outcome === 'ACCEPTED' ? "bg-success-wash text-success hover:bg-success-wash" :
-                                      item.iqc_outcome === 'REJECTED' ? "bg-destructive-wash text-destructive hover:bg-destructive-wash" :
-                                      "bg-warning-wash text-warning hover:bg-warning-wash"
-                                    }
-                                  >
-                                    {item.iqc_outcome || 'PENDING'}
-                                  </Badge>
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    )}
                   </>
                 ) : (
-                  <div className="text-center py-8">
-                    <p className="text-muted-foreground">
-                      {searchQuery ? "No GRNs found matching your search" : "No GRNs found"}
-                    </p>
-                    <p className="text-sm text-muted-foreground mt-2">Create your first GRN to get started</p>
-                  </div>
+                  <EmptyState title={searchQuery ? "No GRN matches" : "Nothing received yet"} hint={searchQuery ? "Try the GRN or PO number, or the vendor." : "Receive material on the Create GRN tab. It then shows here."} />
                 )}
               </CardContent>
             </Card>
           )}
 
+
+        {opened && (
+          <Dialog open onOpenChange={(o) => { if (!o) { showRow(selectedGRN); setSelectedGRN(null); } }}>
+            <DialogContent nav={<RecordNav ids={filteredGRNs.map((g) => g.id)} current={opened.id} onGo={setSelectedGRN} noun="GRN" />} className="max-h-[90vh] max-w-4xl content-start overflow-y-auto">
+              <DialogHeader>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3"><DialogTitle className="font-mono text-xl">{opened.grn_number}</DialogTitle>{getStatusBadge(opened.status)}</div>
+                  {canEdit && <Button size="sm" onClick={() => { setSelectedGRN(null); setEditingGRN(opened); }}><Edit className="h-4 w-4" /> Edit</Button>}
+                </div>
+                <DialogDescription>{opened.vendors?.name ?? "No vendor"}, received {dmy(opened.received_date)}</DialogDescription>
+              </DialogHeader>
+              <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
+                <div><dt className="text-muted-foreground">PO</dt><dd className="font-medium">{opened.purchase_orders?.po_number || "Without a PO"}</dd></div>
+                <div><dt className="text-muted-foreground">Invoice</dt><dd className="font-medium">{opened.invoice_number ? `${opened.invoice_number}${opened.invoice_date ? `, ${dmy(opened.invoice_date)}` : ""}` : "—"}</dd></div>
+                {opened.notes && <div className="col-span-2 sm:col-span-1"><dt className="text-muted-foreground">Note</dt><dd>{opened.notes}</dd></div>}
+              </dl>
+              <div className="overflow-x-auto rounded-md border">
+                <Table>
+                  <TableHeader><TableRow><TableHead>Part</TableHead><TableHead className="text-right">On the PO</TableHead><TableHead className="text-right">Received</TableHead><TableHead>IQC</TableHead></TableRow></TableHeader>
+                  <TableBody>
+                    {(opened.grn_items ?? []).map((item: any) => (
+                      <TableRow key={item.id}>
+                        <TableCell><span className="font-mono font-medium">{item.parts?.part_code}</span> <span className="text-muted-foreground">{item.parts?.name}</span></TableCell>
+                        <TableCell className="text-right">{item.po_line ? num(item.po_line.quantity) : "—"}</TableCell>
+                        <TableCell className="text-right font-medium">{num(item.received_quantity)}</TableCell>
+                        <TableCell><Badge variant={item.iqc_outcome === "ACCEPTED" ? "default" : item.iqc_outcome === "REJECTED" ? "destructive" : "warning"}>{item.iqc_outcome || "PENDING"}</Badge></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
 
         {editingGRN && <GRNEditDialog grn={editingGRN} onClose={() => { setEditingGRN(null); refetch(); }} />}
 

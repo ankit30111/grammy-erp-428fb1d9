@@ -40,6 +40,7 @@ import {
   FileText,
   Factory,
 } from "lucide-react";
+import { Loading } from "@/components/ui/meter";
 
 interface PlantRow {
   id: string;
@@ -198,9 +199,7 @@ const PlantsManagementInner = () => {
 
 
         {isLoading ? (
-          <div className="flex items-center gap-2 text-muted-foreground py-12 justify-center">
-            <Loader2 className="h-5 w-5 animate-spin" /> Loading plants…
-          </div>
+          <Loading className="justify-center py-10">Loading plants…</Loading>
         ) : plants.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center text-muted-foreground">
@@ -355,7 +354,7 @@ function DetailBlock({
 }) {
   return (
     <div>
-      <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground mb-1">
+      <div className="flex items-center gap-1.5 text-[13.5px] text-muted-foreground mb-1">
         {icon}
         {label}
       </div>
@@ -555,7 +554,7 @@ function PlantDialog({
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+      <h3 className="group-title">
         {title}
       </h3>
       <div className="space-y-3">{children}</div>

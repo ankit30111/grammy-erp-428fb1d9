@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
  * the testing report and issue list are reminders, the uploader can do the R&D check.
  */
 
-const sel = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full min-w-0 rounded-md border border-input bg-card px-2 text-sm";
 
 const releaseBadge = (r: SoftwareRelease) =>
   r.status === "APPROVED"

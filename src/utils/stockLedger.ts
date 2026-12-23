@@ -101,34 +101,25 @@ export async function fetchStockBalanceRows(
 ): Promise<any[]> {
   const locationId = await getStockLocationId(plantId, code);
 
-  const { data, error } = await supabase
-    .from("stock_balance")
-    .select(
-      `
-      id,
-      plant_id,
-      part_id,
-      location_id,
-      quantity,
-      min_stock,
-      updated_at,
-      parts!part_id (
-        id,
-        part_code,
-        name,
-        category
-      )
-    `
-    )
-    .eq("plant_id", plantId)
-    .eq("location_id", locationId);
-
-  if (error) throw error;
+  // The server hands out at most 1,000 rows at a time.
+  const data: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data: rows, error } = await supabase
+      .from("stock_balance")
+      .select("id, plant_id, part_id, location_id, quantity, min_stock, updated_at, parts!part_id ( id, part_code, name, category, uom )")
+      .eq("plant_id", plantId)
+      .eq("location_id", locationId)
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw error;
+    data.push(...(rows ?? []));
+    if (!rows || rows.length < 1000) break;
+  }
 
   const locationLabel =
     code === "MAIN" ? "Main Store" : code === "QUAR" ? "Quarantine" : "Rejected Material";
 
-  return (data ?? [])
+  return data
     .map((row: any) => ({
       id: row.id,
       plant_id: row.plant_id,

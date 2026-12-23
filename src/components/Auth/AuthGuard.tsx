@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { Meter } from "@/components/ui/meter";
 import { useAuth } from "@/contexts/AuthContext";
 
 interface AuthGuardProps {
@@ -25,9 +25,8 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin" />
-        <span className="ml-2">Loading...</span>
+      <div role="status" aria-label="Opening the ERP" className="flex min-h-[100dvh] items-center justify-center">
+        <Meter className="text-[34px]" />
       </div>
     );
   }

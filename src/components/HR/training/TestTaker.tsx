@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { type Enrolment, type Program, type Session, loadTestPaper, useTrainingMutations } from "@/hooks/useTraining";
+import { Loading } from "@/components/ui/meter";
 
 /**
  * The test on screen: HR opens it for one employee, the employee answers, and the database marks
@@ -26,7 +27,7 @@ export function TestTaker({ program: p, session, enrolment, onClose }: { program
           <DialogTitle>{p.program_name} · test</DialogTitle>
           <DialogDescription>{who} · choose one answer for each question</DialogDescription>
         </DialogHeader>
-        {error ? <p className="text-sm text-destructive">{error}</p> : !paper ? <p className="text-sm text-muted-foreground">Loading…</p> : result ? (
+        {error ? <p className="text-sm text-destructive">{error}</p> : !paper ? <Loading /> : result ? (
           <div className="space-y-3 py-6 text-center">
             {result.passed ? <CheckCircle2 className="mx-auto h-14 w-14 text-success" /> : <XCircle className="mx-auto h-14 w-14 text-destructive" />}
             <p className="text-2xl font-semibold">{result.passed ? "Passed" : "Not passed"}</p>

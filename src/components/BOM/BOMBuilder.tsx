@@ -311,7 +311,7 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
           </Button>
         )}
         <div className="min-w-0">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">Bill of Materials</div>
+          <div className="text-[13.5px] text-muted-foreground">Bill of Materials</div>
           <div className="font-medium truncate">
             {draft ? draft.title : parentPart ? <><span className="font-mono">{parentPart.part_code}</span> — {parentPart.name}</> : isLoading ? "Loading…" : "Part not found"}
           </div>

@@ -20,8 +20,8 @@ export default {
 		},
 		extend: {
 			fontFamily: {
-				sans: ['Century Gothic', 'Questrial', 'URW Gothic', 'Avant Garde', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
-				mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+				sans: ['"Figtree Variable"', 'Century Gothic', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+				mono: ['"JetBrains Mono Variable"', '"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
 			},
 			colors: {
 				border: 'hsl(var(--border))',
@@ -95,9 +95,20 @@ export default {
 				}
 			},
 			borderRadius: {
+				xl: 'calc(var(--radius) + 4px)',
 				lg: 'var(--radius)',
-				md: 'calc(var(--radius) - 2px)',
-				sm: 'calc(var(--radius) - 4px)'
+				md: 'calc(var(--radius) - 3px)',
+				sm: 'calc(var(--radius) - 5px)'
+			},
+			boxShadow: {
+				xs: '0 1px 2px hsl(var(--shadow) / calc(0.06 * var(--shadow-k)))',
+				sm: '0 1px 2px hsl(var(--shadow) / calc(0.05 * var(--shadow-k))), 0 6px 18px -14px hsl(var(--shadow) / calc(0.22 * var(--shadow-k)))',
+				DEFAULT: '0 1px 2px hsl(var(--shadow) / calc(0.05 * var(--shadow-k))), 0 6px 18px -14px hsl(var(--shadow) / calc(0.22 * var(--shadow-k)))',
+				md: '0 2px 6px -1px hsl(var(--shadow) / calc(0.07 * var(--shadow-k))), 0 14px 30px -14px hsl(var(--shadow) / calc(0.28 * var(--shadow-k)))',
+				lg: '0 4px 12px -2px hsl(var(--shadow) / calc(0.08 * var(--shadow-k))), 0 28px 60px -24px hsl(var(--shadow) / calc(0.4 * var(--shadow-k)))'
+			},
+			transitionTimingFunction: {
+				settle: 'cubic-bezier(.16, 1, .3, 1)'
 			},
 			keyframes: {
 				'accordion-down': {

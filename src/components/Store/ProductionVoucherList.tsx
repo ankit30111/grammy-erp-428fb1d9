@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { Fragment, memo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { usePlantId } from "@/hooks/usePlantId";
@@ -7,6 +7,7 @@ import { ChevronDown, ChevronRight, Eye, Package } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Loading } from "@/components/ui/meter";
 
 /**
  * Production vouchers in the Store.
@@ -18,7 +19,8 @@ import { Button } from "@/components/ui/button";
  */
 
 interface ProductionVoucherListProps {
-  onSelectVoucher: (voucherId: string) => void;
+  /** The voucher, and all vouchers as the list shows them. */
+  onSelectVoucher: (voucherId: string, ids: string[]) => void;
 }
 
 const statusVariant = (status: string) => {
@@ -74,10 +76,7 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
 
   if (isLoading) {
     return (
-      <div className="py-12 text-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto" />
-        <p className="mt-2 text-sm text-muted-foreground">Loading production vouchers…</p>
-      </div>
+      <Loading className="justify-center py-12">Loading production vouchers…</Loading>
     );
   }
 
@@ -111,10 +110,11 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
           {orders.map((o: any) => {
             const isOpen = expanded === o.id;
             const kitStatus = o.kit_preparation?.[0]?.status ?? null;
+            const show = () => onSelectVoucher(o.id, orders.map((x: any) => x.id));
             return (
-              <>
-                <TableRow key={o.id}>
-                  <TableCell>
+              <Fragment key={o.id}>
+                <TableRow data-row={o.id} className="cursor-pointer" onClick={show}>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -128,15 +128,15 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
                   <TableCell>
                     <button
                       type="button"
-                      className="font-mono font-medium hover:text-primary"
-                      onClick={() => onSelectVoucher(o.id)}
+                      className="whitespace-nowrap font-mono font-medium hover:text-primary"
+                      onClick={(e) => { e.stopPropagation(); show(); }}
                     >
                       {o.voucher_number}
                     </button>
                   </TableCell>
                   <TableCell>
                     {o.parts?.name ?? "—"}
-                    <span className="block text-xs font-mono text-muted-foreground">
+                    <span className="block whitespace-nowrap text-xs font-mono text-muted-foreground">
                       {o.parts?.part_code}
                     </span>
                   </TableCell>
@@ -155,7 +155,7 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button variant="outline" size="sm" onClick={() => onSelectVoucher(o.id)}>
+                    <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); show(); }}>
                       <Eye className="h-4 w-4 mr-1" />
                       Open
                     </Button>
@@ -196,7 +196,7 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
                     </TableCell>
                   </TableRow>
                 )}
-              </>
+              </Fragment>
             );
           })}
         </TableBody>

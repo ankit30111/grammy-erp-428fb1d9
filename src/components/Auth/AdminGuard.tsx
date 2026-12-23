@@ -1,8 +1,9 @@
 import { ReactNode } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Shield, AlertTriangle, Loader2 } from 'lucide-react';
+import { Shield, AlertTriangle } from 'lucide-react';
 import { AccessDenied } from '@/components/Auth/AccessDenied';
+import { Loading } from "@/components/ui/meter";
 
 interface AdminGuardProps {
   children: ReactNode;
@@ -23,10 +24,7 @@ export function AdminGuard({ children, requireModule, moduleArea }: AdminGuardPr
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-8">
-        <Loader2 className="h-6 w-6 animate-spin" />
-        <span className="ml-2">Checking permissions...</span>
-      </div>
+      <Loading className="justify-center py-10">Checking permissions…</Loading>
     );
   }
 

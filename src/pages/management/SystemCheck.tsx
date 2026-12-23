@@ -18,14 +18,14 @@ type SystemMap = { read_at: string; tables: MapTable[]; links: { from: string; t
 const AREAS: [string, string[]][] = [
   ["Masters", ["parts", "bom", "bom_brand_lines", "bom_change_requests", "brand_sync_issues", "brands", "part_brands", "part_categories", "part_specifications", "part_vendors", "released_part_codes", "document_counters", "customers", "customer_warehouses", "customer_brands", "vendors", "vendor_contacts", "plants", "production_lines"]],
   ["R&D", ["plm_products", "plm_gates", "plm_deliverables", "plm_deliverable_template", "plm_tests", "plm_issues", "plm_crs", "plm_crs_values", "item_versions", "version_lines", "ecns", "ecn_bom_swaps", "software_releases"]],
-  ["Planning", ["projections", "production_schedules", "shortages"]],
+  ["Planning", ["projections", "production_plans", "customer_pos", "customer_po_lines", "production_schedules", "shortages"]],
   ["Purchase", ["purchase_orders", "purchase_order_items", "import_containers", "container_materials", "import_container_events", "grn", "grn_items", "grn_variance_resolutions"]],
-  ["Stock", ["stock_ledger", "stock_balance", "stock_locations", "stock_holds", "kit_preparation", "kit_items", "kit_feedback", "kit_returns", "material_requests", "material_movement_log", "finished_goods_inventory"]],
+  ["Stock", ["stock_ledger", "stock_balance", "stock_to_confirm", "stock_locations", "stock_holds", "kit_preparation", "kit_items", "kit_feedback", "kit_returns", "material_requests", "material_movement_log", "finished_goods_inventory"]],
   ["Production", ["production_orders", "production_order_lines", "hourly_production", "serial_number_assignments"]],
-  ["Quality", ["pqc_reports", "line_rejections", "capa", "rca_reports", "vendor_notifications", "customer_complaints", "customer_complaint_parts", "complaint_receipts", "complaint_receipt_items"]],
+  ["Quality", ["pqc_reports", "line_rejections", "capa", "rca_reports", "vendor_notifications", "customer_complaints", "customer_complaint_parts", "complaint_receipts", "complaint_receipt_items", "complaint_repair_parts"]],
   ["Sales", ["dispatch_orders", "dispatch_order_items", "spare_orders", "spare_order_items"]],
   ["HR", ["employees", "attendance", "payroll", "performance_reviews", "skills", "employee_skills", "training_programs", "employee_training"]],
-  ["Access", ["user_accounts", "departments", "department_permissions", "user_departments", "user_plants", "approval_workflows", "audit_logs"]],
+  ["Access", ["user_accounts", "departments", "department_permissions", "user_departments", "user_plants", "team_tasks", "task_heads", "approval_workflows", "audit_logs"]],
 ];
 /** The table a failed check points at, by the check's area. */
 const CHECK_TABLE: Record<string, string> = {
@@ -206,7 +206,7 @@ const SystemCheck = () => {
                   </dl>
                   {[["Refers to", pointsTo], ["Referred to by", pointedBy]].map(([title, list]) => (
                     <div key={title as string}>
-                      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title as string} ({(list as string[]).length})</h3>
+                      <h3 className="group-title">{title as string} ({(list as string[]).length})</h3>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {(list as string[]).length ? (list as string[]).map((n) => (
                           <button key={n} type="button" className="rounded border px-1.5 py-0.5 font-mono text-xs hover:border-primary hover:text-primary" onClick={() => setPicked(n)}>{n}</button>

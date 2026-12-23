@@ -15,10 +15,11 @@ import {
   PART_STATUS, VERDICTS, ageDays, fmtDate, openComplaintDoc, uploadComplaintDoc, useCanHandleComplaints, useComplaintPartsForIqc,
 } from "@/hooks/useComplaints";
 import { CAPA_STATUS, LEVELS, levelLabel, useCanRelease, useFlagMutations, useInspectionFlags } from "@/hooks/useInspectionFlags";
+import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 
 const db = supabase as any;
-const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 rounded-md border border-input bg-card px-2 text-sm";
 const verdictLabel = (v?: string | null) => VERDICTS.find((x) => x.value === v)?.label ?? "";
 
 /**
@@ -104,7 +105,7 @@ export function PartAnalysisCapasTab() {
           </Table>
         </div>
       </CardContent>
-      {current && <PartAnalysisDialog part={current} onClose={() => setOpenId(null)} />}
+      {current && <PartAnalysisDialog part={current} ids={rows.map((r: any) => r.id)} onGo={setOpenId} onClose={() => setOpenId(null)} />}
     </Card>
   );
 }
@@ -138,12 +139,7 @@ export function RaisedInspectionTab() {
     <Card>
       <CardContent className="space-y-3 pt-6">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-md border p-0.5 text-sm">
-            {([["OPEN", "Raised now"], ["RELEASED", "Back to normal"]] as const).map(([k, l]) => (
-              <button key={k} type="button" onClick={() => setShow(k)}
-                      className={cn("rounded px-3 py-1", show === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>{l}</button>
-            ))}
-          </div>
+          <Segmented label="Parts on raised inspection" value={show} onChange={setShow} options={[["OPEN", "Raised now"], ["RELEASED", "Back to normal"]]} />
           <p className="text-sm text-muted-foreground">Receiving and production carry on; IQC takes the larger sample shown in its inspection window.</p>
           {canEdit && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setAdding(true)}>Flag a part</Button>}
         </div>

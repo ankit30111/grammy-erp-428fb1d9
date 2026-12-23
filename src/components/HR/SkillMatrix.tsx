@@ -12,6 +12,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Plus, Award } from "lucide-react";
+import { Loading } from "@/components/ui/meter";
 
 export function SkillMatrix() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -222,7 +223,7 @@ export function SkillMatrix() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div>Loading skills matrix...</div>
+            <Loading className="py-4">Loading skills matrix…</Loading>
           ) : (
             <Table>
               <TableHeader>

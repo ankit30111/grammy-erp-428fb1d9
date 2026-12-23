@@ -17,7 +17,7 @@ import { entryUnitsFor, fmtQty, toStockQty, type UnitPart } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 const db = supabase as any;
-const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 
 type PartInfo = UnitPart & { id: string; part_code: string; name: string };
 interface Line {
@@ -231,7 +231,7 @@ export function GRNEditDialog({ grn, onClose }: { grn: any; onClose: () => void 
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
-            {pendingCount < lines.length ? `${lines.length - pendingCount} line(s) inspected by IQC stay as they are. ` : ""}
+            {pendingCount < lines.length ? `${lines.length - pendingCount} of the lines are inspected by IQC and stay as they are. ` : ""}
             Removing a line or lowering a quantity takes that stock back out of quarantine.
           </p>
           <div className="flex gap-2">

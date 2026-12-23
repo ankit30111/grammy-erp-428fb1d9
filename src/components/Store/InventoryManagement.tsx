@@ -1,279 +1,80 @@
-import { useState } from "react";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Search } from "lucide-react";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Search, Package, MapPin, AlertTriangle, TrendingDown, TrendingUp, RefreshCw, Bug } from "lucide-react";
-import { format } from "date-fns";
-import { StatusBadge } from "@/components/ui/custom/StatusBadge";
-import { useInventory, useManualInventorySync } from "@/hooks/useInventory";
-import { useToast } from "@/hooks/use-toast";
-import InventoryDiagnostics from "./InventoryDiagnostics";
+import { Loading } from "@/components/ui/meter";
+import { Segmented } from "@/components/ui/segmented";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableEmpty } from "@/components/ui/table-state";
+import { useGrowingList } from "@/hooks/useGrowingList";
+import { useInventory } from "@/hooks/useInventory";
+import { dmy, num, plural, useOldStock } from "@/hooks/usePlans";
+import { showRow } from "@/lib/showRow";
+import { PartStatement } from "./PartStatement";
 
+type Show = "all" | "low" | "none" | "old";
+interface Row { id: string; code: string; name: string; uom: string; quantity: number; minimum: number; moved: string | null; old: boolean }
+
+/**
+ * What the main store holds. A row opens every movement of the part, so "where did it go" is one click
+ * away. Stock from before the ERP shows its old figure until the store has counted it.
+ */
 export default function InventoryManagement() {
-  const { data: inventory = [], isLoading, refetch } = useInventory();
-  const manualSync = useManualInventorySync();
-  const { toast } = useToast();
-  const [searchTerm, setSearchTerm] = useState("");
-  const [filterStatus, setFilterStatus] = useState<string>("ALL");
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const nav = useNavigate();
+  const { data: inventory = [], isLoading } = useInventory(), { data: oldStock = [] } = useOldStock();
+  const [q, setQ] = useState(""), [show, setShow] = useState<Show>("all"), [open, setOpen] = useState("");
 
-  const getInventoryStatus = (quantity: number, minimumStock: number) => {
-    if (quantity === 0) return "OUT_OF_STOCK";
-    if (quantity <= minimumStock) return "LOW_STOCK";
-    return "IN_STOCK";
-  };
+  const rows = useMemo<Row[]>(() => {
+    const old = new Set(oldStock.map((o) => o.part_id));
+    return [
+      ...oldStock.map((o): Row => ({ id: o.part_id, code: o.parts.part_code, name: o.parts.name, uom: o.parts.uom ?? "PCS", quantity: Number(o.quantity), minimum: 0, moved: null, old: true })),
+      ...(inventory as any[]).filter((i) => !old.has(i.part_id)).map((i): Row => ({ id: i.part_id, code: i.parts?.part_code ?? "", name: i.parts?.name ?? "", uom: i.parts?.uom ?? "PCS", quantity: i.quantity, minimum: i.minimum_stock || 0, moved: i.last_updated, old: false })),
+    ].sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }));
+  }, [inventory, oldStock]);
+  const is = (r: Row, s: Show) => (s === "all" ? true : s === "old" ? r.old : r.old ? false : s === "none" ? r.quantity === 0 : r.quantity > 0 && r.quantity <= r.minimum);
+  const count = (s: Show) => rows.filter((r) => is(r, s)).length, anyMinimum = rows.some((r) => r.minimum > 0);
+  const t = q.trim().toLowerCase(), list = rows.filter((r) => is(r, show) && (!t || `${r.code} ${r.code.replace(/-/g, "")} ${r.name}`.toLowerCase().includes(t)));
+  const { shown, hasMore, more, reach } = useGrowingList(list.length, `${t}|${show}`);
+  const ids = list.filter((r) => !r.old).map((r) => r.id), opened = rows.find((r) => r.id === open);
+  const go = (id: string) => { reach(list.findIndex((r) => r.id === id)); setOpen(id); };
 
-  const filteredInventory = inventory.filter(item => {
-    const status = getInventoryStatus(item.quantity, item.minimum_stock || 0);
-    const materialCode = item.parts?.part_code || "";
-    const materialName = item.parts?.name || "";
-    
-    const matchesSearch = 
-      materialCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      materialName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (item.location || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (item.bin_location || "").toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const matchesFilter = filterStatus === "ALL" || status === filterStatus;
-    
-    return matchesSearch && matchesFilter;
-  });
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "IN_STOCK":
-        return "approved";
-      case "LOW_STOCK":
-        return "pending";
-      case "OUT_OF_STOCK":
-        return "rejected";
-      default:
-        return "pending";
-    }
-  };
-
-  const handleManualSync = () => {
-    manualSync.mutate(undefined, {
-      onSuccess: (result) => {
-        toast({
-          title: "Inventory Synced",
-          description: `Inventory corrected. Processed ${result.correctedItems} materials.`,
-        });
-        refetch();
-      },
-      onError: (error) => {
-        console.error("Sync error:", error);
-        toast({
-          title: "Sync Failed",
-          description: "Failed to sync inventory. Please try again.",
-          variant: "destructive",
-        });
-      }
-    });
-  };
-
-  const totalItems = inventory.length;
-  const lowStockItems = inventory.filter(item => {
-    const status = getInventoryStatus(item.quantity, item.minimum_stock || 0);
-    return status === "LOW_STOCK";
-  }).length;
-  const outOfStockItems = inventory.filter(item => {
-    const status = getInventoryStatus(item.quantity, item.minimum_stock || 0);
-    return status === "OUT_OF_STOCK";
-  }).length;
-  const totalValue = inventory.reduce((sum, item) => sum + item.quantity, 0);
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-center">
-          <p className="text-muted-foreground">Loading inventory...</p>
-        </div>
-      </div>
-    );
-  }
-
+  if (isLoading) return <Loading className="justify-center py-12" />;
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h3 className="text-lg font-medium">Raw Material Inventory</h3>
-        <div className="flex space-x-2">
-          <Button 
-            variant="outline"
-            size="sm"
-            onClick={() => setShowDiagnostics(!showDiagnostics)}
-            className="gap-2"
-          >
-            <Bug className="h-4 w-4" />
-            {showDiagnostics ? "Hide" : "Show"} Diagnostics
-          </Button>
-          <Button 
-            variant="outline"
-            size="sm"
-            onClick={handleManualSync}
-            disabled={manualSync.isPending}
-            className="gap-2"
-          >
-            <RefreshCw className={`h-4 w-4 ${manualSync.isPending ? 'animate-spin' : ''}`} />
-            Sync & Fix Inventory
-          </Button>
-          <div className="relative w-64">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search by part code, description, location..." 
-              className="pl-9"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
-          <Button 
-            variant={filterStatus === "ALL" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setFilterStatus("ALL")}
-          >
-            All
-          </Button>
-          <Button 
-            variant={filterStatus === "LOW_STOCK" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setFilterStatus("LOW_STOCK")}
-          >
-            Low Stock
-          </Button>
-          <Button 
-            variant={filterStatus === "OUT_OF_STOCK" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setFilterStatus("OUT_OF_STOCK")}
-          >
-            Out of Stock
-          </Button>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[14rem] flex-1 sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input aria-label="Search the stock" placeholder="Part code or name" className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        <Segmented label="Parts to show" value={show} onChange={setShow} className="max-w-full overflow-x-auto"
+          options={[["all", `All ${num(count("all"))}`], ...(anyMinimum ? [["low", `Low ${num(count("low"))}`] as const] : []), ["none", `Nothing left ${num(count("none"))}`], ...(oldStock.length ? [["old", `Not counted ${num(count("old"))}`] as const] : [])]} />
+        <span className="ml-auto text-sm text-muted-foreground">{plural(list.length, "part")}</span>
       </div>
-
-      {/* Diagnostics Panel */}
-      {showDiagnostics && (
-        <InventoryDiagnostics />
-      )}
-
-      {/* Error Prevention Notice */}
-      <div className="bg-warning-wash border border-warning/30 rounded-lg p-4">
-        <div className="flex items-center space-x-2">
-          <AlertTriangle className="h-5 w-5 text-warning" />
-          <div>
-            <p className="text-sm font-medium text-warning">Inventory Protection Enabled</p>
-            <p className="text-xs text-warning">
-              Enhanced safety checks prevent duplicate processing. Use "Sync & Fix Inventory" to correct any discrepancies.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="grid grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="flex items-center p-6">
-            <div className="ml-4">
-              <p className="text-sm text-muted-foreground">Total Items</p>
-              <p className="text-2xl font-bold">{totalItems}</p>
-            </div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardContent className="flex items-center p-6">
-            <div className="ml-4">
-              <p className="text-sm text-muted-foreground">Low Stock</p>
-              <p className="text-2xl font-bold text-warning">{lowStockItems}</p>
-            </div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardContent className="flex items-center p-6">
-            <TrendingDown className="h-8 w-8 text-destructive" />
-            <div className="ml-4">
-              <p className="text-sm text-muted-foreground">Out of Stock</p>
-              <p className="text-2xl font-bold text-destructive">{outOfStockItems}</p>
-            </div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardContent className="flex items-center p-6">
-            <TrendingUp className="h-8 w-8 text-success" />
-            <div className="ml-4">
-              <p className="text-sm text-muted-foreground">Total Quantity</p>
-              <p className="text-2xl font-bold">{totalValue.toLocaleString()}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Inventory Table */}
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Material Code</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead>Current Stock</TableHead>
-              <TableHead>Minimum Stock</TableHead>
-              <TableHead>Location</TableHead>
-              <TableHead>Bin</TableHead>
-              <TableHead>Last Updated</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredInventory.map((item) => {
-              const status = getInventoryStatus(item.quantity, item.minimum_stock || 0);
-              return (
-                <TableRow key={item.id}>
-                  <TableCell className="font-mono font-medium">
-                    {item.parts?.part_code || "N/A"}
-                  </TableCell>
-                  <TableCell>{item.parts?.name || "N/A"}</TableCell>
-                  <TableCell className={`font-medium ${
-                    item.quantity <= (item.minimum_stock || 0) ? "text-destructive" : "text-success"
-                  }`}>
-                    {item.quantity.toLocaleString()}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{item.minimum_stock || 0}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center space-x-1">
-                      <MapPin className="h-4 w-4 text-muted-foreground" />
-                      <span>{item.location || "Not specified"}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="font-mono text-sm">{item.bin_location || "N/A"}</TableCell>
-                  <TableCell>{format(new Date(item.last_updated), "MMM dd, yyyy")}</TableCell>
-                  <TableCell>
-                    <StatusBadge status={getStatusColor(status)}>
-                      {status.replace("_", " ")}
-                    </StatusBadge>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
-
-      {filteredInventory.length === 0 && (
-        <div className="text-center py-8 text-muted-foreground">
-          {inventory.length === 0 ? (
-            <>
-              <p>No inventory items found</p>
-              <p className="text-sm">Materials received by store will appear here. Try clicking "Sync & Fix Inventory" button.</p>
-            </>
-          ) : (
-            <>
-              <p>No inventory items found</p>
-              <p className="text-sm">Try adjusting your search or filter criteria</p>
-            </>
-          )}
-        </div>
+      <Card><CardContent className="p-0"><Table>
+        <TableHeader><TableRow><TableHead>Part</TableHead><TableHead className="text-right">In the store</TableHead>{anyMinimum && <TableHead className="hidden text-right sm:table-cell">Minimum</TableHead>}<TableHead className="hidden sm:table-cell">Last movement</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+        <TableBody>
+          {!list.length && <TableEmpty columns={5} message={rows.length ? "No part matches" : "The store is empty"} hint={rows.length ? undefined : "Parts show here once they have been received or counted."} />}
+          {list.slice(0, shown).map((r) => (
+            <TableRow key={r.id} data-row={r.id} className="cursor-pointer" onClick={() => (r.old ? nav(`/store?tab=stock-reconciliation&show=old&q=${encodeURIComponent(r.code)}`) : go(r.id))}>
+              <TableCell><button type="button" className="font-mono text-sm font-medium">{r.code}</button><span className="block text-sm text-muted-foreground">{r.name}</span></TableCell>
+              <TableCell className="whitespace-nowrap text-right font-medium">{num(r.quantity)} <span className="text-xs font-normal text-muted-foreground">{r.uom.toLowerCase()}</span></TableCell>
+              {anyMinimum && <TableCell className="hidden text-right text-muted-foreground sm:table-cell">{r.minimum ? num(r.minimum) : "—"}</TableCell>}
+              <TableCell className="hidden whitespace-nowrap text-sm text-muted-foreground sm:table-cell">{r.moved ? dmy(r.moved) : "—"}</TableCell>
+              <TableCell>{r.old ? <Badge variant="warning" title="The figure from before the ERP. Click to count it.">Not counted</Badge> : r.quantity === 0 ? <Badge variant="destructive">Nothing left</Badge> : is(r, "low") ? <Badge variant="warning">Low</Badge> : <Badge variant="outline">In stock</Badge>}</TableCell>
+            </TableRow>))}
+        </TableBody>
+      </Table>{hasMore && <div ref={more} className="h-8" />}</CardContent></Card>
+      {opened && (
+        <Dialog open onOpenChange={(o) => { if (!o) { showRow(open); setOpen(""); } }}>
+          <DialogContent nav={<RecordNav ids={ids} current={open} onGo={go} noun="part" />} className="max-h-[92vh] min-h-[min(34rem,80vh)] max-w-4xl">
+            <DialogHeader><DialogTitle className="leading-snug"><span className="font-mono">{opened.code}</span> {opened.name}</DialogTitle><DialogDescription>{num(opened.quantity)} {opened.uom.toLowerCase()} in the store. Where all of it came from and went.</DialogDescription></DialogHeader>
+            <PartStatement key={opened.code} code={opened.code} />
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TableEmpty } from "@/components/ui/table-state";
 import { cn } from "@/lib/utils";
 
-const sel = "h-8 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-8 rounded-md border border-input bg-card px-2 text-sm";
 const CHANGE_LABEL: Record<string, string> = { NEW: "new", CARRY_OVER: "carry-over", CHANGED: "changed" };
 
 export type PickPart = { id: string; part_code: string; name: string; uom: string | null; category: string; source_type?: string; branding_required?: boolean; brand_relevant?: boolean };

@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useReturnLines, useReturnMutations, Verdict, VERDICT } from "@/hooks/useReturns";
+import { Loading } from "@/components/ui/meter";
 
 const num = (v: number | null) => (v == null ? "—" : Number(v).toLocaleString("en-IN"));
 
@@ -57,7 +58,7 @@ export function ReturnToStoreDialog({ order, onClose }: {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading ? <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">Loading…</TableCell></TableRow>
+              {isLoading ? <TableRow><TableCell colSpan={7} className="py-8"><Loading className="justify-center" /></TableCell></TableRow>
                 : !lines.length ? <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">Nothing has been issued to this voucher.</TableCell></TableRow>
                 : lines.map((l) => {
                   const q = Number(qty[l.kit_item_id] ?? 0), max = l.issued - l.returned - l.waiting;

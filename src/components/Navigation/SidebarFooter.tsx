@@ -1,50 +1,25 @@
-
 import { LogOut } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { cn } from "@/lib/utils";
 
-interface SidebarFooterProps {
-  collapsed: boolean;
-  allowedTabs: string[];
-  userPermissions: any;
-  isLoading: boolean;
-}
-
-export const SidebarFooter = ({ collapsed }: SidebarFooterProps) => {
+export const SidebarFooter = ({ collapsed }: { collapsed: boolean }) => {
   const navigate = useNavigate();
-  
-  const handleSignOut = async () => {
-    try {
-      const { error } = await supabase.auth.signOut();
-      if (error) {
-        toast.error("Error signing out");
-        return;
-      }
-      toast.success("Signed out successfully");
-      navigate("/");
-    } catch (error) {
-      console.error("Sign out error:", error);
-      toast.error("An unexpected error occurred");
-    }
+
+  const signOut = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) { toast.error(`Could not sign out: ${error.message}`); return; }
+    toast.success("Signed out");
+    navigate("/");
   };
 
   return (
-    <div className="p-2 mt-auto border-t border-sidebar-border">
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleSignOut}
-        className={cn(
-          "w-full justify-start text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground font-medium",
-          collapsed && "justify-center px-2"
-        )}
-      >
-        <LogOut size={16} />
-        {!collapsed && <span className="ml-2">Sign Out</span>}
-      </Button>
+    <div className="mt-auto border-t border-sidebar-border p-2">
+      <button type="button" onClick={signOut} title={collapsed ? "Sign out" : undefined} aria-label="Sign out" className={cn("nav-link w-full", collapsed && "justify-center px-0")}>
+        <span className="nav-tile"><LogOut size={18} /></span>
+        {!collapsed && "Sign out"}
+      </button>
     </div>
   );
 };

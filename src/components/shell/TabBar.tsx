@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 
 import { cn } from "@/lib/utils";
@@ -19,6 +19,8 @@ interface TabBarProps {
   syncToUrl?: boolean;
   /** Query parameter name used when syncing. Defaults to "tab". */
   paramName?: string;
+  /** Other words in the address that mean the same on every tab. The filters of one tab are left behind. */
+  keep?: string[];
   className?: string;
 }
 
@@ -28,6 +30,7 @@ export function TabBar({
   onChange,
   syncToUrl = true,
   paramName = "tab",
+  keep = [],
   className,
 }: TabBarProps) {
   const location = useLocation();
@@ -49,7 +52,7 @@ export function TabBar({
   const handleSelect = (id: string) => {
     onChange?.(id);
     if (!syncToUrl) return;
-    const next = new URLSearchParams(searchParams);
+    const next = new URLSearchParams([...searchParams].filter(([k]) => keep.includes(k)));
     next.set(paramName, id);
     setSearchParams(next, { replace: true });
   };
@@ -63,15 +66,47 @@ export function TabBar({
     return bestMatch?.to === to;
   };
 
+  // One highlight that slides from tab to tab, instead of each tab switching its own on and off.
+  const bar = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ x: number; w: number } | null>(null);
+  const activeId = tabs.find((tab) => (tab.to ? isRouteActive(tab.to) : tab.id === value))?.id;
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const measure = () => {
+      const tab = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      setAt((old) => (!tab ? null : old && old.x === tab.offsetLeft && old.w === tab.offsetWidth ? old : { x: tab.offsetLeft, w: tab.offsetWidth }));
+      return tab;
+    };
+    const tab = measure();
+    // On a narrow screen the row scrolls: bring the open tab into view.
+    if (tab && el.scrollWidth > el.clientWidth) el.scrollTo({ left: tab.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
+    const watch = new ResizeObserver(() => { measure(); });
+    el.querySelectorAll('[role="tab"]').forEach((t) => watch.observe(t));
+    return () => watch.disconnect();
+  }, [activeId, tabs.length]);
+
+  /** The arrow keys walk through the tabs once one of them is focused. */
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const all = [...(bar.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])];
+    const next = all[all.indexOf(document.activeElement as HTMLElement) + (e.key === "ArrowRight" ? 1 : -1)];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+    next.click();
+  };
+
   return (
-    <div className={cn("pill-tabs w-full", className)} role="tablist">
+    <div ref={bar} className={cn("pill-tabs", at && "slides", className)} role="tablist" onKeyDown={onKey}>
+      {at && <span aria-hidden className="pill-slide" style={{ width: at.w, transform: `translateX(${at.x}px)` }} />}
       {tabs.map((tab) => {
         const isActive = tab.to ? isRouteActive(tab.to) : tab.id === value;
         const inner = (
           <>
             <span>{tab.label}</span>
             {(tab.count ?? 0) > 0 && (
-              <span className="rounded-[3px] bg-destructive-wash px-1 font-mono text-[11.5px] font-semibold text-destructive">
+              <span className={cn("rounded-full px-[7px] py-px text-[12.5px] font-semibold leading-[1.35]", isActive ? "bg-primary/10 text-primary" : "bg-foreground/[0.07] text-foreground/75")}>
                 {tab.count}
               </span>
             )}

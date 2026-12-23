@@ -1,25 +1,15 @@
-import { useLocation } from "react-router-dom";
 import { useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/meter";
 
 const NotFound = () => {
-  const location = useLocation();
-
-  useEffect(() => {
-    console.error(
-      "404 Error: User attempted to access non-existent route:",
-      location.pathname
-    );
-  }, [location.pathname]);
-
+  const { pathname } = useLocation();
+  useEffect(() => { document.title = "Page not found | Grammy ERP"; }, []);
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted">
-      <div className="text-center">
-        <h1 className="text-4xl font-bold mb-4">404</h1>
-        <p className="text-xl text-muted-foreground mb-4">Oops! Page not found</p>
-        <a href="/" className="text-primary hover:text-primary underline">
-          Return to Home
-        </a>
-      </div>
+    <div className="flex min-h-[100dvh] items-center justify-center bg-background">
+      <EmptyState title={<span className="text-lg">This page does not exist</span>} hint={<span className="break-all">There is nothing at {pathname}. The link may be old or typed wrong.</span>}
+        action={<Button asChild><Link to="/dashboard">Go to the dashboard</Link></Button>} />
     </div>
   );
 };

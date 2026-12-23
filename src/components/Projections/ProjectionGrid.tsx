@@ -1,6 +1,12 @@
 import { Fragment, useMemo } from "react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { CellItem, ProjectionCell } from "./ProjectionCell";
+
+type GridPart = {
+  id: string; part_code: string; name: string; category?: string | null; brand?: string | null;
+  model?: { part_code: string; name: string } | null;
+};
 
 /** A projection row as read by useProjections (with the part's model embedded). */
 type Row = {
@@ -9,16 +15,22 @@ type Row = {
   quantity: number | string;
   scheduled_quantity?: number | string | null;
   customers?: { id: string; name: string } | null;
-  parts?: {
-    id: string; part_code: string; name: string; category?: string | null; brand?: string | null;
-    model?: { part_code: string; name: string } | null;
-  } | null;
+  parts?: GridPart | null;
 };
+
+/** What a customer has confirmed with a PO: one product, due in one month. */
+export interface Confirmed { part: GridPart; month: string; quantity: number; customer: { id: string; name: string } }
 
 interface Props {
   rows: Row[];
+  confirmed: Confirmed[];
+  /** Pieces in open production plans, by finished good. */
+  inPlans: Map<string, number>;
   brandName: (code?: string | null) => string;
-  /** Open the list on one finished good and month (to edit or delete). */
+  can: { edit: boolean; logPo: boolean; plan: boolean };
+  onLogPo: (partId: string, customerId: string, quantity: number) => void;
+  onPlan: (partId: string, month: string, quantity: number) => void;
+  /** Open the list on one finished good and month. */
   onOpen: (partCode: string, month: string) => void;
 }
 
@@ -26,64 +38,68 @@ const n = (v: unknown) => Number(v) || 0;
 const fmt = (v: number) => (v ? v.toLocaleString("en-IN") : "");
 const monthLabel = (m: string) => format(new Date(`${m}-01T00:00:00`), "MMM yy");
 /** The model a finished good belongs to: its linked model, else the code without the brand. */
-const modelOf = (p: NonNullable<Row["parts"]>) =>
+const modelOf = (p: GridPart) =>
   p.model?.part_code ?? p.part_code.split("-").slice(0, 2).join("-");
 
 /**
- * Projections as a grid: models down the left, the brands ordered under each model, months
- * across. Each cell is the projected quantity; "planned" under it is what is already scheduled.
+ * Projections as a grid: models down the left, the brands ordered under each model, months across.
+ * Each cell is the projected quantity; under it, what is already scheduled ("planned") and what the
+ * customer has confirmed ("PO"). A click on a cell changes it.
  */
-export function ProjectionGrid({ rows, brandName, onOpen }: Props) {
-  const { months, models, monthTotal, grand } = useMemo(() => {
-    const months = [...new Set(rows.map((r) => String(r.month).slice(0, 7)))].sort();
-    type Cell = { qty: number; planned: number };
-    type BrandRow = { partCode: string; partName: string; brand: string; customers: Set<string>; cells: Record<string, Cell>; total: number };
+export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLogPo, onPlan, onOpen }: Props) {
+  const { months, models, monthTotal, monthPo, grand } = useMemo(() => {
+    type BrandRow = { part: GridPart; customers: Map<string, string>; cells: Record<string, CellItem[]>; po: Record<string, number>; total: number };
     const byModel = new Map<string, { code: string; name: string; brands: Map<string, BrandRow> }>();
-    const monthTotal: Record<string, number> = {};
+    const months = new Set<string>(), monthTotal: Record<string, number> = {}, monthPo: Record<string, number> = {};
     let grand = 0;
-
-    for (const r of rows) {
-      const p = r.parts;
-      if (!p) continue;
-      const m = String(r.month).slice(0, 7);
+    const rowOf = (p: GridPart) => {
       const code = modelOf(p);
       if (!byModel.has(code)) byModel.set(code, { code, name: p.model?.name ?? "", brands: new Map() });
-      const model = byModel.get(code)!;
-      if (!model.brands.has(p.part_code)) {
-        model.brands.set(p.part_code, { partCode: p.part_code, partName: p.name, brand: p.brand ?? "", customers: new Set(), cells: {}, total: 0 });
-      }
-      const b = model.brands.get(p.part_code)!;
-      if (r.customers?.name) b.customers.add(r.customers.name);
-      const c = (b.cells[m] ??= { qty: 0, planned: 0 });
-      c.qty += n(r.quantity);
-      c.planned += n(r.scheduled_quantity);
+      const brands = byModel.get(code)!.brands;
+      if (!brands.has(p.part_code)) brands.set(p.part_code, { part: p, customers: new Map(), cells: {}, po: {}, total: 0 });
+      return brands.get(p.part_code)!;
+    };
+
+    for (const r of rows) {
+      if (!r.parts) continue;
+      const m = String(r.month).slice(0, 7), b = rowOf(r.parts);
+      months.add(m);
+      if (r.customers) b.customers.set(r.customers.id, r.customers.name);
+      (b.cells[m] ??= []).push({ id: r.id, quantity: n(r.quantity), scheduled: n(r.scheduled_quantity), customer_id: r.customers?.id ?? "", customer: r.customers?.name ?? "" });
       b.total += n(r.quantity);
       monthTotal[m] = (monthTotal[m] ?? 0) + n(r.quantity);
       grand += n(r.quantity);
+    }
+    for (const c of confirmed) {
+      const b = rowOf(c.part);
+      months.add(c.month);
+      b.customers.set(c.customer.id, c.customer.name);
+      b.po[c.month] = (b.po[c.month] ?? 0) + c.quantity;
+      monthPo[c.month] = (monthPo[c.month] ?? 0) + c.quantity;
     }
 
     const models = [...byModel.values()]
       .sort((a, b) => a.code.localeCompare(b.code))
       .map((m) => {
-        const brands = [...m.brands.values()].sort((a, b) => brandName(a.brand).localeCompare(brandName(b.brand)));
+        const brands = [...m.brands.values()].sort((a, b) => brandName(a.part.brand).localeCompare(brandName(b.part.brand)));
         const cells: Record<string, number> = {};
-        for (const b of brands) for (const [k, c] of Object.entries(b.cells)) cells[k] = (cells[k] ?? 0) + c.qty;
+        for (const b of brands) for (const [k, list] of Object.entries(b.cells)) cells[k] = (cells[k] ?? 0) + list.reduce((sum, c) => sum + c.quantity, 0);
         return { ...m, brands, cells, total: brands.reduce((s, b) => s + b.total, 0) };
       });
-    return { months, models, monthTotal, grand };
-  }, [rows, brandName]);
+    return { months: [...months].sort(), models, monthTotal, monthPo, grand };
+  }, [rows, confirmed, brandName]);
 
-  if (!rows.length) return null;
+  if (!models.length) return null;
 
-  const th = "border-b border-border px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+  const th = "border-b border-border px-3 py-2.5 text-left group-title";
   const num = "px-3 py-2 text-right tabular-nums";
 
   return (
     <div className="overflow-x-auto rounded-md border">
       <table className="w-full min-w-max border-collapse text-sm">
-        <thead className="bg-muted/40">
+        <thead className="bg-surface-2">
           <tr>
-            <th className={cn(th, "sticky left-0 z-10 bg-muted")}>Model</th>
+            <th className={cn(th, "sticky left-0 z-10 bg-surface-2")}>Model</th>
             <th className={th}>Brand</th>
             {months.map((m) => <th key={m} className={cn(th, "text-right")}>{monthLabel(m)}</th>)}
             <th className={cn(th, "text-right")}>Total</th>
@@ -93,7 +109,7 @@ export function ProjectionGrid({ rows, brandName, onOpen }: Props) {
           {models.map((model) => (
             <Fragment key={model.code}>
               {model.brands.map((b, i) => (
-                <tr key={b.partCode} className={cn("border-b border-hairline", i === 0 && "border-t border-border")}>
+                <tr key={b.part.part_code} className={cn("border-b border-hairline", i === 0 && "border-t border-border")}>
                   {i === 0 && (
                     <td rowSpan={model.brands.length + (model.brands.length > 1 ? 1 : 0)}
                       className="sticky left-0 z-10 border-r border-hairline bg-card px-3 py-2 align-top">
@@ -102,32 +118,28 @@ export function ProjectionGrid({ rows, brandName, onOpen }: Props) {
                     </td>
                   )}
                   <td className="px-3 py-2">
-                    <span className="block whitespace-nowrap font-medium">{brandName(b.brand) || "No brand"}</span>
-                    <span className="block whitespace-nowrap text-xs text-muted-foreground" title={[...b.customers].join(", ")}>
-                      {b.partCode} · {b.partName}
+                    <span className="block whitespace-nowrap font-medium">{brandName(b.part.brand) || "No brand"}</span>
+                    <span className="block whitespace-nowrap text-xs text-muted-foreground" title={[...b.customers.values()].join(", ")}>
+                      {b.part.part_code} · {b.part.name}
                     </span>
                   </td>
-                  {months.map((m) => {
-                    const c = b.cells[m];
-                    return (
-                      <td key={m} className={num}>
-                        {c ? (
-                          <button type="button" onClick={() => onOpen(b.partCode, m)}
-                            className="rounded px-1 text-right hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            title="Open these projections">
-                            <span className="block font-medium">{fmt(c.qty)}</span>
-                            {c.planned > 0 && <span className="block text-xs text-muted-foreground">planned {fmt(c.planned)}</span>}
-                          </button>
-                        ) : <span className="text-muted-foreground/50">—</span>}
-                      </td>
-                    );
-                  })}
-                  <td className={cn(num, "font-semibold")}>{fmt(b.total)}</td>
+                  {months.map((m) => (
+                    <td key={m} className="px-1 py-1 text-right align-middle tabular-nums">
+                      <ProjectionCell part={{ id: b.part.id, code: b.part.part_code, name: b.part.name }} month={m} monthName={monthLabel(m)}
+                        items={b.cells[m] ?? []} confirmed={b.po[m] ?? 0} customers={[...b.customers].map(([id, name]): [string, string] => [id, name])}
+                        canEdit={can.edit} canLogPo={can.logPo} canPlan={can.plan}
+                        onLogPo={(customer, qty) => onLogPo(b.part.id, customer, qty)} onPlan={(qty) => onPlan(b.part.id, m, qty)} onList={() => onOpen(b.part.part_code, m)} />
+                    </td>
+                  ))}
+                  <td className={cn(num, "font-semibold")}>
+                    {fmt(b.total)}
+                    {(inPlans.get(b.part.id) ?? 0) > 0 && <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">{fmt(inPlans.get(b.part.id)!)} in plans</span>}
+                  </td>
                 </tr>
               ))}
               {model.brands.length > 1 && (
                 <tr className="border-b border-border bg-muted/30">
-                  <td className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{model.code} total</td>
+                  <td className="px-3 py-1.5 group-title">{model.code} total</td>
                   {months.map((m) => <td key={m} className={cn(num, "py-1.5 font-semibold")}>{fmt(model.cells[m] ?? 0)}</td>)}
                   <td className={cn(num, "py-1.5 font-semibold")}>{fmt(model.total)}</td>
                 </tr>
@@ -136,10 +148,15 @@ export function ProjectionGrid({ rows, brandName, onOpen }: Props) {
           ))}
         </tbody>
         <tfoot>
-          <tr className="border-t-2 border-border bg-muted/50 font-semibold">
-            <td className="sticky left-0 z-10 bg-muted px-3 py-2">Total</td>
+          <tr className="border-t-2 border-border bg-surface-2 font-semibold">
+            <td className="sticky left-0 z-10 bg-surface-2 px-3 py-2">Total</td>
             <td className="px-3 py-2 text-xs font-normal text-muted-foreground">{models.length} model{models.length === 1 ? "" : "s"}</td>
-            {months.map((m) => <td key={m} className={num}>{fmt(monthTotal[m] ?? 0)}</td>)}
+            {months.map((m) => (
+              <td key={m} className={num}>
+                {fmt(monthTotal[m] ?? 0)}
+                {monthPo[m] > 0 && <span className="block whitespace-nowrap text-xs font-medium text-success">PO {fmt(monthPo[m])}</span>}
+              </td>
+            ))}
             <td className={num}>{fmt(grand)}</td>
           </tr>
         </tfoot>

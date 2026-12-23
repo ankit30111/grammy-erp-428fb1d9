@@ -9,10 +9,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Plus, BookOpen } from "lucide-react";
 import { type Program, usePrograms, useSkills, useTrainingMutations } from "@/hooks/useTraining";
 import { ProgramWorkspace } from "./training/ProgramWorkspace";
+import { Loading } from "@/components/ui/meter";
 
 export type ProgramDraft = Partial<Program> & { program_name: string };
 export const EMPTY_PROGRAM: ProgramDraft = { program_name: "", pass_mark: 60 };
-const sel = "h-10 w-full rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-10 w-full rounded-md border border-input bg-card px-2 text-sm";
 
 /** The form for a training program, used to create one and to edit it later. */
 export function ProgramForm({ initial, saving, submitLabel, onSubmit, onCancel }: {
@@ -97,7 +98,7 @@ export function TrainingManagement() {
           <CardDescription>Open a program to add modules, the test, sessions and results.</CardDescription>
         </CardHeader>
         <CardContent>
-          {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !shown.length ? (
+          {isLoading ? <Loading /> : !shown.length ? (
             <p className="text-sm text-muted-foreground">No programs yet. Create one to start.</p>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">

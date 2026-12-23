@@ -74,7 +74,7 @@ export const OrderFulfillmentWidget = () => {
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Monthly Orders</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Monthly Orders</CardTitle>
           <Package className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
@@ -87,11 +87,11 @@ export const OrderFulfillmentWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Completion Rate</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Completion Rate</CardTitle>
           <CheckCircle className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-success">{completionRate}%</div>
+          <div className="text-2xl font-bold text-success">{completionRate ?? 0}%</div>
           <p className="text-xs text-muted-foreground">
             Orders completed on time
           </p>
@@ -100,7 +100,7 @@ export const OrderFulfillmentWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Delayed Orders</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Delayed Orders</CardTitle>
           <AlertCircle className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>

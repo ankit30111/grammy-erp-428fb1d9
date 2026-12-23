@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { usePermissions } from "@/hooks/usePermissions";
 import { usePartCodeExport } from "@/hooks/usePartCodeExport";
 import type { PartTier } from "@/hooks/usePartCategories";
+import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 import { ddmmyyyy, downloadBytes, readSpreadsheetFile } from "@/lib/xlsxLite";
 import {
@@ -147,15 +148,7 @@ export default function DataImportExport() {
           <CardHeader className="pb-2"><CardTitle>Import</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded-md border p-0.5 text-sm">
-                {KINDS.map((k) => (
-                  <button key={k.id} type="button" disabled={!!running}
-                          onClick={() => { setKind(k.id); setPlan(null); setFileName(""); }}
-                          className={cn("rounded px-3 py-1", kind === k.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
-                    {k.label}
-                  </button>
-                ))}
-              </div>
+              <Segmented label="List to import" value={kind} onChange={(k) => { if (running) return; setKind(k); setPlan(null); setFileName(""); }} options={KINDS.map((k) => [k.id, k.label] as const)} />
               <Button variant="ghost" size="sm" disabled={busy === "tpl"}
                       onClick={() => download("tpl", () => (kind === "parts" ? partsWorkbook(false) : customersWorkbook(false)), `${kind === "parts" ? "Parts" : "Customers"} import template`)}>
                 <Download className="h-4 w-4" /> Template

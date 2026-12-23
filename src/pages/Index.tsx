@@ -1,72 +1,69 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { Clock, Wifi, WifiOff } from "lucide-react";
-import { ProductionOverviewWidget } from "@/components/Dashboard/ProductionOverviewWidget";
-import { OrderFulfillmentWidget } from "@/components/Dashboard/OrderFulfillmentWidget";
 import { InventoryWidget } from "@/components/Dashboard/InventoryWidget";
+import { MyTasks } from "@/components/Dashboard/MyTasks";
+import { OrderFulfillmentWidget } from "@/components/Dashboard/OrderFulfillmentWidget";
+import { ProductionOverviewWidget } from "@/components/Dashboard/ProductionOverviewWidget";
+import { ProductionStatusWidget } from "@/components/Dashboard/ProductionStatusWidget";
 import { QualityMetricsWidget } from "@/components/Dashboard/QualityMetricsWidget";
 import { VendorPerformanceWidget } from "@/components/Dashboard/VendorPerformanceWidget";
-import { ProductionStatusWidget } from "@/components/Dashboard/ProductionStatusWidget";
-import { PendingApprovalsWidget } from "@/components/Dashboard/PendingApprovalsWidget";
-import { MyTasks } from "@/components/Dashboard/MyTasks";
-import { useState, useEffect } from "react";
-import { Badge } from "@/components/ui/badge";
-const Index = () => {
-  const [lastUpdated, setLastUpdated] = useState(new Date());
-  const [isConnected, setIsConnected] = useState(true);
-  useEffect(() => {
-    // Update timestamp every 30 seconds to show real-time status
-    const interval = setInterval(() => {
-      setLastUpdated(new Date());
-    }, 30000);
+import { useAuth } from "@/contexts/AuthContext";
+import { cn } from "@/lib/utils";
 
-    // Monitor online/offline status
-    const handleOnline = () => setIsConnected(true);
-    const handleOffline = () => setIsConnected(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
+const SECTIONS: [string, ReactNode][] = [
+  ["Orders and fulfilment", <OrderFulfillmentWidget />],
+  ["Production", <ProductionOverviewWidget />],
+  ["Production lines today", <ProductionStatusWidget />],
+  ["Inventory and materials", <InventoryWidget />],
+  ["Quality", <QualityMetricsWidget />],
+  ["Vendors", <VendorPerformanceWidget />],
+];
+
+/** Is this computer connected? The figures on this page refresh by themselves as long as it is. */
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const look = () => setOnline(navigator.onLine);
+    window.addEventListener("online", look);
+    window.addEventListener("offline", look);
+    return () => { window.removeEventListener("online", look); window.removeEventListener("offline", look); };
   }, []);
-  return <DashboardLayout>
+  return online;
+}
+
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
+
+export default function Index() {
+  const { userProfile } = useAuth();
+  const online = useOnline();
+  const name = userProfile?.full_name?.trim().split(/\s+/)[0];
+  const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+
+  return (
+    <DashboardLayout>
       <PageHeader
-        title="Dashboard"
-        actions={
-          <div className="flex items-center gap-2">
-            {isConnected ? (
-              <Wifi className="h-4 w-4 text-success" />
-            ) : (
-              <WifiOff className="h-4 w-4 text-destructive" />
-            )}
-            <Badge variant={isConnected ? "default" : "destructive"}>
-              {isConnected ? "LIVE" : "OFFLINE"}
-            </Badge>
-            <Clock className="h-4 w-4 text-muted-foreground ml-2" />
-          </div>
+        tabTitle="Dashboard"
+        title={name ? `${greeting()}, ${name}` : greeting()}
+        meta={
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>{today}</span>
+            <span className={cn("flex items-center gap-2", !online && "font-medium text-destructive")}>
+              <i aria-hidden className={cn("h-2 w-2 rounded-full", online ? "bg-success" : "bg-destructive")} />
+              {online ? "Live" : "No connection"}
+            </span>
+          </span>
         }
       />
-      <div className="grid gap-6">
+      <div className="grid gap-8">
         <MyTasks />
-        <PendingApprovalsWidget />
-        {[
-          { title: "Order & Fulfillment", node: <OrderFulfillmentWidget /> },
-          { title: "Production Overview", node: <ProductionOverviewWidget /> },
-          { title: "Production Status", node: <ProductionStatusWidget /> },
-          { title: "Inventory & Materials", node: <InventoryWidget /> },
-          { title: "Quality Metrics", node: <QualityMetricsWidget /> },
-          { title: "Vendor Performance", node: <VendorPerformanceWidget /> },
-        ].map((section) => (
-          <section key={section.title}>
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-4">
-              {section.title}
-            </h2>
-            {section.node}
+        {SECTIONS.map(([title, widget]) => (
+          <section key={title} aria-label={title}>
+            <h2 className="section-title mb-3">{title}</h2>
+            {widget}
           </section>
         ))}
       </div>
-    </DashboardLayout>;
-};
-export default Index;
+    </DashboardLayout>
+  );
+}

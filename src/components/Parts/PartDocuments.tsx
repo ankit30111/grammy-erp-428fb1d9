@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { DOC_ACCEPT, DOC_FORMATS, docFileProblem, extOf, isPdfPath } from "@/lib/uploads";
 import { DOCS_FOR_TIER, PART_DOCS, type PartDocKey, type PartTier } from "@/hooks/usePartCategories";
 import type { PartInput } from "@/hooks/useParts";
+import { Loading } from "@/components/ui/meter";
 
 export type DocFiles = Partial<Record<PartDocKey, File | null>> & {
   /** Photo of the part. Optional for every kind of part. */
@@ -198,7 +199,7 @@ export function PartPhotoViewer({ path, open, onOpenChange, code, name }: {
         <div className={cn(PHOTO_RATIO, "w-full overflow-hidden rounded-md border bg-muted max-h-[75vh]")}>
           {url
             ? <img src={url} alt={code ? `Photo of ${code}` : "Part photo"} className="h-full w-full object-contain" />
-            : <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading…</div>}
+            : <Loading className="h-full justify-center" />}
         </div>
       </DialogContent>
     </Dialog>
@@ -334,7 +335,7 @@ export function PartDocViewer({ path, open, onOpenChange, title, fileName }: {
           {url ? (/\.(jpe?g|png)$/i.test(path ?? "")
             ? <img src={url} alt={title} className="h-full w-full object-contain" />
             : <iframe src={url} title={title} className="h-full w-full" />)
-            : <div className="flex h-full items-center justify-center text-sm text-muted-foreground">{isError ? "Could not open the document" : "Loading…"}</div>}
+            : <div className="flex h-full items-center justify-center text-sm text-muted-foreground">{isError ? "Could not open the document" : <Loading />}</div>}
         </div>
       </DialogContent>
     </Dialog>

@@ -1,8 +1,6 @@
 
 import { useState, memo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { BookOpen, CheckCircle, Zap } from "lucide-react";
 import { MovementFilters } from "./LogBook/MovementFilters";
 import { MovementTable } from "./LogBook/MovementTable";
 import { EmptyState } from "./LogBook/EmptyState";
@@ -38,17 +36,8 @@ const LogBook = memo(() => {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <BookOpen className="h-5 w-5" />
-            Material Movement LogBook
-            <Badge variant="outline" className="gap-1">
-              <CheckCircle className="h-3 w-3" />
-              Fully Cleaned
-            </Badge>
-            <Badge variant="secondary" className="gap-1">
-              <Zap className="h-3 w-3" />
-              Single-Source Logging
-            </Badge>
+          <CardTitle>
+            Every movement of material
           </CardTitle>
         </CardHeader>
         <CardContent>

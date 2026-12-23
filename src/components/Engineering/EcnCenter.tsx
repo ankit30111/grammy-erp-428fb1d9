@@ -17,9 +17,14 @@ import { useRawMaterials } from "@/hooks/useRawMaterials";
 import {
   type Ecn, type EcnType, ECN_STATUS, ECN_TYPE, OLD_STOCK_ACTIONS, useEcnMutations, useEcns, usePartImpact, useWhereUsed,
 } from "@/hooks/useEcns";
+import { Segmented } from "@/components/ui/segmented";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { useSafeClose } from "@/hooks/useSafeClose";
+import { showRow } from "@/lib/showRow";
 import { cn } from "@/lib/utils";
+import { Loading } from "@/components/ui/meter";
 
-const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("-") : "");
 const todayIst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -48,12 +53,7 @@ export function EcnCenter({ queue }: { queue?: "management" | "rnd" }) {
       <CardContent className={onlyWaiting ? "p-0" : "space-y-4 p-4"}>
         {!onlyWaiting && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex rounded-md border p-0.5 text-sm">
-              {([["open", "Open"], ["all", "All"]] as const).map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setFilter(k)}
-                        className={cn("rounded px-3 py-1.5", filter === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>{l}</button>
-              ))}
-            </div>
+            <Segmented label="Changes to show" value={filter} onChange={setFilter} options={[["open", "Open"], ["all", "All"]]} />
             {canEdit && <Button onClick={() => setRaising(true)}><Plus className="h-4 w-4 mr-1" /> Replace or correct a part</Button>}
           </div>
         )}
@@ -69,10 +69,10 @@ export function EcnCenter({ queue }: { queue?: "management" | "rnd" }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading ? <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">Loading…</TableCell></TableRow>
+              {isLoading ? <TableRow><TableCell colSpan={7} className="py-8"><Loading className="justify-center" /></TableCell></TableRow>
                 : !shown.length ? <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">{onlyWaiting ? "Nothing waiting." : "No ECNs here."}</TableCell></TableRow>
                 : shown.map((e) => (
-                  <TableRow key={e.id} className="cursor-pointer" onClick={() => setOpenId(e.id)}>
+                  <TableRow key={e.id} data-row={e.id} className="cursor-pointer" onClick={() => setOpenId(e.id)}>
                     <TableCell className="whitespace-nowrap font-mono font-medium">{e.ecn_no}</TableCell>
                     <TableCell className="whitespace-nowrap text-sm">{ECN_TYPE[e.change_type]}</TableCell>
                     <TableCell className="min-w-[14rem] text-sm">{e.title}</TableCell>
@@ -89,7 +89,7 @@ export function EcnCenter({ queue }: { queue?: "management" | "rnd" }) {
         </div>
       </CardContent>
       {raising && <RaiseDialog onClose={() => setRaising(false)} onDone={(id) => { setRaising(false); setOpenId(id); }} />}
-      {open && <EcnDialog ecn={open} canEdit={!!canEdit} canApprove={canApprove} onClose={() => setOpenId(null)} />}
+      {open && <EcnDialog ecn={open} ids={shown.map((e) => e.id)} onGo={setOpenId} canEdit={!!canEdit} canApprove={canApprove} onClose={() => { showRow(open.id); setOpenId(null); }} />}
     </Card>
   );
 }
@@ -133,7 +133,7 @@ function RaiseDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: st
 
   const UsedTable = ({ rows, title: t, note }: { rows: typeof used; title: string; note: string }) => !rows.length ? null : (
     <div className="space-y-1.5">
-      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t}</div>
+      <div className="group-title">{t}</div>
       <div className="overflow-x-auto rounded-md border">
         <Table>
           <TableHeader><TableRow><TableHead className="w-10" /><TableHead>Product / sub-assembly</TableHead><TableHead>Version</TableHead><TableHead>Uses</TableHead><TableHead>Brand codes rebuilt</TableHead></TableRow></TableHeader>
@@ -180,12 +180,7 @@ function RaiseDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: st
           <div className="space-y-1 min-w-0">
             <Label>{type === "CORRECTION" ? "Correct part" : "New part"}</Label>
             {type === "REPLACEMENT" && (
-              <div className="flex rounded-md border p-0.5 text-xs">
-                {([[true, "Make a new code"], [false, "Use an existing code"]] as const).map(([v, l]) => (
-                  <button key={String(v)} type="button" onClick={() => setMakeNew(v)}
-                          className={cn("flex-1 rounded px-2 py-1", makeNew === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>{l}</button>
-                ))}
-              </div>
+              <Segmented label="New part" value={makeNew ? "new" : "old"} onChange={(v) => setMakeNew(v === "new")} options={[["new", "Make a new code"], ["old", "Use an existing code"]]} />
             )}
             {creating
               ? <Input placeholder="Name of the new part" value={newName} onChange={(e) => setNewName(e.target.value)} />
@@ -232,14 +227,14 @@ function ImpactPanel({ impact, code }: { impact: NonNullable<ReturnType<typeof u
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="rounded-md border p-3 text-sm">
-        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{code} in stock</div>
+        <div className="mb-1 group-title">{code} in stock</div>
         {!impact.stock.length ? <span className="text-muted-foreground">None</span> : impact.stock.map((s) => (
           <div key={s.code} className="flex justify-between"><span>{s.location}</span><span className="tabular-nums">{Number(s.quantity).toLocaleString("en-IN")} {impact.uom}</span></div>
         ))}
         {impact.stock.length > 1 && <div className="mt-1 flex justify-between border-t pt-1 font-medium"><span>Total</span><span className="tabular-nums">{total.toLocaleString("en-IN")} {impact.uom}</span></div>}
       </div>
       <div className="rounded-md border p-3 text-sm">
-        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Open purchase orders</div>
+        <div className="mb-1 group-title">Open purchase orders</div>
         {!impact.open_pos.length ? <span className="text-muted-foreground">None</span> : impact.open_pos.map((p) => (
           <div key={p.po_number} className="flex justify-between gap-2"><span className="font-mono">{p.po_number}</span>
             <span className="tabular-nums">{Number(p.received).toLocaleString("en-IN")} / {Number(p.ordered).toLocaleString("en-IN")} received</span></div>
@@ -251,7 +246,20 @@ function ImpactPanel({ impact, code }: { impact: NonNullable<ReturnType<typeof u
 
 /* ─────────────────────────────── one ECN ─────────────────────────────── */
 
-function EcnDialog({ ecn: e, canEdit, canApprove, onClose }: { ecn: Ecn; canEdit: boolean; canApprove: boolean; onClose: () => void }) {
+interface EcnProps { ecn: Ecn; canEdit: boolean; canApprove: boolean; onClose: () => void }
+
+function EcnDialog({ ids, onGo, ...props }: EcnProps & { ids: string[]; onGo: (id: string) => void }) {
+  const [unsaved, setUnsaved] = useState(false), close = useSafeClose(unsaved, props.onClose);
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent nav={<RecordNav ids={ids} current={props.ecn.id} onGo={onGo} noun="ECN" unsaved={unsaved} />} className="max-h-[94vh] w-[min(96vw,980px)] max-w-none">
+        <EcnView key={props.ecn.id} {...props} onDirty={setUnsaved} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EcnView({ ecn: e, canEdit, canApprove, onClose, onDirty }: EcnProps & { onDirty: (dirty: boolean) => void }) {
   const m = useEcnMutations();
   const { data: impact } = usePartImpact(e.old_part?.id ?? null);
   const open = e.status === "DRAFT" || e.status === "SUBMITTED";
@@ -264,12 +272,12 @@ function EcnDialog({ ecn: e, canEdit, canApprove, onClose }: { ecn: Ecn; canEdit
   const dirty = useOld !== e.use_old_stock || (from || null) !== (e.effective_from ?? null) || (action || null) !== (e.old_stock_action ?? null) || (note || "") !== (e.old_stock_note ?? "");
   const productOf = (v: Ecn["versions"][number]) => v.item.source_type === "MODEL" ? `/rnd/products/${encodeURIComponent(v.item.part_code)}?tab=bom` : null;
   const partChange = e.change_type !== "BOM_CHANGE";
+  useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = m.approve.isPending || m.submit.isPending || m.cancel.isPending;
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[94vh] w-[min(96vw,980px)] max-w-none overflow-y-auto">
-        <DialogHeader className="pr-8">
+    <>
+        <DialogHeader>
           <div className="flex flex-wrap items-center gap-3">
             <DialogTitle className="font-mono text-xl">{e.ecn_no}</DialogTitle>
             <Badge variant="outline">{ECN_TYPE[e.change_type]}</Badge>
@@ -295,7 +303,7 @@ function EcnDialog({ ecn: e, canEdit, canApprove, onClose }: { ecn: Ecn; canEdit
         )}
 
         <section className="space-y-1.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What it changes</h3>
+          <h3 className="group-title">What it changes</h3>
           <div className="divide-y rounded-md border text-sm">
             {e.versions.map((v) => (
               <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
@@ -317,7 +325,7 @@ function EcnDialog({ ecn: e, canEdit, canApprove, onClose }: { ecn: Ecn; canEdit
 
         {partChange && (
           <section className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Old stock</h3>
+            <h3 className="group-title">Old stock</h3>
             {impact && <ImpactPanel impact={impact} code={e.old_part?.part_code} />}
             <div className="space-y-2 rounded-md border p-3 text-sm">
               <p>{useOld ? <>Production keeps using {e.old_part?.part_code} until <b>{fmtDate(from) || "the date below"}</b>, then switches to {e.new_part?.part_code}.</>
@@ -368,7 +376,6 @@ function EcnDialog({ ecn: e, canEdit, canApprove, onClose }: { ecn: Ecn; canEdit
             <Button type="button" size="sm" variant="ghost" onClick={() => setBack(null)}>Cancel</Button>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

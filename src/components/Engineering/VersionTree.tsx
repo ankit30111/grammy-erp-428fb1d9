@@ -13,8 +13,9 @@ import {
   BOM_STEPS, type IVersion, type VLine, linePct, useEngineeringMutations, useVersionTree, useWhereUsed,
 } from "@/hooks/useEngineering";
 import { cn } from "@/lib/utils";
+import { Loading } from "@/components/ui/meter";
 
-const sel = "h-8 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-8 rounded-md border border-input bg-card px-2 text-sm";
 const CHANGE_LABEL: Record<string, string> = { NEW: "new", CARRY_OVER: "carry-over", CHANGED: "changed" };
 const fmt = (n: number) => (Math.round(n * 10000) / 10000).toString();
 const COLS = 11;
@@ -47,7 +48,7 @@ export function VersionTree({ rootId, canEdit, onlyOpen = false, tests = [], tes
     return map;
   }, [tests]);
 
-  if (isLoading || !data) return <p className="text-sm text-muted-foreground">Loading the BOM…</p>;
+  if (isLoading || !data) return <Loading>Loading the BOM…</Loading>;
   const { versions, lines, root } = data;
 
   // A line is "open" when it or anything inside it is not released yet.

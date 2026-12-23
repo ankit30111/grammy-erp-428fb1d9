@@ -23,6 +23,7 @@ import {
 import { CreateUserForm, readFunctionError } from "@/components/UserManagement/CreateUserForm";
 import { toast } from "sonner";
 import { ShieldCheck, Users, Building2, Loader2, Save, AlertTriangle, UserPlus, KeyRound } from "lucide-react";
+import { Loading } from "@/components/ui/meter";
 
 /**
  * Modules surfaced in the UI. Keep aligned with KNOWN_MODULES in AuthContext
@@ -113,9 +114,7 @@ function UsersTab() {
 
   if (usersLoading) {
     return (
-      <div className="flex items-center justify-center py-12 text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading users…
-      </div>
+      <Loading className="justify-center py-10">Loading users…</Loading>
     );
   }
 
@@ -649,9 +648,7 @@ function ModulesMatrixTab() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-12 text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading…
-      </div>
+      <Loading className="justify-center py-10" />
     );
   }
 

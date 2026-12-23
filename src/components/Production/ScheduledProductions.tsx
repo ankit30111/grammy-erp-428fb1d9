@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Calendar, Package, Eye } from "lucide-react";
 import { format } from "date-fns";
 import ProductionVoucherDetailView from "./ProductionVoucherDetailView";
+import { Loading } from "@/components/ui/meter";
 
 const ScheduledProductions = () => {
   const [selectedProduction, setSelectedProduction] = useState<any>(null);
@@ -93,11 +94,7 @@ const ScheduledProductions = () => {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-center">
-          <p className="text-muted-foreground">Loading scheduled productions...</p>
-        </div>
-      </div>
+      <Loading className="justify-center py-10">Loading scheduled productions…</Loading>
     );
   }
 

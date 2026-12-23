@@ -19,12 +19,12 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue 
 } from "@/components/ui/select";
 import { 
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter 
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter 
 } from "@/components/ui/dialog";
 import { 
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, 
-  AlertDialogTitle, AlertDialogTrigger 
+  AlertDialogTitle 
 } from "@/components/ui/alert-dialog";
 import { 
   Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList
@@ -35,8 +35,14 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Search, Plus, Layers, FileText, Package, Upload, Edit, Trash2, Download, Eye, ExternalLink, Loader2, Check, ChevronsUpDown, ArrowUp, ArrowDown, ArrowUpDown, RotateCcw, ArrowLeft } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TabBar } from "@/components/shell/TabBar";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { Loading } from "@/components/ui/meter";
+import { TableEmpty, TableSkeleton } from "@/components/ui/table-state";
+import { useAsked } from "@/hooks/useAsked";
+import { useGrowingList } from "@/hooks/useGrowingList";
+import { useSafeClose } from "@/hooks/useSafeClose";
+import { showRow } from "@/lib/showRow";
 import { BOMBuilder } from "@/components/BOM/BOMBuilder";
 import { CreatePartDialog } from "@/components/Parts/CreatePartDialog";
 import { usePartCodeExport } from "@/hooks/usePartCodeExport";
@@ -80,6 +86,7 @@ const RawMaterialsManagement = () => {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isViewDialogOpen, setIsViewDialogOpen] = useState(false);
   const [selectedMaterial, setSelectedMaterial] = useState<any>(null);
+  const [deleting, setDeleting] = useState<any>(null);
   const [viewMaterial, setViewMaterial] = useState<any>(null);
   const [selectedVendors, setSelectedVendors] = useState<string[]>([]);
   const [primaryVendor, setPrimaryVendor] = useState<string>("");
@@ -191,6 +198,13 @@ const RawMaterialsManagement = () => {
     });
   }
 
+  const list = useGrowingList(sortedMaterials.length, `${activeTab}|${searchQuery}|${filterCategory}|${showInactive}|${sortConfig.key}${sortConfig.direction}`);
+  const partIds = sortedMaterials.map((m) => m.id);
+  const editIds = sortedMaterials.filter((m: any) => !m.branded_from).map((m) => m.id);
+  const byId = (id: string) => rawMaterials.find((m) => m.id === id);
+  /** Back in the list: the part that was open last comes into view. */
+  const backToList = (id?: string) => { if (!id) return; list.reach(partIds.indexOf(id)); window.setTimeout(() => showRow(id), 30); };
+
   const handleSort = (key: 'part_code' | 'category' | 'vendors') => {
     setSortConfig((prev) => {
       if (prev.key !== key) return { key, direction: 'asc' };
@@ -298,10 +312,19 @@ const RawMaterialsManagement = () => {
     setSelectedVendors(material.part_vendors?.map((rv: any) => rv.vendors.id) || []);
     setPrimaryVendor(material.part_vendors?.find((rv: any) => rv.is_primary)?.vendors.id || "");
     setEditDocs({});
+    setBefore("");
     setIsEditDialogOpen(true);
   };
+  // The form as it opened, noted on the first drawing after it: anything different is not saved yet.
+  const formNow = JSON.stringify([newMaterial, editUnits, selectedVendors, primaryVendor]);
+  const [before, setBefore] = useState("");
+  useEffect(() => { if (isEditDialogOpen && !before) setBefore(formNow); }, [isEditDialogOpen, before, formNow]);
+  const unsaved = isEditDialogOpen && ((!!before && before !== formNow) || Object.values(editDocs).some(Boolean));
+  const closeEdit = useSafeClose(unsaved, () => { setIsEditDialogOpen(false); backToList(selectedMaterial?.id); });
+  const nextToEdit = selectedMaterial ? editIds[editIds.indexOf(selectedMaterial.id) + 1] : undefined;
+  const goEdit = (id: string) => { const part = byId(id); if (part) handleEditMaterial(part); };
 
-  const handleUpdateMaterial = async () => {
+  const handleUpdateMaterial = async (andNext = false) => {
     if (!selectedMaterial) return;
     const unitErr = unitProblem(editUnits);
     if (unitErr) { toast.error(unitErr); return; }
@@ -332,8 +355,10 @@ const RawMaterialsManagement = () => {
         ...docFilesToInput(editTier, editDocs),
       });
 
+      if (andNext && nextToEdit) { goEdit(nextToEdit); return; }
       setIsEditDialogOpen(false);
       setSelectedMaterial(null);
+      backToList(selectedMaterial.id);
     } catch (error) {
       console.error("Update material error:", error);
     } finally {
@@ -351,6 +376,8 @@ const RawMaterialsManagement = () => {
   // Opening a BOM line (or going back) shows the new part from its top, not where the last one was scrolled to.
   const viewScrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => { viewScrollRef.current?.scrollTo({ top: 0 }); }, [viewMaterial?.id]);
+  const editScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { editScrollRef.current?.scrollTo({ top: 0 }); }, [selectedMaterial?.id]);
   const openBomPart = (partId: string) => {
     const part = rawMaterials.find((m: any) => m.id === partId);
     if (!part) { toast.error("That part is not in the parts list (it may be inactive)."); return; }
@@ -360,6 +387,17 @@ const RawMaterialsManagement = () => {
   const viewBack = () => {
     setViewTrail((t) => { const prev = t[t.length - 1]; if (prev) setViewMaterial(prev); return t.slice(0, -1); });
   };
+
+  // From the search box: open this part, on the tab of its kind.
+  useAsked("open", (id) => {
+    const part = byId(id);
+    if (!part) { toast.error("That part is not in the parts list."); return; }
+    setBomParentId(undefined);
+    setActiveTab(tierOfPart(part));
+    if (part.is_active === false) setShowInactive(true);
+    handleViewMaterial(part);
+  }, !isLoading && categories.length > 0);
+  useAsked("new", () => setIsAddDialogOpen(true), canEditMasters);
 
   const handleVendorChange = (vendorId: string, checked: boolean) => {
     if (checked) {
@@ -420,7 +458,16 @@ const RawMaterialsManagement = () => {
 
   return (
     <DashboardLayout>
-      <PageHeader title="Parts" />
+      <PageHeader title="Parts" actions={!bomParentId && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={!!exportBusy} onClick={() => exportTier(activeTab as PartTier)}
+                  title="Download this list in the offline Part Code Master format">
+            {exportBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {exportBusy ? "Building Excel…" : "Export to Excel"}
+          </Button>
+          {canEditMasters && <Button onClick={() => setIsAddDialogOpen(true)}><Plus className="h-4 w-4" /> New part code</Button>}
+        </div>
+      )} />
       {/* One directory for everything that has a part code - purchased material,
           sub-assemblies and finished goods - with the bill of materials beside it,
           because a finished good is only finished once it has one. */}
@@ -440,42 +487,21 @@ const RawMaterialsManagement = () => {
       )}
       {!bomParentId && (
       <>
-      <div className="pt-4">
-        <div className="mb-4"><BrandIssuesBanner /></div>
-        <div className="flex items-center justify-end mb-6">
-
-          <div className="flex gap-2">
-            {/* The old form asked every part for a vendor, a currency and a
-                landed price - questions a sub-assembly Grammy builds itself has
-                no answer to. CreatePartDialog asks what kind of part it is first
-                and then shows only that kind's fields, and the code comes from
-                the registry rather than being typed. */}
-            <Button variant="outline" disabled={!!exportBusy} onClick={() => exportTier(activeTab as PartTier)}
-                    title="Download this list in the offline Part Code Master format">
-              {exportBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-              {exportBusy ? "Building Excel…" : "Export to Excel"}
-            </Button>
-            {canEditMasters && (
-              <Button onClick={() => setIsAddDialogOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                Create New Part Code
-              </Button>
-            )}
-            <CreatePartDialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}
-              onCreated={(part: any) => {
-                // A new sub-assembly goes straight on to what it is built from.
-                if (part?.id && ["ASSEMBLED_STOCKED", "ASSEMBLED_INLINE"].includes(part.source_type)) {
-                  setIsAddDialogOpen(false);
-                  openBomFor(part.id);
-                }
-              }} />
-          </div>
-        </div>
-
+      {/* It asks what kind of part it is first and then shows only that kind's fields; the code comes from the registry. */}
+      <CreatePartDialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}
+        onCreated={(part: any) => {
+          // A new sub-assembly goes straight on to what it is built from.
+          if (part?.id && ["ASSEMBLED_STOCKED", "ASSEMBLED_INLINE"].includes(part.source_type)) {
+            setIsAddDialogOpen(false);
+            openBomFor(part.id);
+          }
+        }} />
+      <div className="space-y-4 pt-4">
+        <BrandIssuesBanner />
         {/* Search and Filter */}
-        <Card className="mb-6">
-          <CardContent className="pt-6">
-            <div className="flex flex-col md:flex-row gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex flex-col gap-3 md:flex-row">
               <div className="relative flex-1">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -507,8 +533,9 @@ const RawMaterialsManagement = () => {
 
         {/* Materials Table */}
         <Card>
-          <CardHeader>
-            <CardTitle>Parts List</CardTitle>
+          <CardHeader className="flex-row items-baseline justify-between space-y-0">
+            <CardTitle>{showInactive ? "Deactivated parts" : "Parts"}</CardTitle>
+            {!isLoading && <span className="text-sm text-muted-foreground">{sortedMaterials.length.toLocaleString("en-IN")} {searchQuery || filterCategory !== "all" ? "found" : "in this list"}</span>}
           </CardHeader>
           <CardContent>
             <Table>
@@ -552,20 +579,12 @@ const RawMaterialsManagement = () => {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className="text-center py-6">
-                      Loading parts...
-                    </TableCell>
-                  </TableRow>
+                  <TableSkeleton columns={isPurchaseTab ? 7 : 5} rows={8} />
                 ) : filteredMaterials.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className="text-center py-6 text-muted-foreground">
-                      No parts found. Try adjusting your search or filter.
-                    </TableCell>
-                  </TableRow>
+                  <TableEmpty columns={9} message="No part matches" hint="Try another word or category, or look on the other tabs." />
                 ) : (
-                  sortedMaterials.map((material, index) => (
-                    <TableRow key={material.id}>
+                  sortedMaterials.slice(0, list.shown).map((material, index) => (
+                    <TableRow key={material.id} data-row={material.id} className="cursor-pointer" onClick={() => handleViewMaterial(material)}>
                       <TableCell className="text-muted-foreground text-sm hidden 2xl:table-cell">{index + 1}</TableCell>
                       <TableCell className="font-medium whitespace-nowrap">{material.part_code}</TableCell>
                       <TableCell>
@@ -629,7 +648,7 @@ const RawMaterialsManagement = () => {
                           );
                         })()}
                       </TableCell>}
-                      <TableCell className="text-right whitespace-nowrap">
+                      <TableCell className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex justify-end gap-1.5">
                           <Button
                             variant="outline"
@@ -656,33 +675,9 @@ const RawMaterialsManagement = () => {
                             </Button>
                           )}
                           {canApprove && !(material as any).branded_from && (
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button variant="outline" size="icon" aria-label="Delete">
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Delete Part</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Delete {material.part_code} "{material.name}"? If nothing uses it yet, it is removed
-                                  with its own BOM and its code can be used again. If stock, orders or other records
-                                  use it, it is deactivated instead. A part inside another part's BOM has to be
-                                  taken out of that BOM first.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => deleteRawMaterial.mutate(material.id)}
-                                  className="bg-destructive hover:bg-destructive"
-                                >
-                                  Delete
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
+                          <Button variant="outline" size="icon" aria-label="Delete" onClick={() => setDeleting(material)}>
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                           )}
                         </div>
                       </TableCell>
@@ -691,22 +686,47 @@ const RawMaterialsManagement = () => {
                 )}
               </TableBody>
             </Table>
+            {list.hasMore && <div ref={list.more} className="py-4"><Loading className="justify-center">Showing more…</Loading></div>}
           </CardContent>
         </Card>
 
+        <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete {deleting?.part_code}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {deleting?.name}. If nothing uses it yet, it is removed with its own BOM and its code can be used
+                again. If stock, orders or other records use it, it is deactivated instead. A part inside another
+                part's BOM has to be taken out of that BOM first.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={() => deleteRawMaterial.mutate(deleting.id)} className="bg-destructive hover:bg-destructive/90">Delete</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         {/* View Material Dialog */}
-        <Dialog open={isViewDialogOpen} onOpenChange={(o) => { setIsViewDialogOpen(o); if (!o) setViewTrail([]); }}>
-          <DialogContent ref={viewScrollRef} className="max-w-5xl max-h-[92vh] overflow-y-auto">
-            <DialogHeader className="pr-8">
+        <Dialog open={isViewDialogOpen} onOpenChange={(o) => { setIsViewDialogOpen(o); if (!o) { setViewTrail([]); backToList(viewTrail[0]?.id ?? viewMaterial?.id); } }}>
+          {/* Inside a BOM the arrows would leave it, so there Back is the way out. */}
+          <DialogContent ref={viewScrollRef} className="max-w-5xl max-h-[92vh] overflow-y-auto"
+            nav={!viewTrail.length && viewMaterial && <RecordNav ids={partIds} current={viewMaterial.id} noun="part" onGo={(id) => setViewMaterial(byId(id))} />}>
+            <DialogHeader>
               {viewTrail.length > 0 && (
                 <Button variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground" onClick={viewBack}>
                   <ArrowLeft className="mr-1 h-4 w-4" /> Back to {viewTrail[viewTrail.length - 1]?.part_code}
                 </Button>
               )}
-              <DialogTitle className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="font-mono text-2xl font-semibold">{viewMaterial?.part_code}</span>
-                <span className="text-lg font-medium break-words">{viewMaterial?.name}</span>
-              </DialogTitle>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <DialogTitle className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="font-mono text-[22px] font-semibold">{viewMaterial?.part_code}</span>
+                  <span className="break-words text-lg font-medium">{viewMaterial?.name}</span>
+                </DialogTitle>
+                {canEditMasters && viewMaterial && !(viewMaterial as any).branded_from && (
+                  <Button size="sm" className={viewTrail.length ? "mr-9" : undefined} onClick={() => { setIsViewDialogOpen(false); setViewTrail([]); handleEditMaterial(viewMaterial); }}><Edit className="h-4 w-4" /> Edit</Button>
+                )}
+              </div>
             </DialogHeader>
             {viewMaterial && (
               <div className="grid gap-6 py-4">
@@ -777,7 +797,7 @@ const RawMaterialsManagement = () => {
                         {viewTier === "PURCHASE" ? (
                           <div className="space-y-3 p-4">
                             <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <h4 className="text-base font-semibold tracking-wide uppercase">
+                              <h4 className="text-base font-semibold">
                                 {viewMaterial.sourcing_type === 'IMPORTED' ? 'Imported' : viewMaterial.sourcing_type === 'LOCAL' ? 'Local' : 'Sourcing not set'}
                                 {viewMaterial.sourcing_type === 'IMPORTED' && viewMaterial.supplier_country && (
                                   <span className="font-normal normal-case text-muted-foreground"> · {viewMaterial.supplier_country}</span>
@@ -808,7 +828,7 @@ const RawMaterialsManagement = () => {
                           </div>
                         ) : (
                           <div className="p-4">
-                            <h4 className="text-base font-semibold tracking-wide uppercase">Made at Grammy</h4>
+                            <h4 className="text-base font-semibold">Made at Grammy</h4>
                           </div>
                         )}
                     </div>
@@ -876,13 +896,14 @@ const RawMaterialsManagement = () => {
         </Dialog>
 
         {/* Edit Dialog */}
-        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <Dialog open={isEditDialogOpen} onOpenChange={(o) => (o ? setIsEditDialogOpen(true) : closeEdit())}>
+          <DialogContent ref={editScrollRef} className="max-w-2xl max-h-[90vh] overflow-y-auto" nav={selectedMaterial && <RecordNav ids={editIds} current={selectedMaterial.id} noun="part" unsaved={unsaved} onGo={goEdit} />}>
             <DialogHeader>
-              <DialogTitle>Edit {tierLabel(editTier)}: {selectedMaterial?.part_code}</DialogTitle>
+              <DialogTitle className="leading-snug">Edit {selectedMaterial?.part_code}</DialogTitle>
+              <DialogDescription>{tierLabel(editTier)}</DialogDescription>
             </DialogHeader>
             {/* One column, top to bottom: a field never squeezes into half a row. */}
-            <div className="flex flex-col gap-4 py-4">
+            <div key={selectedMaterial?.id} className="flex flex-col gap-4 py-4">
               <div className="space-y-2">
                 <Label htmlFor="edit-name">Part Name</Label>
                 <Input 
@@ -1190,29 +1211,11 @@ const RawMaterialsManagement = () => {
                 </div>
               )}
             </div>
-            <DialogFooter>
-              <Button 
-                variant="outline" 
-                onClick={() => setIsEditDialogOpen(false)}
-                disabled={isUploading}
-              >
-                Cancel
-              </Button>
-              <Button 
-                type="submit" 
-                onClick={handleUpdateMaterial} 
-                disabled={isUploading || updateRawMaterial.isPending}
-              >
-                {isUploading ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Uploading...
-                  </>
-                ) : updateRawMaterial.isPending ? (
-                  "Updating..."
-                ) : (
-                  "Update Material"
-                )}
+            <DialogFooter sticky>
+              <Button variant="ghost" onClick={closeEdit} disabled={isUploading}>Cancel</Button>
+              {nextToEdit && <Button variant="outline" onClick={() => handleUpdateMaterial(true)} disabled={isUploading || updateRawMaterial.isPending}>Save and next</Button>}
+              <Button onClick={() => handleUpdateMaterial()} disabled={isUploading || updateRawMaterial.isPending}>
+                {isUploading || updateRawMaterial.isPending ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving…</> : "Save"}
               </Button>
             </DialogFooter>
           </DialogContent>

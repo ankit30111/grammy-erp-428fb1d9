@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { IcForm } from "./ModelIcs";
 import { type Ic, type PcbComponent, openDatasheet, useIcCategoryRows, useIcLibrary, useIcMutations, usePcbComponents } from "@/hooks/useIcs";
+import { Loading } from "@/components/ui/meter";
 
 const label = (ic: Ic) => [ic.value_rating, ic.manufacturer].filter(Boolean).join(" · ");
 
@@ -120,7 +121,7 @@ export function PcbComponentsCard({ partId, canEdit, hideWhenEmpty }: { partId?:
           {canEdit && <Button size="sm" variant="outline" onClick={() => setAdding({ alternateFor: null })}><Plus className="mr-1 h-4 w-4" /> Add component</Button>}
         </div>
       </div>
-      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !mains.length ? (
+      {isLoading ? <Loading /> : !mains.length ? (
         <p className="text-sm text-muted-foreground">No components recorded yet.{canEdit ? "" : " R&D adds them."}</p>
       ) : (
         <div className="overflow-x-auto rounded-md border">

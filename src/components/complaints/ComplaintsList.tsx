@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -14,10 +14,12 @@ import { Button } from "@/components/ui/button";
 import { Download, Pencil, Trash2 } from "lucide-react";
 import { ddmmyyyy, downloadBytes, writeWorkbook } from "@/lib/xlsxLite";
 import { cn } from "@/lib/utils";
+import { useAsked } from "@/hooks/useAsked";
+import { showRow } from "@/lib/showRow";
 import { ComplaintDialog } from "./ComplaintDialog";
 import { partsUsedText } from "./RepairParts";
 
-const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-10 rounded-md border border-input bg-card px-2.5 text-sm transition-colors hover:border-primary/35 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/15";
 
 /**
  * Every complaint, one row per unit. Open ones first; a row opens the
@@ -32,6 +34,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
   const [part, setPart] = useState("");
   const [at, setAt] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  useAsked("open", setOpenId, !receiptId);
 
   const byCode = (a: any, b: any) => String(a.part_code).localeCompare(String(b.part_code), "en", { numeric: true });
   const customers = useMemo(() => [...new Map(data.map((c: any) => [c.customer?.id, c.customer])).values()].filter(Boolean)
@@ -63,7 +66,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
     <Card>
       <CardContent className="space-y-3 pt-6">
         <div className="flex flex-wrap items-center gap-2">
-          <Input className="h-9 w-full sm:w-64" placeholder="Search no., serial, product, part, customer…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input className="w-full sm:w-64" placeholder="Search no., serial, product, part, customer…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select className={sel} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
             <option value="OPEN_ALL">All open</option>
             {Object.entries(COMPLAINT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label} ({counts[k] ?? 0})</option>)}
@@ -115,10 +118,10 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
                   const atIqc = (c.parts ?? []).filter((p: any) => p.status !== "CLOSED").length;
                   const iqc = iqcSummary(c);
                   return (
-                    <TableRow key={c.id} className="cursor-pointer align-top" onClick={() => setOpenId(c.id)}>
+                    <TableRow key={c.id} data-row={c.id} className="cursor-pointer align-top" onClick={() => setOpenId(c.id)}>
                       <TableCell>
                         <div className="whitespace-nowrap font-mono text-sm">{c.complaint_number}</div>
-                        <div className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{c.receipt?.receipt_number ?? "—"}</span> <span className="whitespace-nowrap">· {fmtDate(c.received_date)}{c.receipt?.received_at ? ` · ${c.receipt.received_at}` : ""}</span></div>
+                        <div className="text-xs text-muted-foreground">{[c.receipt?.receipt_number, fmtDate(c.received_date), c.receipt?.received_at].filter(Boolean).map((x, i, a) => <Fragment key={i}><span className="whitespace-nowrap">{x}{i < a.length - 1 && ","}</span>{" "}</Fragment>)}</div>
                       </TableCell>
                       <TableCell className="text-sm">{c.customer?.name}</TableCell>
                       <TableCell className="text-sm">
@@ -144,7 +147,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
           </Table>
         </div>
       </CardContent>
-      {openId && <ComplaintDialog id={openId} onClose={() => setOpenId(null)} />}
+      {openId && <ComplaintDialog id={openId} ids={rows.map((c: any) => c.id)} onGo={setOpenId} onClose={() => { showRow(openId); setOpenId(null); }} />}
     </Card>
   );
 }
@@ -246,7 +249,7 @@ export function ComplaintReceiptsList() {
   );
 }
 
-const field = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+const field = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 
 /** Correct a receipt: customer, bill / DC reference, dates, notes. Its complaints follow. */
 function ReceiptEditDialog({ receipt, onClose }: { receipt: any; onClose: () => void }) {

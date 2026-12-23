@@ -1,14 +1,10 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { usePlantId } from "@/hooks/usePlantId";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertTriangle, Search, CheckCircle2, XCircle } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
+import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { Loading } from "@/components/ui/meter";
 
 /**
  * Where every piece of a part went, read from the stock ledger.
@@ -45,21 +41,19 @@ interface StatementRow {
 
 const fmt = (n: number) => Number(n).toLocaleString();
 
-const InventoryDiagnostics = () => {
+/** Every movement of one part, from the ledger: what arrived, what each department did with it, where it is now. */
+export const PartStatement = ({ code: partCode }: { code: string }) => {
   const plantId = usePlantId();
-  const { toast } = useToast();
-  const [input, setInput] = useState("");
-  const [partCode, setPartCode] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["part-stock-statement", partCode, plantId],
-    enabled: !!partCode && !!plantId,
+    enabled: !!plantId,
     queryFn: async () => {
       const { data: part, error: partError } = await supabase
         .from("parts")
         .select("id, part_code, name, uom")
         .neq("source_type", "MODEL")
-        .eq("part_code", partCode!)
+        .eq("part_code", partCode)
         .maybeSingle();
       if (partError) throw partError;
       if (!part) throw new Error(`No part with code ${partCode}`);
@@ -72,19 +66,6 @@ const InventoryDiagnostics = () => {
       return { part, rows: (rows ?? []) as StatementRow[] };
     },
   });
-
-  const run = () => {
-    const code = input.trim().toUpperCase();
-    if (!code) {
-      toast({
-        title: "Enter a part code",
-        description: "For example Z-015.",
-        variant: "destructive",
-      });
-      return;
-    }
-    setPartCode(code);
-  };
 
   const rows = data?.rows ?? [];
   const flow = rows.filter((r) => r.section === "FLOW");
@@ -114,51 +95,17 @@ const InventoryDiagnostics = () => {
   const signed = (n: number) =>
     `${Number(n) > 0 ? "+" : ""}${Number(n).toLocaleString()}`;
 
+  if (isLoading) return <Loading className="justify-center py-16" />;
+  if (error) return <p className="py-10 text-center text-sm">{(error as Error).message}</p>;
+  if (!data) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          Where the stock went
-        </CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Every movement of one part, from the ledger — what arrived, what each
-          department did with it, and where it is now.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="flex gap-2">
-          <Input
-            placeholder="Part code, e.g. Z-015"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            className="flex-1"
-            onKeyDown={(e) => e.key === "Enter" && run()}
-          />
-          <Button onClick={run} disabled={isLoading}>
-            <Search className="h-4 w-4 mr-2" />
-            {isLoading ? "Checking…" : "Check"}
-          </Button>
-        </div>
-
-        {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
-            {(error as Error).message}
-          </div>
-        )}
-
-        {data && (
           <div className="space-y-6">
-            <div className="rounded-lg border p-3">
-              <div className="text-lg font-medium font-mono">{data.part.part_code}</div>
-              <div className="text-sm text-muted-foreground">{data.part.name}</div>
-            </div>
-
             {rows.length === 0 ? (
               <div className="py-10 text-center text-muted-foreground">
                 This part has never moved in this plant.
               </div>
             ) : shapeMismatch ? (
-              <div className="rounded-md border border-warning/30/40 bg-warning-wash dark:bg-amber-950/20 p-4 text-sm space-y-1">
+              <div className="rounded-md border border-warning/30 bg-warning-wash p-4 text-sm space-y-1">
                 <div className="font-medium">This page is out of date with the database</div>
                 <p>
                   The stock statement came back in a shape this screen does not
@@ -335,7 +282,7 @@ const InventoryDiagnostics = () => {
                 )}
 
                 {rows.some((r) => r.is_unexplained) && (
-                  <div className="rounded-md border border-warning/30/40 bg-warning-wash dark:bg-amber-950/20 p-3 text-sm flex gap-2">
+                  <div className="rounded-md border border-warning/30 bg-warning-wash p-3 text-sm flex gap-2">
                     <Badge variant="destructive" className="shrink-0 h-fit">
                       Open
                     </Badge>
@@ -350,10 +297,5 @@ const InventoryDiagnostics = () => {
               </>
             )}
           </div>
-        )}
-      </CardContent>
-    </Card>
   );
 };
-
-export default InventoryDiagnostics;

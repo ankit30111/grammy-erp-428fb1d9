@@ -17,7 +17,7 @@ import { DeleteProductButton } from "@/components/PLM/DeleteProductButton";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 
-const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 rounded-md border border-input bg-card px-2 text-sm";
 export const priorityVariant = (p: string) => (p === "HIGH" ? "destructive" : p === "MEDIUM" ? "warning" : "secondary") as any;
 export const stageLabel = (n: number) => `${n} · ${STAGES[n - 1]?.name ?? ""}`;
 
@@ -120,7 +120,7 @@ const PLMDashboard = () => {
                       const pr = data?.progress.get(p.id)?.[p.stage];
                       const base = p.based_on_id ? byCode.get(p.based_on_id) : null;
                       return (
-                        <TableRow key={p.id} className="cursor-pointer" onClick={() => navigate(`/rnd/products/${encodeURIComponent(p.product_code)}`)}>
+                        <TableRow key={p.id} className="cursor-pointer" onClick={() => navigate(`/rnd/products/${encodeURIComponent(p.product_code)}`, { state: { ids: shown.map((x) => x.product_code) } })}>
                           <TableCell>
                             <div className="font-mono font-medium">{p.product_code}</div>
                             <div className="text-sm">{p.name}</div>

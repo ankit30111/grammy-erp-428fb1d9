@@ -1,0 +1,159 @@
+/**
+ * The ERP's database on this computer, rebuilt from supabase/migrations, and a check of the purchase order
+ * rules with real access rights (admin, manager, buyer, quality, store). It needs no server and never
+ * touches the live database.
+ *
+ *   node scripts/local-db.mjs
+ */
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
+
+const MIGRATIONS = fileURLToPath(new URL("../supabase/migrations/", import.meta.url));
+/** Everything before this one was replaced by it. */
+const FIRST = "20260917132340";
+
+/** What Supabase brings along (logins, files, night jobs), as far as the migrations use it. */
+const SUPABASE = `
+CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE supabase_auth_admin NOLOGIN; CREATE ROLE dashboard_user NOLOGIN; CREATE ROLE authenticator NOLOGIN; CREATE ROLE supabase_admin NOLOGIN; CREATE ROLE supabase_storage_admin NOLOGIN;
+CREATE SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS "uuid-ossp" SCHEMA extensions;
+CREATE SCHEMA auth; GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role; GRANT USAGE ON SCHEMA extensions, public TO anon, authenticated, service_role;
+CREATE TABLE auth.users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text, encrypted_password text, raw_user_meta_data jsonb, raw_app_meta_data jsonb, email_confirmed_at timestamptz, last_sign_in_at timestamptz, banned_until timestamptz, instance_id uuid, aud text, role text, confirmation_token text, recovery_token text, email_change_token_new text, email_change text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), deleted_at timestamptz);
+CREATE TABLE auth.identities (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, provider text, provider_id text, identity_data jsonb, last_sign_in_at timestamptz, created_at timestamptz, updated_at timestamptz);
+CREATE TABLE auth.sessions (id uuid, user_id uuid);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $$;
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('sub', current_setting('request.jwt.claim.sub', true)) $$;
+CREATE FUNCTION auth.email() RETURNS text LANGUAGE sql STABLE AS $$ SELECT NULL::text $$;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO anon, authenticated, service_role;
+CREATE SCHEMA storage; CREATE TABLE storage.buckets (id text PRIMARY KEY, name text, public boolean DEFAULT false, file_size_limit bigint, allowed_mime_types text[], owner uuid, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+CREATE TABLE storage.objects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text, owner uuid, metadata jsonb, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now()); ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT string_to_array(name, '/') $$;
+CREATE FUNCTION storage.filename(name text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT name $$; CREATE FUNCTION storage.extension(name text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT name $$;
+CREATE SCHEMA cron; CREATE TABLE cron.job (jobid bigserial, schedule text, command text, jobname text); CREATE FUNCTION cron.schedule(a text, b text, c text) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$; CREATE FUNCTION cron.unschedule(a text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION cron.unschedule(a bigint) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+CREATE PUBLICATION supabase_realtime;
+CREATE FUNCTION public.auth_user_can_access_module(_module text) RETURNS boolean LANGUAGE plpgsql STABLE AS $$ BEGIN RETURN public.has_role(_module); END $$;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+`;
+/** The HR tables are older than FIRST. */
+const HR = `CREATE TYPE public.employee_status AS ENUM ('active','inactive','terminated','on_leave');
+CREATE TABLE public.employees (aadhar_number text, address text, bank_account_number text, bank_name text, city text, created_at timestamptz DEFAULT now(), created_by uuid, date_of_birth date, department text, email text, emergency_contact_name text, emergency_contact_phone text, employee_code text, esic_number text, first_name text, hire_date date, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ifsc_code text, last_name text, pan_number text, phone_number text, pincode text, position text, salary numeric, state text, status public.employee_status NOT NULL DEFAULT 'active', updated_at timestamptz DEFAULT now());
+CREATE TABLE public.skills (category text, created_at timestamptz DEFAULT now(), description text, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), skill_name text);
+CREATE TABLE public.training_programs (cost numeric, created_at timestamptz DEFAULT now(), description text, duration_hours numeric, end_date date, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), max_participants numeric, program_name text, start_date date, trainer_name text);
+CREATE TABLE public.employee_skills (acquired_date date, certification_expiry text, certified boolean, employee_id uuid, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), skill_id uuid, skill_level text);
+CREATE TABLE public.employee_training (completion_date date, employee_id uuid, enrollment_date date, feedback text, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), score numeric, status text, training_program_id uuid);
+CREATE TABLE public.attendance (break_hours numeric, check_in_time text, check_out_time text, created_at timestamptz DEFAULT now(), date date, employee_id uuid, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), imported_from_machine boolean, overtime_hours numeric, status text);
+CREATE TABLE public.payroll (allowances numeric, basic_salary numeric, deductions numeric, employee_id uuid, gross_salary numeric, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), month numeric, net_salary numeric, overtime_amount numeric, overtime_hours numeric, present_days numeric, processed_date date, status text, total_working_days numeric, year numeric);
+CREATE TABLE public.performance_reviews (action_plan text, areas_for_improvement text, communication_rating text, created_at timestamptz DEFAULT now(), employee_id uuid, feedback text, goals_achieved text, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), next_review_date date, overall_rating text, punctuality_rating text, review_period_end date, review_period_start date, reviewer_id uuid, teamwork_rating text, technical_skills_rating text);`;
+
+const db = new PGlite({ extensions: { pgcrypto, uuid_ossp } });
+await db.exec(SUPABASE + HR + "SET search_path = public, extensions;");
+for (const f of fs.readdirSync(MIGRATIONS).filter((x) => x.endsWith(".sql") && x >= FIRST).sort()) {
+  const sql = fs.readFileSync(MIGRATIONS + f, "utf8").replace(/CREATE EXTENSION IF NOT EXISTS pg_cron[^;]*;/gi, "");
+  // On the live database this value was added on its own, before the file was run.
+  if (f.includes("container_stage_order")) await db.exec("ALTER TYPE public.container_status ADD VALUE IF NOT EXISTS 'PORTED_OUT' BEFORE 'AT_FACTORY'");
+  try { await db.exec("BEGIN;\n" + sql + "\n;COMMIT;"); }
+  catch (e) {
+    await db.exec("ROLLBACK").catch(() => undefined);
+    if (!/^No brand /.test(e.message)) { console.log(`${f}: ${e.message}`); process.exit(1); } // renames a brand that only the live database has
+  }
+  await db.exec("RESET ROLE; SET search_path = public, extensions");
+}
+
+let bad = 0; const ok = (c, t) => { console.log((c ? "ok   " : "FAIL ") + t); if (!c) bad++; };
+const q = async (s, p) => (await db.query(s, p)).rows, one = async (s, p) => (await q(s, p))[0], val = async (s, p) => Object.values(await one(s, p) ?? {})[0];
+const U = { sam: "00000000-0000-0000-0000-000000000001", mgr: "00000000-0000-0000-0000-000000000002", buyer: "00000000-0000-0000-0000-000000000003", qc: "00000000-0000-0000-0000-000000000004", store: "00000000-0000-0000-0000-000000000005" };
+const as = async (who, fn) => { await db.exec(`SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${U[who]}',false)`); try { return await fn(); } finally { await db.exec("RESET ROLE; SELECT set_config('request.jwt.claim.sub','',false)"); } };
+const fails = async (who, fn) => { try { await as(who, fn); return ""; } catch (e) { try { await db.exec("ROLLBACK"); } catch {} return e.message; } };
+await db.exec(`
+INSERT INTO plants (id, code, name) VALUES ('10000000-0000-0000-0000-000000000001','GRM','Grammy');
+INSERT INTO stock_locations (plant_id, code, name, location_type) SELECT p.id, x.c, x.c, x.t::stock_location_type FROM plants p, (VALUES ('MAIN','STORE'),('REJECT','REJECT'),('QUAR','QUARANTINE')) x(c,t) ON CONFLICT DO NOTHING;
+`);
+const PL = "10000000-0000-0000-0000-000000000001";
+const deps = { Management: ["approvals", "management"], Purchase: ["purchase", "commerce"], Quality: ["quality"], Store: ["store"], Planning: ["planning", "commerce"] };
+for (const [n, tabs] of Object.entries(deps)) { const id = await val("INSERT INTO departments (name) VALUES ($1) RETURNING id", [n]); for (const t of tabs) await db.query("INSERT INTO department_permissions (department_id, tab_name) VALUES ($1,$2)", [id, t]); }
+const users = { sam: ["admin", "Management"], mgr: ["user", "Management"], buyer: ["user", "Purchase"], qc: ["user", "Quality"], store: ["user", "Store"] };
+for (const [u, [role, dep]] of Object.entries(users)) {
+  await db.query("INSERT INTO auth.users (id, email) VALUES ($1,$2)", [U[u], `${u}@t`]);
+  await db.query("INSERT INTO user_accounts (id, username, email, full_name, role, default_plant_id) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO UPDATE SET role = excluded.role, full_name = excluded.full_name", [U[u], u, `${u}@t`, u, role, PL]);
+  await db.query("INSERT INTO user_departments (user_id, department_id) SELECT $1, id FROM departments WHERE name = $2 ON CONFLICT DO NOTHING", [U[u], dep]);
+  await db.query("INSERT INTO user_plants (user_id, plant_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [U[u], PL]);
+}
+await db.exec(`INSERT INTO brands (letter, name) VALUES ('PH','Philips') ON CONFLICT DO NOTHING`);
+const V = {}, P = {};
+for (const n of ["LEE PLASTICS", "OASIS"]) V[n] = await val("INSERT INTO vendors (vendor_code, name) VALUES ('', $1) RETURNING id", [n]);
+for (const [c, n, cat] of [["P-334", "FRONT GRILL", "P"], ["Z-015", "SCREW", "Z"], ["E-121", "BT MODULE", "E"]]) P[c] = await val("INSERT INTO parts (part_code, name, category) VALUES ($1,$2,$3) RETURNING id", [c, n, cat]);
+const FG = await val("INSERT INTO parts (part_code, name, category, source_type) VALUES ('B-068','BATTERY PACK','B','ASSEMBLED_STOCKED') RETURNING id");
+
+// ── creating POs, one of them imported ──
+const made = await as("buyer", () => val("SELECT plan_create_pos($1, $2::jsonb)", [PL, JSON.stringify([
+  { vendor_id: V["LEE PLASTICS"], plan_id: null, delivery_date: "2027-01-05", notes: "", items: [{ part_id: P["P-334"], quantity: 500, unit_price: 3.35 }, { part_id: P["Z-015"], quantity: 2000, unit_price: 0 }] },
+  { vendor_id: V.OASIS, plan_id: null, is_import: true, origin_country: "China", loading_date: "2027-01-10", currency: "usd", delivery_date: "2027-02-10", notes: "Urgent", items: [{ part_id: P["E-121"], quantity: 100, unit_price: 2 }, { part_id: P["P-334"], quantity: 0 }] },
+  { vendor_id: V.OASIS, plan_id: null, delivery_date: "", items: [{ part_id: P["E-121"], quantity: 5 }] }])]));
+ok(made.length === 3, "three POs made " + JSON.stringify(made));
+const pos = await q("SELECT * FROM purchase_orders ORDER BY po_number"), [a, b, c] = pos;
+ok(b.is_import && b.currency === "USD" && b.origin_country === "China" && !!b.promised_loading_date && b.notes === "Urgent", "the import fields are kept");
+ok(!a.is_import && a.currency === "INR" && a.origin_country === null && a.promised_loading_date === null, "a normal PO stays a normal PO");
+ok(Number(a.total_amount) === 1675 && c.promised_delivery_date === null, "total added up, empty date stays empty");
+ok((await val("SELECT count(*)::int FROM purchase_order_items WHERE purchase_order_id = $1", [b.id])) === 1, "a line with 0 is left out");
+ok(/Only Purchase/.test(await fails("qc", () => q("SELECT plan_create_pos($1, '[{}]')", [PL]))), "Quality cannot create a PO");
+
+// ── approving ──
+ok(/Only Admin or Management/.test(await fails("buyer", () => q("SELECT approve_purchase_orders($1)", [[a.id]]))), "Purchase cannot approve");
+ok((await as("mgr", () => val("SELECT approve_purchase_orders($1)", [[a.id, b.id]]))) === 2, "a manager who is not admin approves two at once");
+const st = async (id) => val("SELECT status::text FROM purchase_orders WHERE id = $1", [id]);
+ok(await st(a.id) === "APPROVED" && (await val("SELECT approved_by FROM purchase_orders WHERE id=$1", [a.id])) === U.mgr && (await val("SELECT count(*)::int FROM approval_workflows WHERE reference_id = ANY($1)", [[a.id, b.id]])) === 2, "status, person and record are written");
+ok(/no longer waiting/.test(await fails("sam", () => q("SELECT approve_purchase_orders($1)", [[a.id, c.id]]))) && await st(c.id) === "PENDING_APPROVAL", "all or none: one already approved stops the group");
+
+// ── changing ──
+const lines = await q("SELECT * FROM purchase_order_items WHERE purchase_order_id = $1 ORDER BY quantity", [a.id]);
+const chg = (who, id, vendor, date, note, l) => as(who, () => val("SELECT change_purchase_order($1,$2,$3,$4,$5::jsonb)", [id, vendor, date, note, JSON.stringify(l)]));
+ok(await chg("buyer", a.id, a.vendor_id, "2027-01-05", "Call before delivery", []) === "APPROVED", "a note alone keeps the approval");
+ok(await chg("buyer", a.id, a.vendor_id, "2027-01-05", "Call before delivery", [{ id: lines[0].id, quantity: 600, unit_price: 3.5 }]) === "PENDING_APPROVAL" && Number(await val("SELECT total_amount FROM purchase_orders WHERE id=$1", [a.id])) === 2100, "a new quantity goes back to approvals, the total follows");
+ok((await val("SELECT approved_by FROM purchase_orders WHERE id=$1", [a.id])) === null, "the old approval is gone");
+ok((await as("sam", () => val("SELECT approve_purchase_orders($1)", [[a.id]]))) === 1 && await st(a.id) === "APPROVED", "a PO that was sent back can be approved again");
+ok(await chg("buyer", b.id, V["LEE PLASTICS"], "2027-02-10", "Urgent", []) === "PENDING_APPROVAL", "a new vendor goes back to approvals");
+ok(/Only Purchase/.test(await fails("qc", () => q("SELECT change_purchase_order($1,$2,$3,$4)", [a.id, a.vendor_id, null, ""]))), "Quality cannot change a PO");
+ok(/needs a quantity/.test(await fails("buyer", () => q("SELECT change_purchase_order($1,$2,$3,$4,$5::jsonb)", [a.id, V.OASIS, null, "x", JSON.stringify([{ id: lines[0].id, quantity: 0, unit_price: 1 }])]))) && (await val("SELECT vendor_id FROM purchase_orders WHERE id=$1", [a.id])) === a.vendor_id, "nothing is saved when one line is wrong");
+ok(/not there any more/.test(await fails("buyer", () => q("SELECT change_purchase_order($1,$2,$3,$4,$5::jsonb)", [a.id, a.vendor_id, null, "", JSON.stringify([{ id: b.id, quantity: 1, unit_price: 1 }])]))), "a line of another PO is refused");
+
+// ── rejecting ──
+ok(/Write why/.test(await fails("mgr", () => q("SELECT reject_purchase_order($1,'  ')", [c.id]))), "a reason is needed");
+ok(/Only Admin or Management/.test(await fails("buyer", () => q("SELECT reject_purchase_order($1,'no')", [c.id]))), "Purchase cannot reject");
+await as("mgr", () => q("SELECT reject_purchase_order($1,'Price too high')", [c.id]));
+ok(await st(c.id) === "CANCELLED" && (await as("buyer", () => val("SELECT rejection_reason FROM approval_workflows WHERE reference_id=$1 ORDER BY created_at DESC LIMIT 1", [c.id]))) === "Price too high", "rejected, and Purchase can read the reason");
+ok(/no longer waiting/.test(await fails("mgr", () => q("SELECT reject_purchase_order($1,'again')", [c.id]))), "a second rejection is refused");
+ok(/cancelled or not there/.test(await fails("buyer", () => q("SELECT change_purchase_order($1,$2,$3,$4)", [c.id, c.vendor_id, null, ""]))), "a rejected PO stays as it is");
+await db.query("UPDATE purchase_order_items SET received_quantity = 10 WHERE purchase_order_id = $1", [b.id]);
+ok(/already come in/.test(await fails("mgr", () => q("SELECT reject_purchase_order($1,'no')", [b.id]))), "a PO with material in the store cannot be rejected");
+
+// ── a container moves its plan ──
+const box = await val("INSERT INTO import_containers (container_number, planned_factory) VALUES ('TGHU 1','2027-01-20') RETURNING id");
+const plan = await val("INSERT INTO production_plans (plant_id, part_id, quantity, needed_on, with_container, import_container_id, container_number) VALUES ($1,$2,700,'2027-01-20',true,$3,'TGHU 1') RETURNING id", [PL, FG, box]);
+const own = await val("INSERT INTO production_plans (plant_id, part_id, quantity, needed_on, with_container) VALUES ($1,$2,600,'2027-01-25',false) RETURNING id", [PL, FG]);
+const pl = (id) => one("SELECT container_number, needed_on::text, received_on::text FROM production_plans WHERE id=$1", [id]);
+await db.query("UPDATE import_containers SET eta = '2027-01-28', container_number = 'TGHU 2' WHERE id=$1", [box]);
+let x = await pl(plan); ok(x.needed_on === "2027-01-28" && x.container_number === "TGHU 2" && x.received_on === null, "new arrival and number reach the plan");
+await db.query("UPDATE import_containers SET factory_arrival_date = '2027-01-30' WHERE id=$1", [box]);
+x = await pl(plan); ok(x.needed_on === "2027-01-30" && x.received_on === "2027-01-30", "the day it arrives reaches the plan");
+ok((await pl(own)).needed_on === "2027-01-25", "a plan without a container is not touched");
+await db.query("UPDATE production_plans SET status='CLOSED' WHERE id=$1", [plan]); await db.query("UPDATE import_containers SET factory_arrival_date = '2027-02-01' WHERE id=$1", [box]);
+ok((await pl(plan)).received_on === "2027-01-30", "a closed plan stays as it was");
+
+// ── the waiting list ──
+await db.query("INSERT INTO stock_to_confirm (plant_id, part_id, quantity, known) VALUES ($1,$2,300,true)", [PL, P["Z-015"]]);
+const mine = async (who) => as(who, () => q("SELECT * FROM my_tasks()"));
+const sam = await mine("sam");
+ok(sam.some((t) => t.key === "stock-confirm" && t.link.includes("stock-reconciliation&show=old")) && sam.some((t) => t.key === "ap-po" && t.waiting === 1), "links lead to the exact tab");
+ok((await mine("qc")).every((t) => !["ap-po", "stock-confirm", "plan-order"].includes(t.key)), "Quality does not see other departments' work");
+ok(/Count Z-015 first, under Stock Reconciliation/.test(await fails("store", () => q("SELECT stock_entry($1,$2,'CONSUMED',5)", [PL, P["Z-015"]]))), "a stock entry says where to count");
+
+// ── search ──
+const find = (who, t) => as(who, () => q("SELECT * FROM search_everything($1)", [t]));
+ok((await find("buyer", "z015")).some((r) => r.code === "Z-015") && (await find("buyer", "lee")).some((r) => r.kind === "vendor") && (await find("buyer", a.po_number)).some((r) => r.kind === "po"), "search finds parts, vendors and POs");
+ok((await find("buyer", "%")).length === 0 && (await find("buyer", "a")).length === 0, "search ignores single signs");
+for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
+console.log(bad ? `FAILED: ${bad}` : "All good"); process.exit(bad ? 1 : 0);

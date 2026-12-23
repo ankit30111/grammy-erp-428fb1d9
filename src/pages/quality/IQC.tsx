@@ -15,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { format, startOfMonth, endOfMonth } from "date-fns";
 import LineRejectionManager from "@/components/quality/LineRejectionManager";
 import IQCInspectionDialog from "@/components/quality/IQCInspectionDialog";
+import { showRow } from "@/lib/showRow";
 import { levelLabel, usePendingFlags } from "@/hooks/useInspectionFlags";
 import { ComplaintPartsIqc } from "@/components/complaints/ComplaintPartsIqc";
 import { IQCReportViewer } from "@/components/quality/IQCReportViewer";
@@ -37,7 +38,6 @@ const IQC = () => {
   const [selectedTab, setSelectedTab] = useState("pending");
 
   const [selectedGRN, setSelectedGRN] = useState<any>(null);
-  const [showInspectionDialog, setShowInspectionDialog] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
@@ -149,7 +149,6 @@ const IQC = () => {
 
   const handleInspectClick = (grn: any) => {
     setSelectedGRN(grn);
-    setShowInspectionDialog(true);
   };
 
   const getStatusBadge = (grn: any) => {
@@ -278,8 +277,8 @@ const IQC = () => {
                     </TableHeader>
                     <TableBody>
                       {pendingGRNs.map((grn) => (
-                        <TableRow key={grn.id}>
-                          <TableCell className="font-medium">{grn.grn_number}</TableCell>
+                        <TableRow key={grn.id} data-row={grn.id} className="cursor-pointer" onClick={() => handleInspectClick(grn)}>
+                          <TableCell className="whitespace-nowrap font-medium">{grn.grn_number}</TableCell>
                           <TableCell className="font-medium text-primary">
                             {grn.purchase_orders?.po_number || "Non-PO GRN"}
                           </TableCell>
@@ -298,7 +297,7 @@ const IQC = () => {
                             <Button 
                               size="sm" 
                               variant="outline"
-                              onClick={() => handleInspectClick(grn)}
+                              onClick={(e) => { e.stopPropagation(); handleInspectClick(grn); }}
                             >
                               <FileCheck className="h-3 w-3 mr-1" />
                               Inspect
@@ -502,11 +501,9 @@ const IQC = () => {
         {selectedGRN && (
           <IQCInspectionDialog
             grn={selectedGRN}
-            isOpen={showInspectionDialog}
-            onClose={() => {
-              setShowInspectionDialog(false);
-              setSelectedGRN(null);
-            }}
+            ids={pendingGRNs.map((g: any) => g.id)}
+            onGo={(id) => setSelectedGRN(pendingGRNs.find((g: any) => g.id === id) ?? null)}
+            onClose={() => { showRow(selectedGRN.id); setSelectedGRN(null); }}
           />
         )}
       </div>

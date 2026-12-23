@@ -10,6 +10,7 @@ import { ExternalLink, CheckCircle, XCircle, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { SignedStorageLink } from "@/components/ui/signed-storage-link";
+import { Loading } from "@/components/ui/meter";
 
 interface CAPAApproval {
   id: string;
@@ -145,7 +146,7 @@ const CAPAApprovalsTab = () => {
   };
 
   if (loading) {
-    return <div className="p-4">Loading CAPA approvals...</div>;
+    return <Loading className="p-4">Loading CAPA approvals…</Loading>;
   }
 
   return (

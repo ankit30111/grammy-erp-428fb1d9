@@ -11,6 +11,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Upload, Download, DollarSign, FileText } from "lucide-react";
+import { Loading } from "@/components/ui/meter";
 
 export function PayrollManagement() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -380,7 +381,7 @@ export function PayrollManagement() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div>Loading payroll data...</div>
+            <Loading className="py-4">Loading payroll data…</Loading>
           ) : (
             <Table>
               <TableHeader>

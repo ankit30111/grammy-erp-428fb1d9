@@ -120,7 +120,7 @@ export const QualityMetricsWidget = () => {
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">IQC Pass Rate</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">IQC Pass Rate</CardTitle>
           <Shield className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
@@ -133,7 +133,7 @@ export const QualityMetricsWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">PQC Compliance</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">PQC Compliance</CardTitle>
           <FileText className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
@@ -146,7 +146,7 @@ export const QualityMetricsWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Line Rejection Rate</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Line Rejection Rate</CardTitle>
           <XCircle className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
@@ -159,7 +159,7 @@ export const QualityMetricsWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Complaint Resolution</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Complaint Resolution</CardTitle>
           <CheckCircle className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>

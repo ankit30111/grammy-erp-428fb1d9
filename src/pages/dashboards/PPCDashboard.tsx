@@ -6,8 +6,10 @@ import { KPICard } from "@/components/Dashboard/KPICard";
 import { ChartWidget } from "@/components/Dashboard/ChartWidget";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell } from "recharts";
-import { Calendar, Package, AlertTriangle, FileText, TrendingUp, ShoppingCart, Clipboard } from "lucide-react";
+import { format } from "date-fns";
+import { Link } from "react-router-dom";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend, Tooltip } from "recharts";
+import { AlertTriangle, ArrowRight, Barcode, Calendar, ClipboardList, Package, TrendingUp } from "lucide-react";
 import { usePPCDashboardData } from "@/hooks/useDashboardData";
 import { useNavigate } from "react-router-dom";
 import { useProjections } from "@/hooks/useProjections";
@@ -48,12 +50,16 @@ const PPCDashboard = () => {
     return projection.quantity > (projection.scheduled_quantity || 0);
   }) || [];
 
-  const chartData = [
-    { name: 'Scheduled', value: schedules?.length || 0 },
-    { name: 'Unscheduled', value: unscheduledProjections.length }
-  ];
-
-  const COLORS = ['#0088FE', '#FFBB28'];
+  // What customers want and what already has a production date, in pieces, month by month.
+  const chartData = useMemo(() => {
+    const by = new Map<string, { month: string; projected: number; scheduled: number }>();
+    for (const p of (projections ?? []) as any[]) {
+      const m = String(p.month).slice(0, 7), x = by.get(m) ?? { month: m, projected: 0, scheduled: 0 };
+      x.projected += Number(p.quantity) || 0; x.scheduled += Number(p.scheduled_quantity) || 0;
+      by.set(m, x);
+    }
+    return [...by.values()].sort((a, b) => a.month.localeCompare(b.month)).map((x) => ({ ...x, month: format(new Date(`${x.month}-01T00:00:00`), "MMM yy") }));
+  }, [projections]);
 
   return (
     <DashboardLayout>
@@ -95,70 +101,27 @@ const PPCDashboard = () => {
 
         {/* Charts and Quick Actions */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <ChartWidget title="Projection vs Scheduled Production" description="Overview of production planning status">
-            <PieChart>
-              <Pie
-                data={chartData}
-                cx="50%"
-                cy="50%"
-                innerRadius={60}
-                outerRadius={120}
-                paddingAngle={5}
-                dataKey="value"
-              >
-                {chartData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip />
-            </PieChart>
+          <ChartWidget title="Projected and scheduled" description="Pieces per month">
+            <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barGap={3} barCategoryGap="28%">
+              <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+              <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 13 }} />
+              <YAxis tickLine={false} axisLine={false} width={56} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 13 }} tickFormatter={(n: number) => n.toLocaleString("en-IN")} />
+              <Tooltip cursor={{ fill: "hsl(var(--accent))" }} formatter={(n: number) => `${n.toLocaleString("en-IN")} pcs`} contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 10, color: "hsl(var(--foreground))" }} />
+              <Legend iconType="circle" iconSize={9} formatter={(v) => <span style={{ color: "hsl(var(--foreground))", fontSize: 13.5 }}>{v}</span>} />
+              <Bar name="Projected" dataKey="projected" fill="hsl(var(--primary) / .28)" radius={[5, 5, 0, 0]} maxBarSize={42} />
+              <Bar name="Scheduled" dataKey="scheduled" fill="hsl(var(--primary))" radius={[5, 5, 0, 0]} maxBarSize={42} />
+            </BarChart>
           </ChartWidget>
 
           <Card>
             <CardHeader>
-              <CardTitle>Quick Access</CardTitle>
+              <CardTitle>Go to</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <Button 
-                onClick={() => navigate('/planning')} 
-                className="w-full justify-start"
-                variant="outline"
-              >
-                <Calendar className="h-4 w-4 mr-2" />
-                Production Planning
-              </Button>
-              <Button 
-                onClick={() => navigate('/purchase')} 
-                className="w-full justify-start"
-                variant="outline"
-              >
-                <ShoppingCart className="h-4 w-4 mr-2" />
-                Purchase Orders
-              </Button>
-              <Button 
-                onClick={() => navigate('/grn')} 
-                className="w-full justify-start"
-                variant="outline"
-              >
-                <Clipboard className="h-4 w-4 mr-2" />
-                Goods Receipt Notes
-              </Button>
-              <Button 
-                onClick={() => navigate('/dashboard/ppc/serial-numbers')} 
-                className="w-full justify-start"
-                variant="outline"
-              >
-                <Package className="h-4 w-4 mr-2" />
-                Serial Number Management
-              </Button>
-              <Button 
-                onClick={() => navigate('/purchase-discrepancies')} 
-                className="w-full justify-start"
-                variant="outline"
-              >
-                <AlertTriangle className="h-4 w-4 mr-2" />
-                Purchase Discrepancies
-              </Button>
+            <CardContent className="grid gap-2">
+              {/* Only pages that have no entry of their own in the menu. */}
+              {([["/planning?tab=schedule", "Schedule production", Calendar], ["/planning?tab=scheduled", "Productions scheduled", ClipboardList], ["/dashboard/ppc/serial-numbers", "Serial numbers", Barcode], ["/purchase-discrepancies", "Purchase discrepancies", AlertTriangle]] as const).map(([to, label, Icon]) => (
+                <Button key={to} asChild variant="outline" className="group h-11 w-full justify-start"><Link to={to}><Icon className="h-4 w-4 text-primary" /> {label}<ArrowRight className="ml-auto h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" /></Link></Button>
+              ))}
             </CardContent>
           </Card>
         </div>

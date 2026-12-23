@@ -7,20 +7,26 @@ import { Input } from "@/components/ui/input";
 import { Search } from "lucide-react";
 import { useShortages, ShortageRow } from "@/hooks/useShortages";
 import { usePlantId } from "@/hooks/usePlantId";
+import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "@/lib/utils";
+import { Draft, fromShortage } from "./drafts";
+import { PrepareBar } from "./PrepareBar";
 import MaterialShortageDetails from "./MaterialShortageDetails";
 
 const num = (v: number) => (v ? v.toLocaleString("en-IN") : "—");
 const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("-") : "—");
 
 /**
- * The shortage list. Worked out in the database every time it is read, so
- * everyone sees the same figures; it re-reads itself every 30 seconds.
+ * What open vouchers and projections are short of. Worked out in the database every time it is read,
+ * so everyone sees the same figures; it re-reads itself every 30 seconds. Ticked parts (or all that
+ * are shown) go to Create PO.
  */
-export const MaterialShortagesPage = () => {
+export const MaterialShortagesPage = ({ onPrepare }: { onPrepare: (d: Draft[]) => void }) => {
   const plantId = usePlantId();
   const { data: shortages = [], isLoading, dataUpdatedAt } = useShortages(plantId);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ShortageRow | null>(null);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
 
   const rows = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -33,8 +39,9 @@ export const MaterialShortagesPage = () => {
     );
   }, [shortages, search]);
 
-  const toOrder = rows.filter((row) => row.to_order > 0).length;
+  const orderable = rows.filter((row) => row.to_order > 0), picked = orderable.filter((row) => ticked.has(row.part_id));
   const onOrder = rows.filter((row) => row.status === "ON_ORDER").length;
+  const tick = (id: string, on: boolean) => setTicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; });
 
   return (
     <div className="space-y-4">
@@ -44,15 +51,16 @@ export const MaterialShortagesPage = () => {
           <Input className="pl-8" placeholder="Search by part code, name or vendor..." value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={toOrder > 0 ? "destructive" : "secondary"}>{toOrder} to order</Badge>
           <Badge variant="outline">{onOrder} covered by POs placed</Badge>
           {dataUpdatedAt > 0 && (
             <span className="text-xs text-muted-foreground">
-              Live · read at {new Date(dataUpdatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+              Read at {new Date(dataUpdatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
             </span>
           )}
         </div>
       </div>
+
+      <PrepareBar lines={(picked.length ? picked : orderable).map(fromShortage)} ticked={picked.length} loading={isLoading} onPrepare={onPrepare} />
 
       <Card>
         <CardContent className="p-0">
@@ -60,6 +68,7 @@ export const MaterialShortagesPage = () => {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-10 pr-0"><Checkbox aria-label="Tick all to order" checked={orderable.length > 0 && picked.length === orderable.length} onCheckedChange={(on) => setTicked(on ? new Set(orderable.map((row) => row.part_id)) : new Set())} /></TableHead>
                   <TableHead>Part</TableHead>
                   <TableHead>Vendor</TableHead>
                   <TableHead className="text-right" title="What open vouchers still need from the store">Still to issue</TableHead>
@@ -74,16 +83,17 @@ export const MaterialShortagesPage = () => {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableSkeleton columns={10} />
+                  <TableSkeleton columns={11} />
                 ) : rows.length === 0 ? (
                   <TableEmpty
-                    columns={10}
+                    columns={11}
                     message="Nothing is short"
                     hint="Shortages come from open vouchers and from projections that are not on a voucher yet. Add a projection first."
                   />
                 ) : (
                   rows.map((row) => (
-                    <TableRow key={row.part_id} className="cursor-pointer" onClick={() => setSelected(row)}>
+                    <TableRow key={row.part_id} className={cn("cursor-pointer", ticked.has(row.part_id) && "bg-primary/5")} onClick={() => setSelected(row)}>
+                      <TableCell className="pr-0" onClick={(e) => e.stopPropagation()}>{row.to_order > 0 && <Checkbox aria-label={`Tick ${row.part_code}`} checked={ticked.has(row.part_id)} onCheckedChange={(on) => tick(row.part_id, on === true)} />}</TableCell>
                       <TableCell>
                         <span className="font-mono font-medium">{row.part_code}</span>{" "}
                         <span className="text-muted-foreground">{row.name}</span>

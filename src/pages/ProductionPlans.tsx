@@ -10,20 +10,30 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableSkeleton } from "@/components/ui/table-state";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAsked } from "@/hooks/useAsked";
+import { useListNav } from "@/hooks/useListNav";
+import { RecordNav } from "@/components/shell/RecordNav";
 import { dmy, iqcBy, num, partsBy, Plan, planName, PlanProgress, today, usePlanProgress, usePlans, useSavePlan } from "@/hooks/usePlans";
 import { Empty, Field, Panel } from "@/components/Plans/fields";
 import { PlanForm } from "@/components/Plans/PlanForm";
 import { nextStep, planSteps } from "@/components/Plans/steps";
 import { cn } from "@/lib/utils";
+import { Loading } from "@/components/ui/meter";
 
 const boxText = (p: Plan) => (!p.with_container ? "No container" : p.received_on ? `Received ${dmy(p.received_on)}` : `Expected ${dmy(p.needed_on)}`);
 
+/** How far the parts of a plan are: in stock, on the way, to count, to order. */
 function PartsBar({ g }: { g?: PlanProgress }) {
   if (!g) return null;
   if (!g.parts) return <p className="text-xs text-muted-foreground">No parts left to get</p>;
-  const seg = (n: number, cls: string) => (n ? <i className={cn("block h-full", cls)} style={{ width: `${(n / g.parts) * 100}%` }} /> : null);
+  const seg = (n: number, cls: string) => (n ? <i className={cn("block h-full first:rounded-l-full last:rounded-r-full", cls)} style={{ width: `${(n / g.parts) * 100}%` }} /> : null);
   const words = [g.ready && `${g.ready} in stock`, g.waiting_iqc && `${g.waiting_iqc} at IQC`, g.in_kit && `${g.in_kit} in the container`, g.ordered && `${g.ordered} on PO`, g.to_make && `${g.to_make} to make`, g.count_first && `${g.count_first} to count`, g.to_order && `${g.to_order} to order`].filter(Boolean).join(", ");
-  return <div className="min-w-[11rem]"><div className="flex h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">{seg(g.ready + g.waiting_iqc, "bg-primary")}{seg(g.ordered + g.to_make + g.in_kit, "bg-primary/40")}{seg(g.count_first, "bg-warning")}{seg(g.to_order, "bg-destructive")}</div><p className="mt-1.5 text-xs text-muted-foreground">{words}</p></div>;
+  return (
+    <div className="min-w-[11rem]">
+      <div className="flex h-2 gap-[2px] overflow-hidden rounded-full" aria-hidden="true">{seg(g.ready + g.waiting_iqc, "bg-primary")}{seg(g.ordered + g.to_make + g.in_kit, "bg-primary/40")}{seg(g.count_first, "bg-warning")}{seg(g.to_order, "bg-destructive")}</div>
+      <p className="mt-1.5 text-xs text-muted-foreground">{words}</p>
+    </div>
+  );
 }
 
 /** Who may add and change plans: the departments that plan and buy. The database enforces the same. */
@@ -33,20 +43,21 @@ export default function ProductionPlans() {
   const nav = useNavigate(), canPlan = useCanPlan(), [tab, setTab] = useState("open"), [form, setForm] = useState(false);
   const { data: plans = [], isLoading } = usePlans(), { data: progress = [] } = usePlanProgress(), by = new Map(progress.map((g) => [g.plan_id, g]));
   const rows = plans.filter((p) => (tab === "open" ? p.status === "OPEN" : p.status === "CLOSED"));
-  const next = (p: Plan) => nextStep(planSteps(p, by.get(p.id)));
+  const next = (p: Plan) => nextStep(planSteps(p, by.get(p.id))), open = (id: string) => nav(`/plans/${id}`, { state: { ids: rows.map((x) => x.id) } });
+  useAsked("new", () => setForm(true), canPlan);
   return (
     <DashboardLayout>
       <PageHeader title="Production Plans" actions={canPlan && <Button onClick={() => setForm(true)}><Plus className="h-4 w-4" /> New plan</Button>} />
       <TabBar tabs={[{ id: "open", label: "Open", count: plans.filter((p) => p.status === "OPEN").length }, { id: "closed", label: "Closed" }]} value={tab} onChange={setTab} />
       <div className="pt-4">
         <ul className="space-y-3 xl:hidden">
-          {!rows.length && <li className="py-10 text-center text-sm text-muted-foreground">{isLoading ? "Loading plans…" : "No plan here yet."}</li>}
+          {!rows.length && <li className="py-10 text-center text-sm text-muted-foreground">{isLoading ? <Loading className="justify-center" /> : "No plan here yet."}</li>}
           {rows.map((p) => { const n = p.status === "OPEN" ? next(p) : undefined; return (
             <li key={p.id}><Card><CardContent className="space-y-3 p-4">
-              <Link to={`/plans/${p.id}`} className="block"><span className="text-base font-semibold">{planName(p)}</span><span className="block text-sm text-muted-foreground">{p.plan_number}, {boxText(p).toLowerCase()}</span></Link>
+              <Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="block"><span className="text-base font-semibold">{planName(p)}</span><span className="block text-sm text-muted-foreground">{p.plan_number}, {boxText(p).toLowerCase()}</span></Link>
               <p className="text-sm">Parts in by <b className="whitespace-nowrap">{dmy(partsBy(p))}</b>, IQC by <b className="whitespace-nowrap">{dmy(iqcBy(p))}</b></p>
               {p.status === "OPEN" && <PartsBar g={by.get(p.id)} />}
-              <div className="flex flex-wrap gap-2">{n?.to && <Button size="sm" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button>}<Button size="sm" variant="outline" onClick={() => nav(`/plans/${p.id}`)}>All steps</Button></div>
+              <div className="flex flex-wrap gap-2">{n?.to && <Button size="sm" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button>}<Button size="sm" variant="outline" onClick={() => open(p.id)}>All steps</Button></div>
             </CardContent></Card></li>); })}
         </ul>
         <Card className="hidden xl:block"><CardContent className="p-0"><Table>
@@ -54,12 +65,12 @@ export default function ProductionPlans() {
           <TableBody>
             {isLoading ? <TableSkeleton columns={7} /> : !rows.length && <Empty cols={7}>{tab === "open" ? "No open plan. Add one with New plan." : "No closed plan yet."}</Empty>}
             {rows.map((p) => { const n = p.status === "OPEN" ? next(p) : undefined; return (
-              <TableRow key={p.id} data-plan={p.plan_number} className="cursor-pointer" onClick={() => nav(`/plans/${p.id}`)}>
-                <TableCell><Link to={`/plans/${p.id}`} className="whitespace-nowrap font-semibold hover:underline" onClick={(e) => e.stopPropagation()}>{p.parts?.name?.trim()}</Link><div className="whitespace-nowrap text-xs text-muted-foreground">{num(p.quantity)} pcs, {p.plan_number}</div></TableCell>
+              <TableRow key={p.id} data-plan={p.plan_number} data-row={p.id} className="cursor-pointer" onClick={() => open(p.id)}>
+                <TableCell><Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="whitespace-nowrap font-semibold hover:underline" onClick={(e) => e.stopPropagation()}>{p.parts?.name?.trim()}</Link><div className="whitespace-nowrap text-xs text-muted-foreground">{num(p.quantity)} pcs, {p.plan_number}</div></TableCell>
                 <TableCell className="text-sm">{boxText(p)}{p.container_number && <span className="block font-mono text-xs text-muted-foreground">{p.container_number}</span>}</TableCell>
                 <TableCell className="whitespace-nowrap text-sm">{dmy(p.needed_on)}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(partsBy(p))}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(iqcBy(p))}</TableCell>
                 <TableCell>{p.status === "OPEN" ? <PartsBar g={by.get(p.id)} /> : <span className="text-sm">{num(by.get(p.id)?.passed)} built</span>}</TableCell>
-                <TableCell onClick={(e) => e.stopPropagation()}>{n?.to ? <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button> : n ? <Button size="sm" variant="outline" onClick={() => nav(`/plans/${p.id}`)}>{n.short}</Button> : <span className="text-sm text-muted-foreground">Nothing now</span>}</TableCell>
+                <TableCell onClick={(e) => e.stopPropagation()}>{n?.to ? <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button> : n ? <Button size="sm" variant="outline" onClick={() => open(p.id)}>{n.short}</Button> : <span className="text-sm text-muted-foreground">Nothing now</span>}</TableCell>
               </TableRow>); })}
           </TableBody>
         </Table></CardContent></Card>
@@ -69,17 +80,21 @@ export default function ProductionPlans() {
   );
 }
 
-export function ProductionPlanPage() {
-  const { id = "" } = useParams(), nav = useNavigate(), canPlan = useCanPlan(), save = useSavePlan();
+/** A page of its own for every plan: what was opened or typed for one plan never stays on the next one. */
+export function ProductionPlanPage() { const { id = "" } = useParams(); return <PlanPage key={id} id={id} />; }
+
+function PlanPage({ id }: { id: string }) {
+  const nav = useNavigate(), canPlan = useCanPlan(), save = useSavePlan();
   const { data: plans = [], isLoading } = usePlans(), { data: progress = [] } = usePlanProgress();
   const [form, setForm] = useState<"edit" | "copy" | null>(null), [date, setDate] = useState(today()), [sure, setSure] = useState(false);
   const p = plans.find((x) => x.id === id), g = progress.find((x) => x.plan_id === id);
-  if (!p) return <DashboardLayout><PageHeader title="Production Plans" /><Panel><p className="p-10 text-center text-sm">{isLoading ? "Loading the plan…" : <>This plan is not here. <Link className="underline" to="/plans">Open all plans</Link></>}</p></Panel></DashboardLayout>;
+  const { ids, go } = useListNav((x) => `/plans/${x}`, plans.filter((x) => x.status === (p?.status ?? "OPEN")).map((x) => x.id), id);
+  if (!p) return <DashboardLayout><PageHeader title="Production Plans" /><Panel><p className="p-10 text-center text-sm">{isLoading ? <Loading className="justify-center" /> : <>This plan is not here. <Link className="underline" to="/plans">Open all plans</Link></>}</p></Panel></DashboardLayout>;
   const open = p.status === "OPEN", list = planSteps(p, g), next = nextStep(list);
   const change = async (v: Partial<Plan>, done: string) => { try { await save.mutateAsync({ id: p.id, ...v }); toast.success(done); setSure(false); } catch { /* the message is already shown */ } };
   return (
     <DashboardLayout>
-      <PageHeader title={planName(p)} breadcrumb={[{ label: "Production Plans", to: "/plans" }, { label: p.plan_number }]} actions={canPlan && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setForm("copy")}><Repeat className="h-4 w-4" /> Repeat</Button>{open && <Button variant="outline" onClick={() => setForm("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}</div>} />
+      <PageHeader title={planName(p)} breadcrumb={[{ label: "Production Plans", to: "/plans" }, { label: p.plan_number }]} actions={<><RecordNav ids={ids} current={id} onGo={go} noun="plan" />{canPlan && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setForm("copy")}><Repeat className="h-4 w-4" /> Repeat</Button>{open && <Button variant="outline" onClick={() => setForm("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}</div>}</>} />
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border lg:grid-cols-4">
           {[[p.with_container ? "Container" : "Material", p.with_container ? boxText(p) : "Stock and POs", p.with_container ? p.container_number || "No number yet" : "No container"], ["Production date", dmy(p.needed_on), p.with_container ? "Container arrival" : "Start date"], ["Parts in by", dmy(partsBy(p)), `${p.parts_days} days before`], ["IQC finished by", dmy(iqcBy(p)), `${p.iqc_days} days before`]].map(([l, v, n]) => (

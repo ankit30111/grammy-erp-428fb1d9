@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { EmptyState } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
@@ -60,10 +61,9 @@ export const TableEmpty = ({
   action?: ReactNode;
 }) => (
   <TableRow className="hover:bg-transparent">
-    <TableCell colSpan={columns} className="py-14 text-center">
-      <p className="text-sm font-medium text-foreground/80">{message}</p>
-      {hint && <p className="mt-1 text-sm text-muted-foreground">{hint}</p>}
-      {action && <div className="mt-4 flex justify-center">{action}</div>}
+    <TableCell colSpan={columns} className="p-0">
+      {/* On a phone the table is wider than the screen: the words stay in the part that is seen. */}
+      <div className="sticky left-0 w-[calc(100vw-4rem)] max-w-full whitespace-normal"><EmptyState title={message} hint={hint} action={action} /></div>
     </TableCell>
   </TableRow>
 );

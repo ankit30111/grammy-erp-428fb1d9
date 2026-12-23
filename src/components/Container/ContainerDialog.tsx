@@ -8,6 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { useSafeClose } from "@/hooks/useSafeClose";
 import { LDBService } from "@/utils/LDBService";
 import {
   ContainerForm, ContainerStage, ImportContainer, ImportPoLine, STAGES, stageIndex, useContainerEvents, useImportMutations,
@@ -66,9 +68,23 @@ export function StageTrack({ container, compact }: { container: ImportContainer;
   return compact ? track : <div className="overflow-x-auto pb-1">{track}</div>;
 }
 
-export function ContainerDialog({ container, presetPoId, poLines, canEdit, onClose }: {
-  container: ImportContainer | null; presetPoId?: string | null; poLines: ImportPoLine[]; canEdit: boolean; onClose: () => void;
-}) {
+interface ContainerProps { container: ImportContainer | null; presetPoId?: string | null; poLines: ImportPoLine[]; canEdit: boolean; onClose: () => void }
+
+/** The container window. The arrows go through the containers as the list behind it shows them. */
+export function ContainerDialog({ ids, onGo, ...props }: ContainerProps & { ids: string[]; onGo: (id: string) => void }) {
+  const [typed, setTyped] = useState(false);
+  const close = useSafeClose(typed, props.onClose), id = props.container?.id;
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent nav={id && <RecordNav ids={ids} current={id} noun="container" unsaved={typed} onGo={(next) => { setTyped(false); onGo(next); }} />}
+        onInput={() => setTyped(true)} className="max-h-[94vh] w-[min(96vw,1040px)] max-w-none content-start overflow-y-auto">
+        <ContainerView key={id ?? "new"} {...props} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ContainerView({ container, presetPoId, poLines, canEdit, onClose }: ContainerProps) {
   const m = useImportMutations();
   const isNew = !container;
   const locked = container?.current_status === "AT_FACTORY";
@@ -136,8 +152,7 @@ export function ContainerDialog({ container, presetPoId, poLines, canEdit, onClo
   const { data: events = [] } = useContainerEvents(container?.id);
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[94vh] w-[min(96vw,1040px)] max-w-none overflow-y-auto">
+    <>
         <DialogHeader>
           <DialogTitle>{isNew ? "New container" : <span className="font-mono">{container.container_number}</span>}</DialogTitle>
           <DialogDescription>
@@ -190,7 +205,7 @@ export function ContainerDialog({ container, presetPoId, poLines, canEdit, onClo
         {container && (container.last_location || events.length > 0) && (
           <section className="grid gap-3 rounded-md border p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
             <div className="space-y-1 text-sm">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Where it is</h3>
+              <h3 className="group-title">Where it is</h3>
               <p className="font-medium">{container.last_location || "No tracking reading yet"}</p>
               <p className="text-xs text-muted-foreground">
                 {container.last_tracked_at ? `Checked ${fmtDate(container.last_tracked_at)}` : "Use Check LDB status once it is in India."}
@@ -198,7 +213,7 @@ export function ContainerDialog({ container, presetPoId, poLines, canEdit, onClo
               </p>
             </div>
             <div className="space-y-1 text-sm">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">History</h3>
+              <h3 className="group-title">History</h3>
               <ul className="max-h-36 space-y-1 overflow-y-auto pr-1">
                 {events.map((e) => (
                   <li key={e.id} className="flex gap-2">
@@ -296,7 +311,6 @@ export function ContainerDialog({ container, presetPoId, poLines, canEdit, onClo
             {canEdit && <Button disabled={!canSave} onClick={save}>{isNew ? "Create container" : "Save"}</Button>}
           </div>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

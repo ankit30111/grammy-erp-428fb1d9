@@ -1,233 +1,86 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, ClipboardCheck, FileCheck2, MessageSquare, ScanSearch } from "lucide-react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { TabBar } from "@/components/shell/TabBar";
 import { qualityRouteTabs } from "@/components/shell/moduleTabs";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { ClipboardCheck, FileCheck, Layers } from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { num, plural, today } from "@/hooks/usePlans";
 import { supabase } from "@/integrations/supabase/client";
-import { CAPAWidget } from "@/components/Quality/CAPAWidget";
 
+const db = supabase as any;
+const DAYS = 90;
+
+/** All figures come from the inspection records themselves. */
+const useQualityFigures = () => useQuery({
+  queryKey: ["quality-overview"], refetchInterval: 60_000,
+  queryFn: async () => {
+    const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
+    const count = async (q: any) => { const { count: n, error } = await q; if (error) throw error; return n ?? 0; };
+    const rows = async (q: any) => { const { data, error } = await q; if (error) throw error; return (data ?? []) as any[]; };
+    const head = (t: string) => db.from(t).select("id", { count: "exact", head: true });
+    const [iqc, line, oqc, capa, capaLate, complaints, lots, checks, passed, failed] = await Promise.all([
+      count(head("grn_items").eq("iqc_outcome", "PENDING")),
+      count(head("production_orders").eq("status", "IN_PRODUCTION")),
+      count(head("production_orders").eq("status", "COMPLETED")),
+      count(head("capa").in("status", ["OPEN", "SUBMITTED"])),
+      count(head("capa").eq("status", "OPEN").lt("due_date", today())),
+      count(head("customer_complaints").neq("status", "CLOSED")),
+      rows(db.from("grn_items").select("iqc_accepted_quantity, iqc_rejected_quantity").neq("iqc_outcome", "PENDING").gte("iqc_at", since)),
+      rows(db.from("pqc_reports").select("inspected_quantity, failed_quantity").gte("inspected_at", since)),
+      count(head("production_orders").eq("status", "OQC_PASSED").gte("completed_at", since)),
+      count(head("production_orders").eq("status", "OQC_FAILED").gte("completed_at", since)),
+    ]);
+    const sum = (list: any[], key: string) => list.reduce((n, r) => n + (Number(r[key]) || 0), 0);
+    const rejected = sum(lots, "iqc_rejected_quantity"), bad = sum(checks, "failed_quantity");
+    return {
+      iqc, line, oqc, capa, capaLate, complaints,
+      rates: [
+        { label: "Rejected at incoming inspection", bad: rejected, of: rejected + sum(lots, "iqc_accepted_quantity"), unit: "pcs" },
+        { label: "Failed at the checks on the line", bad, of: sum(checks, "inspected_quantity"), unit: "pcs" },
+        { label: "Vouchers failed at final inspection", bad: failed, of: passed + failed, unit: "vouchers" },
+      ],
+    };
+  },
+});
+
+const Tile = ({ to, icon, title, note, value }: { to: string; icon: ReactNode; title: string; note: string; value?: number }) => (
+  <Link to={to} className="card-hover group flex h-full items-center gap-3 rounded-lg border border-border/80 bg-card px-3.5 py-3 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] bg-accent text-accent-foreground transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground">{icon}</span>
+    <span className="min-w-0 flex-1"><span className="block text-[14.5px] font-semibold leading-snug">{title}</span><span className="block text-[13px] leading-snug text-muted-foreground">{note}</span></span>
+    <span className="shrink-0 text-[22px] font-bold leading-none tracking-[-0.02em] text-primary">{value === undefined ? "–" : num(value)}</span>
+  </Link>
+);
 
 const Quality = () => {
-  const navigate = useNavigate();
-
-  // Fetch real statistics from database - using existing tables only
-  const { data: grnStats } = useQuery({
-    queryKey: ["grn-stats"],
-    queryFn: async () => {
-      const { data: pendingGRNs, error } = await supabase
-        .from("grn")
-        .select("id")
-        .eq("status", "IQC_PENDING");
-
-      if (error) throw error;
-      return {
-        pendingIQC: pendingGRNs?.length || 0
-      };
-    },
-  });
-
-  const { data: productionStats } = useQuery({
-    queryKey: ["production-stats"],
-    queryFn: async () => {
-      const { data: activeProductions, error: activeError } = await supabase
-        .from("production_orders")
-        .select("id")
-        .eq("status", "IN_PRODUCTION");
-
-      if (activeError) throw activeError;
-
-      const { data: pendingOQC, error: pendingError } = await supabase
-        .from("production_orders")
-        .select("id")
-        .eq("status", "COMPLETED");
-
-      if (pendingError) throw pendingError;
-
-      return {
-        activePQC: activeProductions?.length || 0,
-        pendingOQC: pendingOQC?.length || 0
-      };
-    },
-  });
-
-  const stats = {
-    pendingIQC: grnStats?.pendingIQC || 0,
-    activePQC: productionStats?.activePQC || 0,
-    pendingOQC: productionStats?.pendingOQC || 0,
-    returnAnalysis: 0, // This would need a separate table for customer returns
-    capaItems: 0 // Mock data for now
-  };
-
+  const { data: q, error } = useQualityFigures();
   return (
     <DashboardLayout>
-      <PageHeader title="Quality Department" />
+      <PageHeader title="Quality" />
       <TabBar tabs={qualityRouteTabs} />
-      <div className="grid gap-4 pt-4 md:gap-6">
-
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card className="relative overflow-hidden">
-            <CardHeader className="pb-2">
-              <CardTitle>Incoming Quality Control</CardTitle>
-              <CardDescription>Raw material inspection</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Pending GRNs:</span>
-                  <span className="font-medium">{stats.pendingIQC}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Open CAPAs:</span>
-                  <span className="font-medium">{stats.capaItems}</span>
-                </div>
-                <Button 
-                  className="w-full mt-4" 
-                  onClick={() => navigate("/quality/iqc")}
-                >
-                  <ClipboardCheck className="h-4 w-4 mr-2" /> Go to IQC
-                </Button>
-              </div>
-              <div className="absolute -right-4 -top-1 opacity-10">
-                <FileCheck className="h-24 w-24 text-primary" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="relative overflow-hidden">
-            <CardHeader className="pb-2">
-              <CardTitle>Production Quality Control</CardTitle>
-              <CardDescription>In-process quality checks</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Active Productions:</span>
-                  <span className="font-medium">{stats.activePQC}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Inspection Points:</span>
-                  <span className="font-medium">24</span>
-                </div>
-                <Button 
-                  className="w-full mt-4" 
-                  onClick={() => navigate("/quality/pqc")}
-                >
-                  <Layers className="h-4 w-4 mr-2" /> Go to PQC
-                </Button>
-              </div>
-              <div className="absolute -right-4 -top-1 opacity-10">
-                <Layers className="h-24 w-24 text-primary" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="relative overflow-hidden">
-            <CardHeader className="pb-2">
-              <CardTitle>Outgoing Quality Control</CardTitle>
-              <CardDescription>Final product inspection</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Pending Batches:</span>
-                  <span className="font-medium">{stats.pendingOQC}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Customer Returns:</span>
-                  <span className="font-medium">{stats.returnAnalysis}</span>
-                </div>
-                <Button 
-                  className="w-full mt-4" 
-                  onClick={() => navigate("/quality/oqc")}
-                >
-                  <FileCheck className="h-4 w-4 mr-2" /> Go to OQC
-                </Button>
-              </div>
-              <div className="absolute -right-4 -top-1 opacity-10">
-                <ClipboardCheck className="h-24 w-24 text-primary" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <CAPAWidget />
+      <div className="space-y-6 pt-4">
+        {error && <p className="text-sm text-destructive">{(error as any).message}</p>}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <Tile to="/quality/iqc" icon={<ClipboardCheck size={18} />} title="Incoming inspection" note="Received lines waiting" value={q?.iqc} />
+          <Tile to="/quality/pqc" icon={<ScanSearch size={18} />} title="Checks on the line" note="Vouchers in production" value={q?.line} />
+          <Tile to="/quality/oqc" icon={<FileCheck2 size={18} />} title="Final inspection" note="Finished vouchers waiting" value={q?.oqc} />
+          <Tile to="/quality/capa" icon={<AlertTriangle size={18} />} title="Corrective actions" note={q?.capaLate ? `Open, ${num(q.capaLate)} past the due date` : "Open"} value={q?.capa} />
+          <Tile to="/customer-complaints?tab=complaints" icon={<MessageSquare size={18} />} title="Customer complaints" note="Not closed yet" value={q?.complaints} />
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Quality Performance</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">IQC Rejection Rate:</span>
-                  <span className="font-medium">-</span>
-                </div>
-                <div className="h-2 w-full bg-muted rounded-full">
-                  <div className="h-2 rounded-full bg-success" style={{ width: '0%' }}></div>
-                </div>
-                
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">PQC Defect Rate:</span>
-                  <span className="font-medium">-</span>
-                </div>
-                <div className="h-2 w-full bg-muted rounded-full">
-                  <div className="h-2 rounded-full bg-success" style={{ width: '0%' }}></div>
-                </div>
-                
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">OQC Rejection Rate:</span>
-                  <span className="font-medium">-</span>
-                </div>
-                <div className="h-2 w-full bg-muted rounded-full">
-                  <div className="h-2 rounded-full bg-success" style={{ width: '0%' }}></div>
-                </div>
-                
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Customer Return Rate:</span>
-                  <span className="font-medium">-</span>
-                </div>
-                <div className="h-2 w-full bg-muted rounded-full">
-                  <div className="h-2 rounded-full bg-success" style={{ width: '0%' }}></div>
-                </div>
-                
-                <Button variant="outline" className="w-full mt-2">
-                  View Detailed Reports
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>System Status</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Total GRNs Processed:</span>
-                  <span className="font-medium">{stats.pendingIQC}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Productions Active:</span>
-                  <span className="font-medium">{stats.activePQC}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Pending OQC:</span>
-                  <span className="font-medium">{stats.pendingOQC}</span>
-                </div>
-                <div className="text-center py-4 text-sm text-muted-foreground">
-                  Quality control system is operational
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <Card>
+          <CardHeader><CardTitle>The last {DAYS} days</CardTitle></CardHeader>
+          <CardContent className="grid gap-6 md:grid-cols-3">
+            {(q?.rates ?? []).map((r) => { const pct = r.of ? (r.bad / r.of) * 100 : 0; return (
+              <div key={r.label}>
+                <p className="text-sm text-muted-foreground">{r.label}</p>
+                <p className="mt-1 text-[26px] font-bold leading-tight tracking-[-0.02em]">{r.of ? `${pct.toFixed(pct < 10 ? 1 : 0)}%` : "—"}</p>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, pct)}%` }} /></div>
+                <p className="mt-1.5 text-xs text-muted-foreground">{r.of ? `${num(r.bad)} of ${r.unit === "pcs" ? `${num(r.of)} pcs` : plural(r.of, "voucher")}` : "No inspection recorded yet"}</p>
+              </div>); })}
+          </CardContent>
+        </Card>
       </div>
     </DashboardLayout>
   );

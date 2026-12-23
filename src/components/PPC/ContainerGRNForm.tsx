@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { PackageCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { plural } from "@/hooks/usePlans";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -45,7 +46,7 @@ export function ContainerGRNForm() {
       return data as { grn_numbers: string[]; lines: number };
     },
     onSuccess: (d) => {
-      toast.success(`${d.grn_numbers.join(", ")} created. ${d.lines} line(s) are waiting for IQC.`);
+      toast.success(`${d.grn_numbers.join(", ")} created. ${plural(d.lines, "line")} waiting for IQC.`);
       setContainerId(""); setQty({});
       qc.invalidateQueries({ predicate: (q) => /^(import-|grn|purchase|stock|shortages)/.test(String(q.queryKey[0] ?? "")) });
     },

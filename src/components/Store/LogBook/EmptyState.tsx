@@ -1,20 +1,5 @@
+import { EmptyState as Quiet } from "@/components/ui/meter";
 
-import { Package } from "lucide-react";
-
-interface EmptyStateProps {
-  totalMovements: number;
-}
-
-export const EmptyState = ({ totalMovements }: EmptyStateProps) => {
-  return (
-    <div className="text-center py-8 text-muted-foreground">
-      <p>No material movements found</p>
-      <p className="text-sm mt-1">
-        {totalMovements === 0 
-          ? "Material movements will appear here as they occur (GRN receipts, production dispatch, returns, etc.)"
-          : "Try adjusting your search or filter criteria"
-        }
-      </p>
-    </div>
-  );
-};
+export const EmptyState = ({ totalMovements }: { totalMovements: number }) => (totalMovements
+  ? <Quiet title="No movement matches" hint="Try another word or another kind of movement." />
+  : <Quiet title="Nothing has moved yet" hint="Receipts, issues to production, returns and counts all show here." />);

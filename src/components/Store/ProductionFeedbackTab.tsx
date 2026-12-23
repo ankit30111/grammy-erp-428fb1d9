@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Check, X, Inbox } from "lucide-react";
 import { format } from "date-fns";
+import { Loading } from "@/components/ui/meter";
 
 /**
  * Store view of kit feedback raised by production.
@@ -84,9 +85,7 @@ export const ProductionFeedbackTab = () => {
 
   if (isLoading) {
     return (
-      <div className="py-12 text-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto" />
-      </div>
+      <Loading className="justify-center py-12" />
     );
   }
 

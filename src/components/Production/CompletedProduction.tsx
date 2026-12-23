@@ -10,6 +10,7 @@ import { ReturnToStoreDialog } from "@/components/Production/ReturnToStoreDialog
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
+import { Loading } from "@/components/ui/meter";
 
 const CompletedProduction = () => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -64,11 +65,7 @@ const CompletedProduction = () => {
   if (isLoading) {
     return (
       <Card>
-        <CardContent className="flex items-center justify-center py-8">
-          <div className="text-center">
-            <p className="text-muted-foreground">Loading completed production...</p>
-          </div>
-        </CardContent>
+        <CardContent className="p-0"><Loading className="justify-center py-10">Loading completed production…</Loading></CardContent>
       </Card>
     );
   }

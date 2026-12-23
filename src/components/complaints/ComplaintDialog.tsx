@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { RecordNav } from "@/components/shell/RecordNav";
 import { Badge } from "@/components/ui/badge";
+import { Loading } from "@/components/ui/meter";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useBomTree } from "@/hooks/useBOM";
 import {
@@ -19,7 +21,7 @@ import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 
 const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <div className="min-w-0">
@@ -28,11 +30,22 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
   </div>
 );
 
+/** The complaint window. The arrows go through the complaints as the list behind it shows them. */
+export function ComplaintDialog({ id, ids = [], onGo, onClose }: { id: string; ids?: string[]; onGo?: (id: string) => void; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent nav={onGo && <RecordNav ids={ids} current={id} onGo={onGo} noun="complaint" />} className="max-h-[92vh] min-h-[min(38rem,80vh)] w-[min(96vw,1100px)] max-w-none content-start overflow-y-auto">
+        <Complaint key={id} id={id} onClose={onClose} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /**
  * One complaint (one unit): what was received, OQC's analysis, the faulty parts
  * sent to IQC with IQC's findings, and the closing resolution.
  */
-export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => void }) {
+function Complaint({ id, onClose }: { id: string; onClose: () => void }) {
   const { data: c, isLoading } = useComplaint(id);
   const canEdit = useCanHandleComplaints();
   const m = useComplaintMutations();
@@ -52,13 +65,11 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
   const st = c ? COMPLAINT_STATUS[c.status] ?? { label: c.status, tone: "outline" as const } : null;
   const openParts = (c?.partRows ?? []).filter((p: any) => p.status !== "CLOSED").length;
 
+  if (isLoading || !c) return <><DialogHeader><DialogTitle className="sr-only">Complaint</DialogTitle></DialogHeader><Loading className="justify-center py-24" /></>;
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] w-[min(96vw,1100px)] max-w-none overflow-y-auto">
-        {isLoading || !c ? <DialogHeader><DialogTitle>Loading…</DialogTitle></DialogHeader> : (
-          <>
+    <>
             <DialogHeader>
-              <div className="flex flex-wrap items-center gap-3 pr-8">
+              <div className="flex flex-wrap items-center gap-3">
                 <DialogTitle className="font-mono">{c.complaint_number}</DialogTitle>
                 <Badge variant={st!.tone}>{st!.label}</Badge>
                 <span className="text-sm text-muted-foreground">{closed ? `closed ${fmtDate(c.resolved_at)}` : `${ageDays(c.received_date)} days open`}</span>
@@ -215,9 +226,6 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
                 </div>
               ) : <p className="whitespace-pre-wrap text-sm">{c.resolution ?? "—"}</p>}
             </section>
-          </>
-        )}
-      </DialogContent>
       <AlertDialog open={deleting} onOpenChange={(o) => !o && setDeleting(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -240,6 +248,6 @@ export function ComplaintDialog({ id, onClose }: { id: string; onClose: () => vo
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Dialog>
+    </>
   );
 }

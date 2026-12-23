@@ -3,7 +3,7 @@ import { useState } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { TabBar } from "@/components/shell/TabBar";
-import PurchaseOrderApprovalsEnhanced from "@/components/Approvals/PurchaseOrderApprovalsEnhanced";
+import { PurchaseOrderApprovals } from "@/components/Approvals/PurchaseOrderApprovals";
 import CAPAApprovalsTab from "@/components/Approvals/CAPAApprovalsTab";
 import CAPATrackingTab from "@/components/Approvals/CAPATrackingTab";
 import MasterApprovalsTab from "@/components/Approvals/MasterApprovalsTab";
@@ -12,8 +12,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 
 const baseTabs = [
   { id: "masters", label: "Parts, BOMs & Vendors" },
-  { id: "purchase-orders", label: "Purchase Order Approvals" },
-  { id: "capa-approvals", label: "CAPA Approvals" },
+  { id: "purchase-orders", label: "Purchase Orders" },
+  { id: "capa-approvals", label: "CAPA" },
   { id: "capa-tracking", label: "CAPA Tracking" },
 ];
 
@@ -35,7 +35,7 @@ const Approvals = () => {
         {activeTab === "masters" && <MasterApprovalsTab />}
         {activeTab === "management" && <EngineeringApprovals queue="management" />}
         {activeTab === "rnd" && <EngineeringApprovals queue="rnd" />}
-        {activeTab === "purchase-orders" && <PurchaseOrderApprovalsEnhanced />}
+        {activeTab === "purchase-orders" && <PurchaseOrderApprovals />}
         {activeTab === "capa-approvals" && <CAPAApprovalsTab />}
         {activeTab === "capa-tracking" && <CAPATrackingTab />}
       </div>

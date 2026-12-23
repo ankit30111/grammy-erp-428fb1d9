@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Calendar, CheckCircle, Clock, Users, AlertTriangle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import { Loading } from "@/components/ui/meter";
 
 interface CAPATracking {
   id: string;
@@ -163,7 +164,7 @@ const CAPATrackingTab = () => {
   );
 
   if (loading) {
-    return <div className="p-4">Loading CAPA tracking...</div>;
+    return <Loading className="p-4">Loading CAPA tracking…</Loading>;
   }
 
   return (

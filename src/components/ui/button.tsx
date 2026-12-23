@@ -5,25 +5,26 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex max-w-full items-center justify-center gap-2 whitespace-normal text-center leading-tight rounded-[5px] text-[13px] font-semibold uppercase tracking-[0.04em] ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex max-w-full select-none items-center justify-center gap-2 whitespace-normal text-center leading-tight rounded-[9px] text-[14.5px] font-semibold ring-offset-background transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        default:
+          "bg-primary text-primary-foreground shadow-[inset_0_1px_0_hsl(0_0%_100%/0.16),0_1px_2px_hsl(var(--shadow)/0.3)] hover:bg-primary/90 hover:shadow-[inset_0_1px_0_hsl(0_0%_100%/0.16),0_8px_18px_-8px_hsl(var(--primary)/0.65)]",
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+          "bg-destructive text-destructive-foreground shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14),0_1px_2px_hsl(var(--shadow)/0.3)] hover:bg-destructive/90",
         outline:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
+          "border border-input bg-card shadow-xs hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+          "bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "min-h-[30px] px-[11px] py-1",
-        sm: "min-h-[26px] px-[11px] py-1",
-        lg: "min-h-[34px] px-[11px] py-1",
-        icon: "h-[30px] w-[30px]",
+        default: "min-h-[36px] px-3.5 py-1",
+        sm: "min-h-[32px] px-3 py-1 text-[14px]",
+        lg: "min-h-[42px] px-5 py-1.5 text-[15.5px]",
+        icon: "min-h-[34px] w-[34px]",
       },
     },
     defaultVariants: {
@@ -41,8 +42,7 @@ export interface ButtonProps
 
 // A fixed height on a button is read as a minimum. A label that does not fit
 // its column then wraps inside the button instead of running over whatever sits
-// next to it - the uppercase labels are wider than the ones the screens were laid
-// out for, and this was showing up as overlapping text on several forms.
+// next to it.
 const asMinHeight = (className?: string) =>
   className?.replace(/(^|\s)h-(\S+)/g, "$1min-h-$2")
 

@@ -1,14 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { SignInForm } from "./SignInForm";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2 } from "lucide-react";
+import { Meter } from "@/components/ui/meter";
 import { useAuth } from "@/contexts/AuthContext";
+import { SignInForm } from "./SignInForm";
+import { Sound, SoundStrip } from "./SoundStrip";
 
 export function AuthPage() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
+  const sound = useRef<Sound>(null);
 
+  useEffect(() => { document.title = "Sign in | Grammy ERP"; }, []);
   useEffect(() => {
     if (!loading && user) {
       // Coming from "Connect to Grammy ERP" (Claude): go back to that step after logging in.
@@ -21,39 +23,27 @@ export function AuthPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-muted">
-        <Loader2 className="h-8 w-8 animate-spin" />
-        <span className="ml-2">Loading...</span>
+      <div role="status" aria-label="Opening the ERP" className="flex min-h-[100dvh] items-center justify-center bg-background">
+        <Meter className="text-[34px]" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8">
-        <div className="text-center">
-          <img
-            className="mx-auto h-12 w-auto"
-            src="https://grammyelectronics.com/wp-content/uploads/2021/04/grammy-logo@2x-1-1.png"
-            alt="Grammy Group of Companies"
-          />
-          <h2 className="mt-6 text-3xl font-extrabold text-foreground">
-            Welcome to Grammy Group of Companies
-          </h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Manufacturing Management System
-          </p>
+    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-background px-4 pb-[16vh] pt-10">
+      <SoundStrip ref={sound} />
+      <main className="relative w-full max-w-[25rem]">
+        <img
+          className="mx-auto h-12 w-auto"
+          src="https://grammyelectronics.com/wp-content/uploads/2021/04/grammy-logo@2x-1-1.png"
+          alt="Grammy Group of Companies"
+        />
+        <div className="mt-7 rounded-xl border border-border/70 bg-card p-6 shadow-lg sm:p-8">
+          <h1 className="text-[23px] font-bold leading-tight tracking-[-0.02em]">Sign in to Grammy ERP</h1>
+          <p className="mb-6 mt-1 text-sm text-muted-foreground">Manufacturing Management System</p>
+          <SignInForm onKey={() => sound.current?.play()} />
         </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-center">Sign In</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <SignInForm />
-          </CardContent>
-        </Card>
-      </div>
+      </main>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +8,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { useAsked } from "@/hooks/useAsked";
+import { useSafeClose } from "@/hooks/useSafeClose";
+import { showRow } from "@/lib/showRow";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Edit, Trash2, MapPin, Upload } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -140,14 +144,22 @@ const CustomersManagement = () => {
     }
   };
 
-  const handleUpdateCustomer = async () => {
+  const active = customers.filter((c) => c.is_active), ids = active.map((c) => c.id);
+  const nextCustomer = editingCustomer ? active[ids.indexOf(editingCustomer.id) + 1] : undefined;
+  const [typed, setTyped] = useState(false);
+  const closeEdit = useSafeClose(typed, () => { opening.current++; setIsEditingCustomer(false); showRow(editingCustomer?.id); setEditingCustomer(null); resetForm(); });
+
+  const handleUpdateCustomer = async (andNext = false) => {
     if (!editingCustomer) return;
-    
+
     const result = await handleUpdate(editingCustomer.id);
     if (result.success) {
-      setIsEditingCustomer(false);
-      setEditingCustomer(null);
       fetchCustomers();
+      if (andNext && nextCustomer) { void openEditDialog(nextCustomer); return; }
+      setTyped(false);
+      setIsEditingCustomer(false);
+      showRow(editingCustomer.id);
+      setEditingCustomer(null);
     }
   };
 
@@ -221,8 +233,13 @@ const CustomersManagement = () => {
     }
   };
 
+  /** Which customer was opened last: an answer for the one before must not land in this form. */
+  const opening = useRef(0);
   const openEditDialog = async (customer: Customer) => {
+    const turn = ++opening.current;
     setEditingCustomer(customer);
+    setSelectedCustomerId(customer.id);
+    setTyped(false);
 
     // Pre-fill safe fields immediately so the dialog renders without delay.
     setFormData({
@@ -247,6 +264,7 @@ const CustomersManagement = () => {
       .rpc("get_customer_finance", { p_customer_id: customer.id })
       .maybeSingle();
 
+    if (turn !== opening.current) return;
     if (financeError) {
       // Most common: non-admin user opening the edit dialog. Don't toast — the
       // edit dialog still works for the safe fields they can update.
@@ -264,11 +282,18 @@ const CustomersManagement = () => {
     }
   };
 
+  useAsked("open", (id) => {
+    const customer = customers.find((c) => c.id === id);
+    if (!customer) return;
+    setSelectedCustomerId(id);
+    if (canEditCustomers) void openEditDialog(customer); else showRow(id);
+  }, customers.length > 0);
+
   // A plain function returning JSX, not a component: defined inside this page, a
   // component would be a new type on every render, React would remount the
   // inputs on each keystroke and the cursor would leave the field.
   const customerFormFields = () => (
-    <div className="space-y-4 max-h-96 overflow-y-auto">
+    <div className="space-y-4" onInput={() => setTyped(true)}>
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label htmlFor="name">Customer Name *</Label>
@@ -285,7 +310,7 @@ const CustomersManagement = () => {
         </div>
       </div>
 
-      <CustomerBrandPicker value={formData.brands} onChange={(b) => updateFormField('brands', b)} canAdd={canEditCustomers} />
+      <CustomerBrandPicker value={formData.brands} onChange={(b) => { setTyped(true); updateFormField('brands', b); }} canAdd={canEditCustomers} />
 
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
@@ -413,60 +438,37 @@ const CustomersManagement = () => {
 
   return (
     <DashboardLayout>
-      <PageHeader title="Customers" />
-      <div className="space-y-6 pt-4">
-        <div className="flex justify-end items-center">
-
-          <Dialog open={isAddingCustomer} onOpenChange={(open) => {
-            setIsAddingCustomer(open);
-            if (!open) {
-              resetForm();
-            }
-          }}>
-            {canEditCustomers && (
-              <DialogTrigger asChild>
-                <Button>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Customer
-                </Button>
-              </DialogTrigger>
-            )}
-            <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>Add New Customer</DialogTitle>
-              </DialogHeader>
-              {customerFormFields()}
-              <Button 
-                onClick={handleCreateCustomer} 
-                className="w-full"
-                disabled={isSubmitting || !formData.name.trim() || !formData.gst_number.trim()}
-              >
-                {isSubmitting ? "Creating..." : "Create Customer"}
-              </Button>
-            </DialogContent>
-          </Dialog>
-        </div>
-
-        {/* Edit Customer Dialog */}
-        <Dialog open={isEditingCustomer} onOpenChange={(open) => {
-          setIsEditingCustomer(open);
-          if (!open) {
-            setEditingCustomer(null);
-            resetForm();
-          }
+      <PageHeader title="Customers" actions={canEditCustomers && <Button onClick={() => setIsAddingCustomer(true)}><Plus className="h-4 w-4" /> Add customer</Button>} />
+      <div className="space-y-6">
+        <Dialog open={isAddingCustomer} onOpenChange={(open) => {
+          setIsAddingCustomer(open);
+          if (!open) resetForm();
         }}>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Edit Customer</DialogTitle>
+              <DialogTitle>Add a customer</DialogTitle>
             </DialogHeader>
             {customerFormFields()}
-            <Button 
-              onClick={handleUpdateCustomer} 
-              className="w-full"
-              disabled={isSubmitting || !formData.name.trim() || !formData.gst_number.trim()}
-            >
-              {isSubmitting ? "Updating..." : "Update Customer"}
-            </Button>
+            <DialogFooter sticky>
+              <Button onClick={handleCreateCustomer} disabled={isSubmitting || !formData.name.trim() || !formData.gst_number.trim()}>
+                {isSubmitting ? "Saving…" : "Add customer"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Edit Customer Dialog */}
+        <Dialog open={isEditingCustomer} onOpenChange={(open) => !open && closeEdit()}>
+          <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto"
+            nav={editingCustomer && <RecordNav ids={ids} current={editingCustomer.id} noun="customer" unsaved={typed} onGo={(id) => { const c = active.find((x) => x.id === id); if (c) void openEditDialog(c); }} />}>
+            <DialogHeader><DialogTitle className="leading-snug">Edit {editingCustomer?.name}</DialogTitle></DialogHeader>
+            <div key={editingCustomer?.id}>{customerFormFields()}</div>
+            <DialogFooter sticky>
+              {nextCustomer && <Button variant="outline" onClick={() => handleUpdateCustomer(true)} disabled={isSubmitting || !formData.name.trim() || !formData.gst_number.trim()}>Save and next</Button>}
+              <Button onClick={() => handleUpdateCustomer()} disabled={isSubmitting || !formData.name.trim() || !formData.gst_number.trim()}>
+                {isSubmitting ? "Saving…" : "Save"}
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
 
@@ -483,13 +485,14 @@ const CustomersManagement = () => {
                     <TableHead>Code</TableHead>
                     <TableHead>Name</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
+                    <TableHead><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {customers.filter(c => c.is_active).map((customer) => (
-                    <TableRow key={customer.id}>
-                      <TableCell>{customer.customer_code}</TableCell>
+                  {active.map((customer) => (
+                    <TableRow key={customer.id} data-row={customer.id} title="Show its warehouses" data-state={customer.id === selectedCustomerId ? "selected" : undefined}
+                              className="cursor-pointer" onClick={() => setSelectedCustomerId(customer.id)}>
+                      <TableCell className="whitespace-nowrap font-mono">{customer.customer_code}</TableCell>
                       <TableCell>
                         <div>
                           <div className="font-medium">{customer.name}</div>
@@ -509,15 +512,15 @@ const CustomersManagement = () => {
                           {customer.is_active ? "Active" : "Inactive"}
                         </Badge>
                       </TableCell>
-                      <TableCell>
-                        <div className="flex space-x-2">
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <div className="flex justify-end gap-1">
                           {canEditCustomers && (
-                            <Button variant="ghost" size="sm" onClick={() => openEditDialog(customer)}>
+                            <Button variant="ghost" size="icon" title="Edit" aria-label={`Edit ${customer.name}`} onClick={() => openEditDialog(customer)}>
                               <Edit className="h-4 w-4" />
                             </Button>
                           )}
                           {canApprove && (
-                            <Button variant="ghost" size="sm" onClick={() => handleDeleteCustomer(customer.id)}>
+                            <Button variant="ghost" size="icon" title="Remove" aria-label={`Remove ${customer.name}`} onClick={() => handleDeleteCustomer(customer.id)}>
                               <Trash2 className="h-4 w-4" />
                             </Button>
                           )}
@@ -534,7 +537,7 @@ const CustomersManagement = () => {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center justify-between">
-                <span>Customer Warehouses</span>
+                <span>Warehouses{selectedCustomerId ? ` of ${customers.find((c) => c.id === selectedCustomerId)?.name ?? ""}` : ""}</span>
                 {selectedCustomerId && canEditCustomers && (
                   <Dialog open={isAddingWarehouse} onOpenChange={setIsAddingWarehouse}>
                     <DialogTrigger asChild>
@@ -644,13 +647,13 @@ const CustomersManagement = () => {
                   ) : (
                     <div className="text-center text-muted-foreground py-8">
                       <MapPin className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                      <p>No warehouses found for this customer</p>
+                      <p>No warehouse is entered for this customer yet</p>
                     </div>
                   )
                 ) : (
                   <div className="text-center text-muted-foreground py-8">
                     <MapPin className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                    <p>Select a customer to view their warehouses</p>
+                    <p>Click a customer to see its warehouses</p>
                   </div>
                 )}
               </div>

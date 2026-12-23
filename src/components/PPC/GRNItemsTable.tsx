@@ -1,10 +1,11 @@
-
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Input } from "@/components/ui/input";
+import { CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { QtyInput } from "@/components/ui/qty-input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { num } from "@/hooks/usePlans";
 
 interface GRNItem {
+  purchase_order_item_id?: string;
   part_id: string;
   part_code: string;
   material_name: string;
@@ -16,87 +17,46 @@ interface GRNItem {
 interface GRNItemsTableProps {
   grnItems: GRNItem[];
   onQuantityUpdate: (index: number, quantity: number) => void;
+  /** Everything that is pending came in: one click instead of one number per line. */
+  onReceiveAll: () => void;
   onSubmit: () => void;
   isSubmitting: boolean;
   invoiceNumber: string;
 }
 
-const GRNItemsTable = ({
-  grnItems,
-  onQuantityUpdate,
-  onSubmit,
-  isSubmitting,
-  invoiceNumber
-}: GRNItemsTableProps) => {
-  const canSubmit = grnItems.some(item => item.received_quantity > 0) && invoiceNumber.trim() !== '';
+const GRNItemsTable = ({ grnItems, onQuantityUpdate, onReceiveAll, onSubmit, isSubmitting, invoiceNumber }: GRNItemsTableProps) => {
+  const filled = grnItems.filter((i) => i.received_quantity > 0).length, tooMany = grnItems.some((i) => i.received_quantity > i.pending_quantity);
+  const missing = !filled ? "Enter what came in." : tooMany ? "More came in than is pending on a line." : !invoiceNumber.trim() ? "Enter the invoice number." : "";
 
   return (
     <div className="space-y-4">
-      <div className="border rounded-lg">
-        <Table>
+      <div className="overflow-hidden rounded-lg border">
+        <Table className="max-sm:[&_td]:px-2.5 max-sm:[&_th]:px-2.5">
           <TableHeader>
             <TableRow>
-              <TableHead>Material Code</TableHead>
-              <TableHead>Material Name</TableHead>
-              <TableHead>PO Quantity</TableHead>
-              <TableHead>Pending Quantity</TableHead>
-              <TableHead>Received Quantity</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead>Part</TableHead><TableHead className="hidden text-right sm:table-cell">Ordered</TableHead><TableHead className="text-right">Pending</TableHead>
+              <TableHead className="w-32 text-right sm:w-44">
+                <span className="flex items-center justify-end gap-2">Came in<Button type="button" variant="outline" size="sm" className="h-8 px-2.5 text-[13px]" onClick={onReceiveAll} title="Fill in the pending quantity on every line"><CheckCheck className="h-3.5 w-3.5" /> All</Button></span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {grnItems.map((item, index) => (
-              <TableRow key={item.part_id}>
-                <TableCell className="font-mono text-sm">{item.part_code}</TableCell>
-                <TableCell className="font-medium">{item.material_name}</TableCell>
-                <TableCell>{item.po_quantity.toLocaleString()}</TableCell>
-                <TableCell>
-                  <Badge variant="outline" className="text-warning border-warning/30">
-                    {item.pending_quantity.toLocaleString()}
-                  </Badge>
+            {grnItems.map((item, index) => { const over = item.received_quantity > item.pending_quantity; return (
+              <TableRow key={item.purchase_order_item_id ?? item.part_id}>
+                <TableCell><span className="font-mono text-sm font-medium">{item.part_code}</span><span className="block text-sm text-muted-foreground">{item.material_name}</span></TableCell>
+                <TableCell className="hidden text-right sm:table-cell">{num(item.po_quantity)}</TableCell>
+                <TableCell className="text-right font-medium">{num(item.pending_quantity)}</TableCell>
+                <TableCell className="text-right">
+                  <QtyInput aria-label={`Came in, ${item.part_code}`} aria-invalid={over} className={`ml-auto w-24 text-right sm:w-32 ${over ? "border-destructive" : ""}`} value={item.received_quantity} onChange={(n) => onQuantityUpdate(index, n)} />
+                  {over && <span className="mt-1 block text-xs text-destructive">Only {num(item.pending_quantity)} pending</span>}
                 </TableCell>
-                <TableCell>
-                  <Input
-                    type="number"
-                    min="0"
-                    max={item.pending_quantity}
-                    value={item.received_quantity || ''}
-                    onChange={(e) => {
-                      const value = parseInt(e.target.value) || 0;
-                      onQuantityUpdate(index, value);
-                    }}
-                    className="w-32"
-                    placeholder="0"
-                  />
-                </TableCell>
-                <TableCell>
-                  {item.received_quantity > 0 ? (
-                    <Badge variant="default" className="bg-success-wash text-success hover:bg-success-wash">
-                      To Receive
-                    </Badge>
-                  ) : (
-                    <Badge variant="secondary">
-                      Pending
-                    </Badge>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
+              </TableRow>); })}
           </TableBody>
         </Table>
       </div>
-
-      <div className="flex justify-between items-center">
-        <div className="text-sm text-muted-foreground">
-          Total items to receive: {grnItems.filter(item => item.received_quantity > 0).length} of {grnItems.length}
-        </div>
-        <Button 
-          onClick={onSubmit} 
-          disabled={!canSubmit || isSubmitting}
-          className="min-w-32"
-        >
-          {isSubmitting ? "Creating GRN..." : "Create GRN"}
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">{filled} of {grnItems.length} lines came in. {missing}</p>
+        <Button onClick={onSubmit} disabled={!!missing || isSubmitting}>{isSubmitting ? "Saving…" : "Create GRN"}</Button>
       </div>
     </div>
   );

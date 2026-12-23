@@ -14,6 +14,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { EcnCenter } from "@/components/Engineering/EcnCenter";
 import { useEcns } from "@/hooks/useEcns";
 import { downloadSoftwareFile } from "@/hooks/useSoftwareReleases";
+import { Loading } from "@/components/ui/meter";
 
 const db = supabase as any;
 const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("-") : "");
@@ -104,7 +105,7 @@ export function EngineeringApprovals({ queue }: { queue: Queue }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {isLoading ? <TableRow><TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">Loading…</TableCell></TableRow>
+                  {isLoading ? <TableRow><TableCell colSpan={5} className="py-8"><Loading className="justify-center" /></TableCell></TableRow>
                     : !rows.length ? <TableRow><TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">Nothing waiting.</TableCell></TableRow>
                     : rows.map((r: any) => (
                       <TableRow key={r.id}>

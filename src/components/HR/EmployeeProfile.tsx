@@ -5,10 +5,13 @@ import { Download, Edit, ImageOff, Maximize2, Printer } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { RecordNav } from "@/components/shell/RecordNav";
 import { supabase } from "@/integrations/supabase/client";
 import { useSignedStorageUrl } from "@/hooks/useSignedStorageUrl";
 import { PHOTO_BUCKET } from "@/lib/employeeIdCard";
 import { cn } from "@/lib/utils";
+import { Loading } from "@/components/ui/meter";
 
 const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("-") : "");
 const join = (...v: (string | null | undefined)[]) => v.filter(Boolean).join(", ");
@@ -19,10 +22,14 @@ export async function loadSensitive(id: string) {
   return { ok: !error, sensitive: (Array.isArray(data) ? data[0] : data) ?? {} };
 }
 
-/** An employee's photo in ID-card proportion (3:4), or a placeholder. */
-export function EmployeePhoto({ path, className, onClick }: { path?: string | null; className?: string; onClick?: () => void }) {
+/** An employee's photo in ID-card proportion (3:4), or the initials until there is one. */
+export function EmployeePhoto({ path, name, className, onClick }: { path?: string | null; name?: string; className?: string; onClick?: () => void }) {
   const { data: url } = useSignedStorageUrl(PHOTO_BUCKET, path ?? null);
   const box = cn("aspect-[3/4] shrink-0 overflow-hidden rounded-md border bg-muted", className);
+  if (!url && name?.trim()) {
+    const initials = name.trim().split(/\s+/).map((w) => w[0]).filter((_, i, all) => i === 0 || i === all.length - 1).join("").toUpperCase();
+    return <div className={cn(box, "flex items-center justify-center border-transparent bg-accent font-semibold text-accent-foreground [container-type:inline-size]")}><span className="text-[38cqw] leading-none">{initials}</span></div>;
+  }
   if (!url) {
     return <div className={cn(box, "flex items-center justify-center border-dashed text-muted-foreground")}><ImageOff className="h-1/3 max-h-6 w-auto" /></div>;
   }
@@ -98,15 +105,15 @@ export function IdCardPreview({ e }: { e: any }) {
 
 /* ─────────────────────────────── profile ─────────────────────────────── */
 
-function Section({ title, rows }: { title: string; rows: [string, React.ReactNode][] }) {
+function Section({ title, rows, loading }: { title: string; rows: [string, React.ReactNode][]; loading?: boolean }) {
   return (
     <section className="space-y-1.5">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+      <h3 className="group-title">{title}</h3>
       <dl className="divide-y rounded-md border">
         {rows.map(([label, value]) => (
           <div key={label} className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 px-3 py-2 text-sm">
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="break-words">{value || <span className="text-muted-foreground">—</span>}</dd>
+            <dd className="break-words">{value || (loading ? <Skeleton className="h-4 w-28" /> : <span className="text-muted-foreground">—</span>)}</dd>
           </div>
         ))}
       </dl>
@@ -114,8 +121,11 @@ function Section({ title, rows }: { title: string; rows: [string, React.ReactNod
   );
 }
 
-export function EmployeeProfile({ employee: e, onClose, onEdit, onCard, printing }: {
-  employee: any; onClose: () => void; onEdit: () => void; onCard: (layout: "card" | "a4") => void; printing?: boolean;
+export function EmployeeProfile({ employee: e, ids, onGo, onClose, onEdit, onCard, printing }: {
+  employee: any;
+  /** The list behind the window, for the arrows. */
+  ids: string[]; onGo: (id: string) => void;
+  onClose: () => void; onEdit: () => void; onCard: (layout: "card" | "a4") => void; printing?: boolean;
 }) {
   const { data } = useQuery({ queryKey: ["employee-sensitive", e.id], queryFn: () => loadSensitive(e.id) });
   const s = data?.sensitive ?? {};
@@ -124,17 +134,16 @@ export function EmployeeProfile({ employee: e, onClose, onEdit, onCard, printing
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[94vh] w-[min(96vw,1180px)] max-w-none overflow-y-auto p-6">
-        <DialogHeader className="pr-8">
+      <DialogContent nav={<RecordNav ids={ids} current={e.id} onGo={onGo} noun="employee" />} className="max-h-[94vh] w-[min(96vw,1180px)] max-w-none overflow-y-auto">
+        <DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-baseline gap-3">
-              <DialogTitle className="font-mono text-xl">{e.employee_code}</DialogTitle>
-              <span className="truncate text-lg">{employeeName(e)}</span>
-              <Badge variant={active ? "default" : "secondary"}>{e.status?.replace("_", " ")}</Badge>
+            <div className="flex min-w-0 items-center gap-3">
+              <DialogTitle className="truncate text-[21px]">{employeeName(e)}</DialogTitle>
+              <Badge variant={active ? "default" : "secondary"}>{e.status}</Badge>
             </div>
-            <Button size="sm" onClick={onEdit}><Edit className="h-4 w-4 mr-1" /> Edit</Button>
+            <Button size="sm" onClick={onEdit}><Edit className="h-4 w-4" /> Edit</Button>
           </div>
-          <DialogDescription>{[e.position, e.department].filter(Boolean).join(" · ") || "—"}</DialogDescription>
+          <DialogDescription>{[e.employee_code, e.position, e.department].filter(Boolean).join(", ") || "—"}</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
@@ -144,7 +153,7 @@ export function EmployeeProfile({ employee: e, onClose, onEdit, onCard, printing
               ["Joining date", fmtDate(e.hire_date)],
               ["Leaving date", e.leaving_date ? `${fmtDate(e.leaving_date)}${e.leaving_reason ? ` · ${e.leaving_reason}` : ""}` : null],
             ]} />
-            <Section title="Contact" rows={[
+            <Section title="Contact" loading={!data} rows={[
               ["Phone", s.phone_number], ["Email", e.email], ["Date of birth", fmtDate(s.date_of_birth)],
               ["Emergency contact", [e.emergency_contact_name, e.emergency_contact_phone].filter(Boolean).join(" · ")],
             ]} />
@@ -152,8 +161,8 @@ export function EmployeeProfile({ employee: e, onClose, onEdit, onCard, printing
               ["Current", join(e.address, e.city, e.state, e.pincode)],
               ["Permanent", join(e.permanent_address, e.permanent_city, e.permanent_state, e.permanent_pincode)],
             ]} />
-            <Section title="Government IDs" rows={[["Aadhaar", s.aadhar_number], ["PAN", s.pan_number], ["ESIC", s.esic_number]]} />
-            <Section title="Bank and pay" rows={[
+            <Section title="Government IDs" loading={!data} rows={[["Aadhaar", s.aadhar_number], ["PAN", s.pan_number], ["ESIC", s.esic_number]]} />
+            <Section title="Bank and pay" loading={!data} rows={[
               ["Bank", s.bank_name], ["Account number", s.bank_account_number], ["IFSC", s.ifsc_code],
               ["Salary", s.salary != null ? `₹${Number(s.salary).toLocaleString("en-IN")}` : null],
             ]} />
@@ -165,7 +174,7 @@ export function EmployeeProfile({ employee: e, onClose, onEdit, onCard, printing
           <div className="space-y-5">
             <div className="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)] items-start gap-4">
               <div className="relative">
-                <EmployeePhoto path={e.photo_path} className="w-full" onClick={e.photo_path ? () => setBig(true) : undefined} />
+                <EmployeePhoto path={e.photo_path} name={employeeName(e)} className="w-full" onClick={e.photo_path ? () => setBig(true) : undefined} />
                 {e.photo_path && (
                   <span className="pointer-events-none absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded bg-background/90 px-1.5 py-0.5 text-[11px] shadow-sm">
                     <Maximize2 className="h-3 w-3" /> Enlarge
@@ -173,14 +182,14 @@ export function EmployeeProfile({ employee: e, onClose, onEdit, onCard, printing
                 )}
               </div>
               <div className="space-y-1.5 text-sm">
-                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Photo</div>
+                <div className="group-title">Photo</div>
                 <p className="text-muted-foreground">{e.photo_path ? "Printed on the ID card." : "No photo yet. Add one with Edit; the card prints a placeholder until then."}</p>
               </div>
             </div>
 
             <section className="space-y-2 rounded-md border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">ID card · front and back</h3>
+                <h3 className="group-title">ID card · front and back</h3>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" disabled={printing} onClick={() => onCard("card")}><Download className="h-4 w-4 mr-1" /> Card PDF</Button>
                   <Button size="sm" variant="outline" disabled={printing} onClick={() => onCard("a4")}><Printer className="h-4 w-4 mr-1" /> A4 sheet</Button>
@@ -214,10 +223,10 @@ function EmployeeTrainingSection({ employeeId }: { employeeId: string }) {
   const day = (d?: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("-") : "");
   return (
     <section className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <h3 className="group-title">
         Training{training.length ? ` · ${training.filter((t: any) => t.passed).length} of ${training.length} passed` : ""}
       </h3>
-      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !training.length ? (
+      {isLoading ? <Loading /> : !training.length ? (
         <p className="text-sm text-muted-foreground">No training recorded yet.</p>
       ) : (
         <ul className="divide-y rounded-md border text-sm">

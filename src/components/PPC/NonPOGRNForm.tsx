@@ -176,7 +176,7 @@ export const NonPOGRNForm = () => {
       <select
         id={id}
         aria-label="Unit"
-        className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
+        className="h-10 w-full rounded-md border border-input bg-card px-2 text-sm"
         value={value || defaultUnit(materialId)}
         disabled={!materialId}
         onChange={(e) => onChange(e.target.value)}

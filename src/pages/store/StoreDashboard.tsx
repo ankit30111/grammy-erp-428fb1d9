@@ -1,5 +1,5 @@
 
-import { useState, lazy, Suspense } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PackagePlus, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -9,7 +9,10 @@ import { TabBar } from "@/components/shell/TabBar";
 import { Button } from "@/components/ui/button";
 import { StockEntryDialog } from "@/components/Store/StockEntryDialog";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAsked } from "@/hooks/useAsked";
 import { useOldStock } from "@/hooks/usePlans";
+import { Loading } from "@/components/ui/meter";
+import { showRow } from "@/lib/showRow";
 
 // Lazy load components for better performance
 const ProductionVoucherDetails = lazy(() => import("@/components/Store/ProductionVoucherDetails"));
@@ -21,25 +24,27 @@ const InventoryManagement = lazy(() => import("@/components/Store/InventoryManag
 const ProductionFeedbackTab = lazy(() => import("@/components/Store/ProductionFeedbackTab"));
 const ReturnsTab = lazy(() => import("@/components/Store/ReturnsTab"));
 const StockReconciliation = lazy(() => import("@/components/Store/StockReconciliation"));
-const ConfirmStock = lazy(() => import("@/components/Store/ConfirmStock"));
 
 // Loading component for tab content
 const TabLoader = () => (
-  <div className="flex items-center justify-center py-8">
-    <div className="text-center">
-      <p className="text-muted-foreground">Loading...</p>
-    </div>
-  </div>
+  <Loading className="justify-center py-10" />
 );
 
 const StoreDashboard = () => {
   const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
+  const [voucherIds, setVoucherIds] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("production-vouchers");
   const [entry, setEntry] = useState(false);
   const navigate = useNavigate();
   const { canAccessModule } = useAuth() as any;
   const { data: oldStock = [] } = useOldStock();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  // Old stock used to be counted on a tab of its own; links to it open the count page on the same parts.
+  useEffect(() => {
+    if (params.get("tab") !== "confirm-stock") return;
+    setParams((now) => { const next = new URLSearchParams(now); next.set("tab", "stock-reconciliation"); next.set("show", "old"); return next; }, { replace: true });
+  }, [params, setParams]);
+  useAsked("new", () => setEntry(true));
 
   // Get pending feedback count for tab badge with optimized query
   const { data: pendingFeedbackCount = 0 } = useQuery({
@@ -64,9 +69,8 @@ const StoreDashboard = () => {
     { id: "material-requests", label: "Material Requests" },
     { id: "returns", label: "Returns" },
     { id: "inventory", label: "Inventory" },
-    // Only there while some of the stock from before the ERP is not counted yet.
-    ...(oldStock.length || activeTab === "confirm-stock" || params.get("tab") === "confirm-stock" ? [{ id: "confirm-stock", label: "Confirm Stock", count: oldStock.length }] : []),
-    { id: "stock-reconciliation", label: "Stock Reconciliation" },
+    // The number is the old stock that still waits for its first count.
+    { id: "stock-reconciliation", label: "Stock Reconciliation", count: oldStock.length },
     { id: "logbook", label: "LogBook" },
   ];
 
@@ -92,14 +96,15 @@ const StoreDashboard = () => {
         {activeTab === "production-vouchers" && (
           <Suspense fallback={<TabLoader />}>
             {selectedVoucherId ? (
-              <ProductionVoucherDetails 
-                voucherId={selectedVoucherId} 
-                onBack={() => setSelectedVoucherId(null)} 
+              <ProductionVoucherDetails
+                key={selectedVoucherId}
+                voucherId={selectedVoucherId}
+                ids={voucherIds}
+                onGo={setSelectedVoucherId}
+                onBack={() => { showRow(selectedVoucherId); setSelectedVoucherId(null); }}
               />
             ) : (
-              <ProductionVoucherList 
-                onSelectVoucher={setSelectedVoucherId}
-              />
+              <ProductionVoucherList onSelectVoucher={(id, ids) => { setVoucherIds(ids); setSelectedVoucherId(id); }} />
             )}
           </Suspense>
         )}
@@ -131,12 +136,6 @@ const StoreDashboard = () => {
         {activeTab === "inventory" && (
           <Suspense fallback={<TabLoader />}>
             <InventoryManagement />
-          </Suspense>
-        )}
-
-        {activeTab === "confirm-stock" && (
-          <Suspense fallback={<TabLoader />}>
-            <ConfirmStock />
           </Suspense>
         )}
 

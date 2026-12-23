@@ -1,11 +1,12 @@
 
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Toaster } from "@/components/ui/toaster"
 import { AuthProvider } from '@/contexts/AuthContext'
 import { PlantProvider } from '@/contexts/PlantContext'
 import { DashboardScopeProvider } from '@/contexts/DashboardScopeContext'
 import App from './App.tsx'
+import '@fontsource-variable/figtree'
+import '@fontsource-variable/jetbrains-mono'
 import './index.css'
 
 // Create a QueryClient instance
@@ -28,7 +29,6 @@ root.render(
       <PlantProvider>
         <DashboardScopeProvider>
           <App />
-          <Toaster />
         </DashboardScopeProvider>
       </PlantProvider>
     </AuthProvider>

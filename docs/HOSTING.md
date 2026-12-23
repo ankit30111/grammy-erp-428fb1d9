@@ -5,6 +5,12 @@
 - `erp.grammyelectronics.com` is served from Hostinger. Database, logins and functions are on Supabase.
 - To publish a change: `npm ci && npm run build`, then put the contents of `dist/`
   (including `.htaccess`) in the site's `public_html` on Hostinger.
+- Order: database change first, then the new files in `public_html/assets` (scripts, styles and the
+  `.woff2` typefaces), and `index.html` last, so nobody gets a page whose files are not there yet. Old
+  files in `assets` can stay: open tabs still use them. The ERP tells people with an open tab that there
+  is a new version.
+- Try it before everybody gets it: upload the new `index.html` as `next.html` and open
+  `erp.grammyelectronics.com/next.html`.
 - Pushing to GitHub does not publish. Hostinger's "Deploy from Git" can do that once the
   repository owner approves Hostinger on GitHub.
 

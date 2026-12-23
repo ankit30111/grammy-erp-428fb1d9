@@ -189,7 +189,7 @@ export const VendorPerformanceWidget = () => {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Open CAPAs</CardTitle>
+          <CardTitle className="text-[14.5px] font-medium text-muted-foreground">Open CAPAs</CardTitle>
           <AlertCircle className="h-4 w-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>

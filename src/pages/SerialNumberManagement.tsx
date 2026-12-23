@@ -8,6 +8,7 @@ import { ArrowLeft, Hash, Package, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useProductionVouchersWithDispatch } from "@/hooks/useProductionSerialNumbers";
 import SerialNumberAssignment from "@/components/PPC/SerialNumberAssignment";
+import { Loading } from "@/components/ui/meter";
 
 const SerialNumberManagement = () => {
   const { data: vouchers = [], isLoading, refetch } = useProductionVouchersWithDispatch();
@@ -85,8 +86,7 @@ const SerialNumberManagement = () => {
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
             <div className="text-center">
-              <RefreshCw className="h-8 w-8 mx-auto text-muted-foreground mb-2 animate-spin" />
-              <p className="text-muted-foreground">Loading production vouchers...</p>
+              <Loading>Loading production vouchers…</Loading>
             </div>
           </div>
         ) : vouchers.length === 0 ? (

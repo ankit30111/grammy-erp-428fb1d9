@@ -16,7 +16,7 @@ import { usePartCategories } from "@/hooks/usePartCategories";
 import { byVersion, latestReleased, useModelMutations, useModels, useNextModelCode, versionCmp } from "@/hooks/useModels";
 import { cn } from "@/lib/utils";
 
-const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 rounded-md border border-input bg-card px-2 text-sm";
 
 /**
  * Every model (JA-006): its versions and the brand codes built on it. A model is
@@ -81,7 +81,7 @@ const Models = () => {
                   const brands = data!.brands.filter((b) => b.model_id === m.id);
                   return (
                     <TableRow key={m.id} className={cn("cursor-pointer", !m.is_active && "opacity-60")}
-                              onClick={() => navigate(`/models/${encodeURIComponent(m.part_code)}`)}>
+                              onClick={() => navigate(`/models/${encodeURIComponent(m.part_code)}`, { state: { ids: rows.map((x) => x.part_code) } })}>
                       <TableCell>
                         <div className="font-mono font-medium">{m.part_code}</div>
                         <div className="text-sm">{m.name}</div>

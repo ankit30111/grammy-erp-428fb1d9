@@ -11,7 +11,7 @@ Live at https://erp.grammyelectronics.com
 | Database, logins, file storage | Supabase; changes are SQL files in `supabase/migrations` |
 | Backend functions | `supabase/functions`, deployed to Supabase |
 
-The database is described in `docs/DATABASE.md`.
+The database is described in `docs/DATABASE.md`. `CLAUDE.md` says which page is the only place for what.
 
 ## Run it on a computer
 
@@ -36,7 +36,8 @@ on Apache and LiteSpeed (Hostinger); Cloudflare Pages does it by itself.
 
 1. Work on a branch, never directly on `main`.
 2. Run `npm run check:terms` and `npm run build`; both must pass. (`npm run lint`
-   still reports many older issues.)
+   still reports many older issues.) After a database change also run
+   `node scripts/local-db.mjs`: it rebuilds the database on your computer and checks it.
 3. Merge to `main` after approval, then deploy.
 
 Pushing code does not change the database. Run migrations and deploy backend

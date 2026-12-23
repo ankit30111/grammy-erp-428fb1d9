@@ -12,7 +12,7 @@ import { type PlmProduct, usePlmMutations } from "@/hooks/usePLM";
 import { usePartCategories } from "@/hooks/usePartCategories";
 import { useNextModelCode } from "@/hooks/useModels";
 
-const sel = "h-10 w-full rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-10 w-full rounded-md border border-input bg-card px-2 text-sm";
 export const PLM_CATEGORIES = ["Party Speaker", "Soundbar", "Microphone", "Bluetooth Speaker", "PCB"];
 /** Clients from the PLM tracker's list; the Customers master is added to these. */
 const TRACKER_CLIENTS = ["Philips", "Croma", "Digimore", "LG", "Govo", "Ahuja", "AIWA", "Budweiser", "Byjus", "Clarion",

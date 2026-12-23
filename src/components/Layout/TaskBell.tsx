@@ -5,6 +5,7 @@ import { Bell, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { age, useMyTasks } from "@/components/Dashboard/MyTasks";
+import { Loading } from "@/components/ui/meter";
 
 /** Oldest first, so what has waited longest is at the top. */
 const byOldest = (a: { oldest: string | null }, b: { oldest: string | null }) =>
@@ -52,7 +53,7 @@ export function TaskBell() {
           {count > 0 && <span className="text-xs font-normal text-muted-foreground">{count} task{count === 1 ? "" : "s"}</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {isLoading ? <p className="px-2 py-3 text-sm text-muted-foreground">Loading…</p>
+        {isLoading ? <Loading className="px-2 py-3" />
           : error ? <p className="px-2 py-3 text-sm text-destructive">{(error as any).message}</p>
           : !count ? (
             <p className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-success" /> Nothing is waiting for you.</p>

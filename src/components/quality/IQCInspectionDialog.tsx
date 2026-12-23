@@ -1,12 +1,14 @@
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { dmy, num } from "@/hooks/usePlans";
+import { useSafeClose } from "@/hooks/useSafeClose";
 import { Label } from "@/components/ui/label";
 import { FileText, Upload, File, AlertTriangle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useIQCInspection } from "@/hooks/useIQCInspection";
 import { useCAPATracking, CAPAImplementationCheck } from "@/hooks/useCAPATracking";
@@ -22,21 +24,39 @@ import { PcbComponentsCard } from "@/components/PLM/PcbComponents";
 
 interface IQCInspectionDialogProps {
   grn: any;
-  isOpen: boolean;
+  /** The GRNs that wait, as the list shows them, for the arrows. */
+  ids: string[];
+  onGo: (id: string) => void;
   onClose: () => void;
 }
 
-const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps) => {
+/** The inspection window. What was entered for one GRN never stays on the next one. */
+const IQCInspectionDialog = ({ grn, ids, onGo, onClose }: IQCInspectionDialogProps) => {
+  const [typed, setTyped] = useState(false);
+  const close = useSafeClose(typed, onClose), next = ids[ids.indexOf(grn.id) + 1];
+  const go = (id: string) => { setTyped(false); onGo(id); };
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent nav={<RecordNav ids={ids} current={grn.id} noun="GRN" unsaved={typed} onGo={go} />} className="max-w-4xl max-h-[92vh]">
+        <Inspection key={grn.id} grn={grn} hasNext={!!next} onTyped={() => setTyped(true)} onCancel={close}
+          onDone={(andNext) => { if (andNext && next) go(next); else onClose(); }} />
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+function Inspection({ grn, hasNext, onTyped, onDone, onCancel }: { grn: any; hasNext: boolean; onTyped: () => void; onDone: (andNext: boolean) => void; onCancel: () => void }) {
   const {
     inspectionResults,
     validationErrors,
-    updateInspectionResult,
+    updateInspectionResult: update,
     submitInspection
   } = useIQCInspection(grn);
+  const updateInspectionResult: typeof update = (...change) => { onTyped(); update(...change); };
 
   const { fetchRelevantCAPAs, submitCAPAChecks } = useCAPATracking();
   // Level, sample size and accept / reject numbers per line, worked out in the database.
-  const { data: plans } = useGrnPlans(isOpen ? grn?.id : null);
+  const { data: plans } = useGrnPlans(grn?.id);
   const [capaChecks, setCAPAChecks] = useState<CAPAImplementationCheck[]>([]);
 
   // Handle file upload
@@ -105,11 +125,7 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
     pendingItems.forEach((item: any) => handleStatusChange(item.id, status));
   };
 
-  const handleSubmit = async () => {
-    console.log('Submitting IQC inspection with results:', inspectionResults);
-    console.log('Validation errors:', validationErrors);
-    console.log('CAPA checks:', capaChecks);
-    
+  const handleSubmit = async (andNext: boolean) => {
     try {
       // Submit CAPA checks first if any
       if (capaChecks.length > 0) {
@@ -117,14 +133,10 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
       }
       
       // Then submit the IQC inspection
-      submitInspection.mutate();
+      submitInspection.mutate(undefined, { onSuccess: () => onDone(andNext) });
     } catch (error) {
       console.error('Error submitting CAPA checks:', error);
     }
-  };
-
-  const handleClose = () => {
-    onClose();
   };
 
   // Find items that need inspection
@@ -132,7 +144,7 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
     !item.iqc_outcome || item.iqc_outcome === 'PENDING'
   ) || [];
 
-  if (!grn || pendingItems.length === 0) return null;
+  if (pendingItems.length === 0) return <><DialogHeader><DialogTitle>{grn.grn_number}</DialogTitle></DialogHeader><p className="py-10 text-center text-sm text-muted-foreground">Every line of this GRN is inspected.</p></>;
 
   // Check if any validation errors exist
   const hasValidationErrors = Object.keys(validationErrors).some(key => validationErrors[key]);
@@ -142,21 +154,12 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
     inspectionResults[item.id]?.iqcReport || inspectionResults[item.id]?.selectedFile
   );
 
-  console.log('IQC Dialog State:', {
-    pendingItems: pendingItems.length,
-    inspectionResults,
-    validationErrors,
-    hasValidationErrors,
-    submitPending: submitInspection.isPending
-  });
-
+  const busy = submitInspection.isPending, blocked = busy || hasValidationErrors || !allReportsUploaded;
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+    <>
         <DialogHeader>
-          <DialogTitle>
-            IQC Inspection — {grn.grn_number} · {grn.vendors?.name}
-          </DialogTitle>
+          <DialogTitle className="leading-snug">Inspect {grn.grn_number}</DialogTitle>
+          <DialogDescription>{[grn.vendors?.name, grn.purchase_orders?.po_number, `received ${dmy(grn.received_date)}`].filter(Boolean).join(", ")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6">
@@ -174,17 +177,7 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
               <span className="text-sm text-muted-foreground">then change the exceptions below.</span>
             </div>
           )}
-          <div className="bg-muted/20 p-4 rounded-md">
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div><strong>PO Number:</strong> {grn.purchase_orders?.po_number}</div>
-              <div><strong>Vendor:</strong> {grn.vendors?.name}</div>
-              <div><strong>Received Date:</strong> {new Date(grn.received_date).toLocaleDateString()}</div>
-              <div><strong>Items:</strong> {grn.grn_items?.length || 0}</div>
-            </div>
-          </div>
-          
           <div>
-            <h3 className="text-lg font-medium mb-4">Material Inspection</h3>
             {pendingItems.map((item: any) => {
               // Fetch relevant CAPAs for this item
               const relevantCAPAsQuery = fetchRelevantCAPAs(item.part_id, grn.vendor_id);
@@ -193,17 +186,14 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
               return (
                 <div key={item.id} className="border rounded-md mb-4 overflow-hidden">
                   <div className="bg-muted p-4 border-b">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-3">
                         <PartPhoto path={item.parts?.image_url} size={96} label={item.parts?.part_code} name={item.parts?.name} />
-                        <span className="font-mono font-medium">
-                          {item.parts?.part_code}
-                        </span>
-                        <Badge variant="outline">{item.parts?.name}</Badge>
+                        <span className="min-w-0"><span className="block font-mono font-medium">{item.parts?.part_code}</span><span className="block text-sm text-muted-foreground">{item.parts?.name}</span></span>
                       </div>
                       <div>
                         <span className="text-sm">
-                          Received: <strong>{item.received_quantity}</strong> units
+                          Received <strong>{num(item.received_quantity)}</strong>
                         </span>
                       </div>
                     </div>
@@ -243,12 +233,13 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
                             <Input
                               type="number"
                               min={0}
+                              step="any"
                               max={item.received_quantity}
                               value={inspectionResults[item.id]?.acceptedQuantity || 0}
                               onChange={(e) => handleQuantityChange(
                                 item.id, 
                                 'acceptedQuantity',
-                                parseInt(e.target.value) || 0
+                                parseFloat(e.target.value) || 0
                               )}
                               className={`mt-1 ${validationErrors[item.id] ? 'border-destructive/30' : ''}`}
                             />
@@ -258,12 +249,13 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
                             <Input
                               type="number"
                               min={0}
+                              step="any"
                               max={item.received_quantity}
                               value={inspectionResults[item.id]?.rejectedQuantity || 0}
                               onChange={(e) => handleQuantityChange(
                                 item.id, 
                                 'rejectedQuantity',
-                                parseInt(e.target.value) || 0
+                                parseFloat(e.target.value) || 0
                               )}
                               className={`mt-1 ${validationErrors[item.id] ? 'border-destructive/30' : ''}`}
                             />
@@ -367,30 +359,14 @@ const IQCInspectionDialog = ({ grn, isOpen, onClose }: IQCInspectionDialogProps)
               </AlertDescription>
             </Alert>
           )}
-          
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={handleClose} disabled={submitInspection.isPending}>
-              Cancel
-            </Button>
-            <Button 
-              onClick={handleSubmit}
-              disabled={submitInspection.isPending || hasValidationErrors || !allReportsUploaded}
-              className="gap-2"
-            >
-              {submitInspection.isPending ? (
-                <>
-                  <span className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></span>
-                  Saving...
-                </>
-              ) : (
-                "Complete Inspection"
-              )}
-            </Button>
-          </div>
         </div>
-      </DialogContent>
-    </Dialog>
+        <DialogFooter sticky>
+          <Button variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
+          {hasNext && <Button variant="outline" onClick={() => handleSubmit(true)} disabled={blocked}>Complete and next</Button>}
+          <Button onClick={() => handleSubmit(false)} disabled={blocked}>{busy ? "Saving…" : "Complete inspection"}</Button>
+        </DialogFooter>
+    </>
   );
-};
+}
 
 export default IQCInspectionDialog;

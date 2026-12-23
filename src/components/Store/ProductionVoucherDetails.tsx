@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { QtyInput } from "@/components/ui/qty-input";
 import { ArrowLeft, ChevronDown, ChevronRight, FileDown, Package, RefreshCw } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,9 +13,14 @@ import { generateProductionVoucherPDF, generateProductionVoucherFilename, type P
 import { PageHeader } from "@/components/shell/PageHeader";
 import { fetchStockBalanceRows, getStockLocationId, hasLedgerEntry, postStockMovement } from "@/utils/stockLedger";
 import { MOVEMENT_TYPES } from "@/constants/movementTypes";
+import { Loading } from "@/components/ui/meter";
+import { RecordNav } from "@/components/shell/RecordNav";
 
 interface ProductionVoucherDetailsProps {
   voucherId: string;
+  /** The vouchers as the list shows them, for the arrows. */
+  ids: string[];
+  onGo: (id: string) => void;
   onBack: () => void;
 }
 
@@ -41,7 +46,7 @@ interface VoucherTableRow extends Record<string, unknown> {
   fullRequired?: number;
 }
 
-const ProductionVoucherDetails = ({ voucherId, onBack }: ProductionVoucherDetailsProps) => {
+const ProductionVoucherDetails = ({ voucherId, ids, onGo, onBack }: ProductionVoucherDetailsProps) => {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -417,8 +422,7 @@ const ProductionVoucherDetails = ({ voucherId, onBack }: ProductionVoucherDetail
     },
   });
 
-  const handleQuantityChange = (materialId: string, value: string) => {
-    const quantity = parseInt(value) || 0;
+  const handleQuantityChange = (materialId: string, quantity: number) => {
     setQuantities(prev => ({
       ...prev,
       [materialId]: quantity
@@ -520,11 +524,7 @@ const ProductionVoucherDetails = ({ voucherId, onBack }: ProductionVoucherDetail
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-center">
-          <p className="text-muted-foreground">Loading production voucher details...</p>
-        </div>
-      </div>
+      <Loading className="justify-center py-10">Loading production voucher details…</Loading>
     );
   }
 
@@ -603,6 +603,8 @@ const ProductionVoucherDetails = ({ voucherId, onBack }: ProductionVoucherDetail
   );
   const selectedLines = materialRows.filter((row) => (row.toSend ?? 0) > 0).length;
   const shortLines = materialRows.filter((row) => (row.balance ?? 0) > 0).length;
+  // One click instead of one number per line: what is still needed, as far as the stock allows.
+  const fill = Object.fromEntries(materialRows.map((row) => [row.id, Math.round(Math.max(0, Math.min(row.stock ?? 0, (row.required ?? 0) - (row.sent ?? 0))) * 1000) / 1000]).filter(([, n]) => Number(n) > 0)) as Record<string, number>;
   const syncSeconds = inventoryUpdatedAt ? Math.max(0, Math.floor((Date.now() - inventoryUpdatedAt) / 1000)) : 0;
   const syncLabel = syncSeconds < 5 ? "Synced just now" : `Synced ${syncSeconds}s ago`;
   const statusState = productionOrder.status === "COMPLETED" ? "ok" : productionOrder.status === "IN_PRODUCTION" ? "warn" : "idle";
@@ -617,12 +619,13 @@ const ProductionVoucherDetails = ({ voucherId, onBack }: ProductionVoucherDetail
           { label: productionOrder.voucher_number },
         ]}
         meta={syncLabel}
-        actions={(
+        actions={<>
+          <RecordNav ids={ids} current={voucherId} onGo={onGo} noun="voucher" unsaved={selectedLines > 0} />
           <Button variant="outline" size="sm" onClick={() => refetchInventory()}>
             <RefreshCw className="h-4 w-4 mr-1" />
             Refresh inventory
           </Button>
-        )}
+        </>}
       />
 
       <Card>
@@ -661,7 +664,7 @@ const ProductionVoucherDetails = ({ voucherId, onBack }: ProductionVoucherDetail
             </TableRow>
           </TableHeader>
           <TableBody>
-            {tableRows.map((row) => (
+            {materialRows.map((row) => (
               <TableRow key={row.id}>
                 <TableCell className="font-mono font-medium whitespace-nowrap">
                   {row.materialCode}
@@ -687,13 +690,11 @@ const ProductionVoucherDetails = ({ voucherId, onBack }: ProductionVoucherDetail
                   {(row.received ?? 0).toLocaleString()}
                 </TableCell>
                 <TableCell className="text-right">
-                  <Input
-                    type="number"
-                    min="0"
+                  <QtyInput
+                    aria-label={`To send, ${row.materialCode}`}
                     max={Math.min(row.stock ?? 0, Math.max(0, (row.required ?? 0) - (row.received ?? 0)))}
-                    value={(row.toSend ?? 0) || ""}
-                    onChange={(event) => handleQuantityChange(row.id, event.target.value)}
-                    placeholder="0"
+                    value={row.toSend ?? 0}
+                    onChange={(quantity) => handleQuantityChange(row.id, quantity)}
                     disabled={row.isFullyReceived}
                     className={`ml-auto h-8 w-24 text-right font-mono ${row.hasInsufficientStock ? "border-destructive" : ""}`}
                   />
@@ -728,10 +729,15 @@ const ProductionVoucherDetails = ({ voucherId, onBack }: ProductionVoucherDetail
       </div>
 
       <div className="sticky bottom-0 z-20 flex min-h-12 flex-wrap items-center gap-3 border-t border-border bg-background/95 py-2 backdrop-blur-sm">
-        <p className="mr-auto text-[16px] text-muted-foreground">
-          Dispatching <span className="font-mono font-semibold text-foreground">{totals.toSend.toLocaleString()}</span> units across <span className="font-mono font-semibold text-foreground">{selectedLines}</span> lines · <span className="font-mono font-semibold text-destructive">{shortLines}</span> lines still short
+        <p className="mr-auto text-sm text-muted-foreground">
+          {selectedLines > 0
+            ? <>Sending <b className="text-foreground">{totals.toSend.toLocaleString()}</b> units on <b className="text-foreground">{selectedLines}</b> lines, </>
+            : "Nothing filled in yet, "}
+          <b className={shortLines ? "text-destructive" : "text-foreground"}>{shortLines}</b> lines still short
         </p>
-        <Button variant="ghost" onClick={() => setQuantities({})} disabled={selectedLines === 0}>Clear entries</Button>
+        {selectedLines > 0
+          ? <Button variant="ghost" onClick={() => setQuantities({})}>Clear entries</Button>
+          : <Button variant="outline" onClick={() => setQuantities(fill)} disabled={!Object.keys(fill).length} title="What is still needed, as far as the stock allows">Fill in what is needed</Button>}
         <Button variant="outline" onClick={handleGeneratePDF} disabled={dispatchedItems.length === 0}>
           <FileDown className="h-4 w-4" />
           Generate PDF

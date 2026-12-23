@@ -11,6 +11,10 @@ import { TabBar } from "@/components/shell/TabBar";
 import { useAuth } from "@/contexts/AuthContext";
 import { ContainerDialog, StageTrack } from "@/components/Container/ContainerDialog";
 import { ImportContainer, ImportPoLine, STAGES, stageIndex, useContainerTimes, useImportContainers, useImportPoLines } from "@/hooks/useImports";
+import { useAsked } from "@/hooks/useAsked";
+import { plural } from "@/hooks/usePlans";
+import { showRow } from "@/lib/showRow";
+import { Loading } from "@/components/ui/meter";
 
 const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("-") : "");
 const num = (v: number | null | undefined) => (v == null ? "" : Number(v).toLocaleString("en-IN"));
@@ -27,6 +31,9 @@ export default function ContainerTracking() {
   const { data: lines = [], isLoading: loadingLines } = useImportPoLines();
   const { data: containers = [], isLoading: loadingContainers } = useImportContainers();
   const [dialog, setDialog] = useState<{ container: ImportContainer | null; poId?: string | null } | null>(null);
+
+  const openById = (id: string) => { const container = containers.find((c) => c.id === id); if (container) setDialog({ container }); };
+  useAsked("open", openById, !loadingContainers);
 
   const pos = useMemo(() => {
     const byPo = new Map<string, ImportPoLine[]>();
@@ -63,7 +70,7 @@ export default function ContainerTracking() {
       <TabBar tabs={tabs} value={tab} onChange={setTab} />
 
       <div className="space-y-4 pt-4">
-        {tab === "pos" && (loadingLines ? <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p>
+        {tab === "pos" && (loadingLines ? <Loading className="justify-center py-10" />
           : !pos.length ? (
             <Card><CardContent className="space-y-2 py-10 text-center">
               <Ship className="mx-auto h-8 w-8 text-muted-foreground" />
@@ -145,19 +152,19 @@ export default function ContainerTracking() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {loadingContainers ? <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">Loading…</TableCell></TableRow>
+                    {loadingContainers ? <TableRow><TableCell colSpan={7} className="py-8"><Loading className="justify-center" /></TableCell></TableRow>
                       : !containers.length ? <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">No container yet. Load an import PO into one from the Import POs tab.</TableCell></TableRow>
                       : containers.map((c) => {
                         const at = stageIndex(c.current_status), s = STAGES[at];
                         const poNos = [...new Set(c.lines.map((l) => l.po_item?.purchase_order?.po_number).filter(Boolean))];
                         return (
-                          <TableRow key={c.id} className="cursor-pointer" onClick={() => setDialog({ container: c })}>
+                          <TableRow key={c.id} data-row={c.id} className="cursor-pointer" onClick={() => setDialog({ container: c })}>
                             <TableCell>
                               <div className="font-mono font-medium">{c.container_number}</div>
                               <div className="text-xs text-muted-foreground">{[c.shipping_line, c.vessel_name].filter(Boolean).join(" · ") || "—"}</div>
                             </TableCell>
                             <TableCell className="text-sm"><span className="font-mono">{poNos.join(", ") || "—"}</span>
-                              <div className="text-xs text-muted-foreground">{c.lines.length} line(s)</div></TableCell>
+                              <div className="text-xs text-muted-foreground">{plural(c.lines.length, "line")}</div></TableCell>
                             <TableCell>
                               <div className="text-sm font-medium">{s.label}{(c as any)[s.dateField] ? <span className="ml-2 font-normal text-muted-foreground">{fmtDate((c as any)[s.dateField])}</span> : null}</div>
                               <div className="mt-1.5"><StageTrack container={c} compact /></div>
@@ -180,8 +187,8 @@ export default function ContainerTracking() {
         )}
       </div>
 
-      {dialog && <ContainerDialog key={dialog.container?.id ?? dialog.poId ?? "new"} container={dialog.container} presetPoId={dialog.poId}
-                                  poLines={lines} canEdit={canEdit} onClose={() => setDialog(null)} />}
+      {dialog && <ContainerDialog container={dialog.container} presetPoId={dialog.poId} poLines={lines} canEdit={canEdit}
+                                  ids={containers.map((c) => c.id)} onGo={openById} onClose={() => { showRow(dialog.container?.id); setDialog(null); }} />}
     </DashboardLayout>
   );
 }

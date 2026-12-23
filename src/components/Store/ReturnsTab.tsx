@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PendingReturn, useReturnMutations, useReturns, VERDICT } from "@/hooks/useReturns";
+import { Loading } from "@/components/ui/meter";
 
 const num = (v: number | null | undefined) => (v == null ? "—" : Number(v).toLocaleString("en-IN"));
 const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("-") : "");
@@ -46,7 +47,7 @@ export default function ReturnsTab() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">Loading…</TableCell></TableRow>
+                {isLoading ? <TableRow><TableCell colSpan={6} className="py-8"><Loading className="justify-center" /></TableCell></TableRow>
                   : !waiting.length ? <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">Nothing is waiting.</TableCell></TableRow>
                   : waiting.map((r) => {
                     const v = counted[r.id] ?? String(r.quantity);

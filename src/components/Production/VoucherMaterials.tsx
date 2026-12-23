@@ -4,6 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, Package } from "lucide-react";
+import { Loading } from "@/components/ui/meter";
 
 /**
  * Material requirements for one production voucher.
@@ -212,10 +213,7 @@ export function VoucherMaterials({
 
   if (isLoading) {
     return (
-      <div className="py-10 text-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto" />
-        <p className="mt-2 text-sm text-muted-foreground">Loading materials…</p>
-      </div>
+      <Loading className="justify-center py-10">Loading materials…</Loading>
     );
   }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle, Download, Scale, Search, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -14,11 +15,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { usePlantId } from "@/hooks/usePlantId";
+import { num, planName, plural, useOldStock, usePlanLines, usePlans, useRefreshPlans } from "@/hooks/usePlans";
 import { getStockLocationId } from "@/utils/stockLedger";
 import { cn } from "@/lib/utils";
+import { Loading } from "@/components/ui/meter";
 
 /**
- * Stock count and opening stock.
+ * Stock count and opening stock. This is the only page where stock is counted.
+ *
+ * Stock from before the ERP that nobody has counted yet has its own view ("Old stock to confirm"). Its
+ * figure is the old one; the first count, also when it is the same, makes it real.
  *
  * Every part the store can hold is listed - not only parts that already have
  * stock, which is why an empty store showed nothing to count. The store types
@@ -83,9 +89,17 @@ const StockReconciliation = () => {
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [search, setSearch] = useState("");
+  // A link from a plan or from the bell opens the list already filtered: ?show=old&plan=…&q=…
+  const [asked] = useSearchParams();
+  const [search, setSearch] = useState(asked.get("q") ?? "");
   const [category, setCategory] = useState("ALL");
-  const [view, setView] = useState("all");
+  const [view, setView] = useState(asked.get("show") ?? "all");
+  const [plan, setPlan] = useState(asked.get("plan") ?? "ALL");
+  useEffect(() => {
+    if (asked.get("show")) setView(asked.get("show")!);
+    if (asked.get("plan")) setPlan(asked.get("plan")!);
+    if (asked.get("q")) setSearch(asked.get("q")!);
+  }, [asked]);
   const [page, setPage] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -136,10 +150,19 @@ const StockReconciliation = () => {
       return new Map<string, number>((data ?? []).map((r: any) => [r.part_id, Number(r.quantity) || 0]));
     },
   });
+
+  // Old stock that waits for its first count.
+  const { data: oldStock = [] } = useOldStock();
+  const { data: planLines = [] } = usePlanLines(), { data: plans = [] } = usePlans();
+  const refreshPlans = useRefreshPlans();
+  const old = useMemo(() => new Map(oldStock.map((o) => [o.part_id, o])), [oldStock]);
+  const countFirst = useMemo(() => new Set(planLines.filter((l) => l.count_first).map((l) => l.part_id)), [planLines]);
+  const inPlan = useMemo(() => new Set(planLines.filter((l) => l.plan_id === plan).map((l) => l.part_id)), [planLines, plan]);
   const catName = useMemo(() => new Map(categories.map((c) => [c.prefix, c.name])), [categories]);
   const byCode = useMemo(() => new Map(parts.map((p) => [p.part_code.toUpperCase(), p])), [parts]);
 
-  const system = (id: string) => balances.get(id) ?? 0;
+  /** What the ERP believes is there: the old figure until the part is counted, then the ledger. */
+  const system = (id: string) => { const o = old.get(id); return o ? Number(o.quantity) : balances.get(id) ?? 0; };
   const counted = (p: PartRow): number | null => {
     const e = entries[p.id];
     if (!e || e.value.trim() === "") return null;
@@ -156,7 +179,8 @@ const StockReconciliation = () => {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return parts.filter((p) => {
+    const list = parts.filter((p) => {
+      if (view === "old" && (!old.has(p.id) || (plan !== "ALL" && !inPlan.has(p.id)))) return false;
       if (category !== "ALL" && p.category !== category) return false;
       if (q && !p.part_code.toLowerCase().includes(q) && !p.name.toLowerCase().includes(q)) return false;
       const sys = system(p.id);
@@ -165,8 +189,10 @@ const StockReconciliation = () => {
       if (view === "entered" && counted(p) === null) return false;
       return true;
     });
-  }, [parts, search, category, view, balances, entries]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setPage(0), [search, category, view]);
+    // What a plan is waiting for comes first.
+    return view === "old" ? list.sort((a, b) => Number(countFirst.has(b.id)) - Number(countFirst.has(a.id))) : list;
+  }, [parts, search, category, view, plan, balances, entries, old, inPlan, countFirst]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setPage(0), [search, category, view, plan]);
   const pageRows = filtered.slice(page * PAGE, page * PAGE + PAGE);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
 
@@ -175,17 +201,30 @@ const StockReconciliation = () => {
     .map((p) => ({ p, c: counted(p), e: entries[p.id] }))
     .filter((x) => x.c !== null);
   const invalid = lines.filter((x) => Number.isNaN(x.c));
-  const changes = lines.filter((x) => !Number.isNaN(x.c) && (x.c as number) !== system(x.p.id));
-  const missingReason = changes.filter((x) => !x.e?.reason);
-  const openingCount = changes.filter((x) => x.e?.reason === "OPENING_STOCK").length;
+  // The first count of old stock is posted also when it matches: that is what confirms it.
+  const changes = lines.filter((x) => !Number.isNaN(x.c) && (old.has(x.p.id) || (x.c as number) !== system(x.p.id)));
+  const confirms = changes.filter((x) => old.has(x.p.id)), adjusts = changes.filter((x) => !old.has(x.p.id));
+  const missingReason = adjusts.filter((x) => !x.e?.reason);
+  const openingCount = adjusts.filter((x) => x.e?.reason === "OPENING_STOCK").length;
+  /** The shelf holds what the old list says: fill it in for every part shown that is still empty. */
+  const fillOld = () => setEntries((all) => ({ ...all, ...Object.fromEntries(filtered
+    .filter((p) => old.get(p.id)?.known && counted(p) === null)
+    .map((p) => [p.id, { value: String(system(p.id)), unit: "stock", reason: "OPENING_STOCK", remarks: "" } as Entry])) }));
+  const unfilled = view === "old" ? filtered.filter((p) => old.get(p.id)?.known && counted(p) === null).length : 0;
 
   const post = useMutation({
     mutationFn: async () => {
-      const payload = changes.map(({ p, c, e }) => ({
+      const payload = adjusts.map(({ p, c, e }) => ({
         part_id: p.id, counted: c, reason: e?.reason || "OTHER", remarks: e?.remarks || "",
       }));
       // In batches, so a whole store's opening stock goes up without one huge call.
       let posted = 0; let reference = "";
+      const first = confirms.map(({ p, c, e }) => ({ part_id: p.id, counted: c, remarks: e?.remarks || "" }));
+      for (let i = 0; i < first.length; i += 300) {
+        const { data, error } = await (supabase as any).rpc("confirm_old_stock", { p_plant: plantId, p_lines: first.slice(i, i + 300) });
+        if (error) throw new Error(`${error.message}${posted ? ` (${posted} lines were already posted)` : ""}`);
+        posted += data.confirmed; reference = data.reference;
+      }
       for (let i = 0; i < payload.length; i += 300) {
         const { data, error } = await (supabase as any).rpc("post_stock_count", {
           p_plant_id: plantId, p_lines: payload.slice(i, i + 300), p_reference: reference || null,
@@ -203,8 +242,9 @@ const StockReconciliation = () => {
       for (const k of ["stock-count-balances", "inventory", "inventory-reconciliation", "subassembly-positions", "voucher-materials"]) {
         qc.invalidateQueries({ queryKey: [k] });
       }
+      refreshPlans();
       refetchBalances();
-      toast.success(`${posted} stock line${posted === 1 ? "" : "s"} posted · ${reference}`);
+      toast.success(`${posted} count${posted === 1 ? "" : "s"} posted (${reference})`);
       setConfirmOpen(false);
     },
     onError: (e: any) => { toast.error(e?.message ?? "Could not post the count"); setConfirmOpen(false); },
@@ -269,7 +309,7 @@ const StockReconciliation = () => {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Scale className="h-5 w-5" /> Stock Count &amp; Opening Stock
+          <Scale className="h-5 w-5" /> Stock count and opening stock
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -279,8 +319,8 @@ const StockReconciliation = () => {
           Physical Count column in Excel, save it as CSV and upload it.
         </p>
 
-        <div className="flex flex-col lg:flex-row gap-3">
-          <div className="relative flex-1">
+        <div className="flex flex-col flex-wrap lg:flex-row gap-3">
+          <div className="relative flex-1 lg:min-w-[16rem]">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input placeholder="Search part code or name…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8" />
           </div>
@@ -292,14 +332,24 @@ const StockReconciliation = () => {
             </SelectContent>
           </Select>
           <Select value={view} onValueChange={setView}>
-            <SelectTrigger className="lg:w-48"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="lg:w-60" aria-label="Show"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All parts</SelectItem>
+              {(oldStock.length > 0 || view === "old") && <SelectItem value="old">Old stock to confirm ({oldStock.length})</SelectItem>}
               <SelectItem value="zero">No stock yet</SelectItem>
               <SelectItem value="stock">Has stock</SelectItem>
               <SelectItem value="entered">Counted, not posted</SelectItem>
             </SelectContent>
           </Select>
+          {view === "old" && (
+            <Select value={plan} onValueChange={setPlan}>
+              <SelectTrigger className="lg:w-64" aria-label="Plan"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">For all plans</SelectItem>
+                {plans.filter((p) => p.status === "OPEN").map((p) => <SelectItem key={p.id} value={p.id}>{planName(p)}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -311,6 +361,7 @@ const StockReconciliation = () => {
           </Button>
           <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden"
                  onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadSheet(f); e.target.value = ""; }} />
+          {unfilled > 0 && <Button variant="outline" size="sm" onClick={fillOld}>Old figure is right for {plural(unfilled, "part")}</Button>}
           {lines.length > 0 && (
             <Button variant="ghost" size="sm" onClick={() => { if (confirm("Clear everything typed but not posted?")) setEntries({}); }}>
               Clear draft
@@ -335,13 +386,14 @@ const StockReconciliation = () => {
             </TableHeader>
             <TableBody>
               {partsLoading ? (
-                <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">Loading parts…</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="py-8"><Loading className="justify-center">Loading parts…</Loading></TableCell></TableRow>
               ) : pageRows.length === 0 ? (
                 <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">No parts match</TableCell></TableRow>
               ) : pageRows.map((p) => {
                 const e = entries[p.id];
                 const sys = system(p.id);
                 const c = counted(p);
+                const o = old.get(p.id);
                 const diff = c === null || Number.isNaN(c) ? null : c - sys;
                 return (
                   <TableRow key={p.id} className={cn(diff !== null && diff !== 0 && "bg-warning-wash")}>
@@ -349,11 +401,17 @@ const StockReconciliation = () => {
                       <div className="font-mono font-medium">{p.part_code}</div>
                       <div className="text-sm">{p.name}</div>
                       <div className="text-xs text-muted-foreground">{catName.get(p.category ?? "") ?? p.category} · {p.uom ?? "PCS"}</div>
+                      {o && <div className="text-xs font-medium sm:hidden">{o.known ? `Old figure ${num(o.quantity)}` : "Old figure not known"}</div>}
+                      {countFirst.has(p.id) && <div className="text-xs font-medium text-warning">Count this first: a plan looks short of it</div>}
+                      {o?.note && view === "old" && <div className="text-xs text-muted-foreground">{o.note}</div>}
                     </TableCell>
-                    <TableCell className="text-right hidden sm:table-cell whitespace-nowrap">{fmt(sys)} <span className="text-xs text-muted-foreground">{p.uom}</span></TableCell>
+                    <TableCell className="text-right hidden sm:table-cell whitespace-nowrap">
+                      {o && !o.known ? <span className="text-muted-foreground">Not known</span> : <>{fmt(sys)} <span className="text-xs text-muted-foreground">{p.uom}</span></>}
+                      {o && <span className="block text-xs text-warning">{o.known ? "old figure, not counted" : "never counted"}</span>}
+                    </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1.5">
-                        <Input type="number" min={0} step="any" inputMode="decimal" className={cn("w-28", Number.isNaN(c) && "border-destructive")}
+                        <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Count of ${p.part_code}`} className={cn("w-28", Number.isNaN(c) && "border-destructive")}
                                value={e?.value ?? ""} placeholder="Count"
                                onChange={(ev) => set(p, { value: ev.target.value })} />
                         {hasBuyUnit(p) ? (
@@ -372,11 +430,12 @@ const StockReconciliation = () => {
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap font-medium">
                       {diff === null ? <span className="text-muted-foreground">—</span>
-                        : diff === 0 ? <span className="text-muted-foreground">No change</span>
+                        : o && !o.known ? <span className="text-muted-foreground">First count</span>
+                        : diff === 0 ? <span className="text-muted-foreground">{o ? "Matches" : "No change"}</span>
                         : <span className={diff > 0 ? "text-success" : "text-destructive"}>{diff > 0 ? "+" : ""}{fmt(diff)}</span>}
                     </TableCell>
                     <TableCell className="hidden md:table-cell">
-                      {diff !== null && diff !== 0 && (
+                      {o ? diff !== null && <span className="text-sm text-muted-foreground">Old stock confirmed</span> : diff !== null && diff !== 0 && (
                         <Select value={e?.reason || ""} onValueChange={(v) => set(p, { reason: v })}>
                           <SelectTrigger className={cn("w-44", !e?.reason && "border-destructive")}><SelectValue placeholder="Choose reason" /></SelectTrigger>
                           <SelectContent>
@@ -407,18 +466,19 @@ const StockReconciliation = () => {
           </div>
         )}
 
-        <div className="sticky bottom-0 z-10 -mx-6 px-6 py-3 border-t bg-background flex flex-wrap items-center gap-3">
+        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 rounded-b-lg px-5 py-3 border-t bg-card flex flex-wrap items-center gap-3">
           <div className="text-sm">
-            <span className="font-medium">{lines.length}</span> counted ·{" "}
-            <span className="font-medium">{changes.length}</span> change stock
-            {openingCount > 0 && <> · {openingCount} opening</>}
+            <span className="font-medium">{lines.length}</span> counted,{" "}
+            <span className="font-medium">{changes.length}</span> to post
+            {confirms.length > 0 && <>, {confirms.length} old stock</>}
+            {openingCount > 0 && <>, {openingCount} opening</>}
           </div>
           {missingReason.length > 0 && (
             <Badge variant="warning" className="gap-1"><AlertTriangle className="h-3 w-3" /> {missingReason.length} need a reason</Badge>
           )}
           {invalid.length > 0 && <Badge variant="destructive">{invalid.length} not a valid number</Badge>}
           <Button className="ml-auto" disabled={!canPost} onClick={() => setConfirmOpen(true)}>
-            <CheckCircle /> Post {changes.length || ""} line{changes.length === 1 ? "" : "s"}
+            <CheckCircle /> Post {changes.length ? plural(changes.length, "count") : "counts"}
           </Button>
         </div>
 
@@ -428,8 +488,8 @@ const StockReconciliation = () => {
               <AlertDialogTitle>Post this count?</AlertDialogTitle>
               <AlertDialogDescription>
                 {changes.length} part{changes.length === 1 ? "" : "s"} will be set to the counted quantity
-                {openingCount > 0 ? `, ${openingCount} of them as opening stock` : ""}. Parts whose count matches the system
-                are skipped. The adjustment is worked out against the stock at the moment of posting, and every line
+                {openingCount > 0 ? `, ${openingCount} of them as opening stock` : ""}{confirms.length > 0 ? `, ${confirms.length} of them old stock that is confirmed with this` : ""}. Other
+                parts whose count matches the system are skipped. The adjustment is worked out against the stock at the moment of posting, and every line
                 goes into the log book.
               </AlertDialogDescription>
             </AlertDialogHeader>

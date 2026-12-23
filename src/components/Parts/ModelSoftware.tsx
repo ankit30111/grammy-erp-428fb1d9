@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadSoftwareFile, fmtDay, fmtSize, shortSum, useSoftwareInProduction } from "@/hooks/useSoftwareReleases";
+import { Loading } from "@/components/ui/meter";
 
 const db = supabase as any;
 
@@ -36,7 +37,7 @@ export function ModelSoftwarePanel({ partId, isModel }: { partId?: string | null
     <div className="space-y-1.5">
       <span className="text-sm font-medium text-muted-foreground">Software</span>
       {!codes.length ? <p className="text-sm text-muted-foreground">{isModel ? "No brand codes yet." : "—"}</p>
-        : isLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
+        : isLoading ? <Loading />
         : codes.map((c: any) => {
           const s = sw?.get(c.id);
           return (
@@ -100,7 +101,7 @@ function ReleaseHistoryDialog({ codes, onClose }: { codes: { id: string; part_co
           <DialogTitle>Release History</DialogTitle>
           <DialogDescription>Approved software versions and what changed in each. Older files are downloaded in R&amp;D.</DialogDescription>
         </DialogHeader>
-        {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
+        {isLoading ? <Loading />
           : error ? <p className="text-sm text-destructive">{(error as any).message}</p>
           : codes.map((c) => {
             const list = rows.filter((r) => r.part_id === c.id).sort(newest);

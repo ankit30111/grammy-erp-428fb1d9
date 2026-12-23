@@ -9,8 +9,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type Ic, type ModelIc, openDatasheet, useIcCategories, useIcLibrary, useIcMutations, useModelIcs } from "@/hooks/useIcs";
+import { Loading } from "@/components/ui/meter";
 
-const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 
 /**
  * Create or edit one component of the library (an IC, capacitor, resistor…): part number, make,
@@ -166,7 +167,7 @@ export function ModelIcsCard({ modelId, canEdit, compact }: { modelId?: string |
           {canEdit && <Button size="sm" variant="outline" onClick={() => setAdding({ alternateFor: null })}><Plus className="mr-1 h-4 w-4" /> Add IC</Button>}
         </div>
       </div>
-      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !mains.length ? (
+      {isLoading ? <Loading /> : !mains.length ? (
         <p className="text-sm text-muted-foreground">No ICs recorded yet.{canEdit ? "" : " R&D adds them on the model."}</p>
       ) : (
         <div className="overflow-x-auto rounded-md border">

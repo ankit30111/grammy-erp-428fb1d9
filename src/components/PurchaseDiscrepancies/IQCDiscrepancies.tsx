@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useState } from "react";
 import IQCDiscrepancyActionDialog from "./IQCDiscrepancyActionDialog";
+import { Loading } from "@/components/ui/meter";
 
 const IQCDiscrepancies = () => {
   const [selectedDiscrepancy, setSelectedDiscrepancy] = useState<any>(null);
@@ -70,9 +71,7 @@ const IQCDiscrepancies = () => {
   if (isLoading) {
     return (
       <Card>
-        <CardContent className="text-center py-8">
-          <div className="text-muted-foreground">Loading IQC discrepancies...</div>
-        </CardContent>
+        <CardContent className="p-0"><Loading className="justify-center py-10">Loading IQC discrepancies…</Loading></CardContent>
       </Card>
     );
   }

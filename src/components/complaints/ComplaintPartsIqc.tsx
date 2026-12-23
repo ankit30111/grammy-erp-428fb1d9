@@ -14,11 +14,15 @@ import {
   PART_STATUS, VERDICTS, ageDays, causeLabel, fmtDate, openComplaintDoc, uploadComplaintDoc,
   useCanHandleComplaints, useComplaintMutations, useComplaintPartsForIqc,
 } from "@/hooks/useComplaints";
+import { Segmented } from "@/components/ui/segmented";
+import { RecordNav } from "@/components/shell/RecordNav";
+import { useSafeClose } from "@/hooks/useSafeClose";
+import { showRow } from "@/lib/showRow";
 import { cn } from "@/lib/utils";
 
 const db = supabase as any;
 // A closed part is read-only but must stay easy to read, so disabled fields keep full contrast.
-const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm disabled:cursor-default disabled:opacity-100";
+const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm disabled:cursor-default disabled:opacity-100";
 
 /**
  * IQC's side of a complaint: each faulty part OQC sent is checked here —
@@ -36,12 +40,7 @@ export function ComplaintPartsIqc() {
     <Card>
       <CardContent className="space-y-3 pt-6">
         <div className="flex items-center gap-2">
-          <div className="flex rounded-md border p-0.5 text-sm">
-            {([["open", "To analyse"], ["all", "All"]] as const).map(([k, l]) => (
-              <button key={k} type="button" onClick={() => setShow(k)}
-                      className={cn("rounded px-3 py-1", show === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>{l}</button>
-            ))}
-          </div>
+          <Segmented label="Parts to show" value={show} onChange={setShow} options={[["open", "To analyse"], ["all", "All"]]} />
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">{rows.length} part{rows.length === 1 ? "" : "s"}</span>
         </div>
         <div className="overflow-x-auto rounded-md border">
@@ -60,7 +59,7 @@ export function ComplaintPartsIqc() {
               {isLoading ? <TableSkeleton columns={6} rows={3} />
                 : !rows.length ? <TableEmpty columns={6} message="Nothing to analyse" hint="OQC sends faulty parts here from a complaint." />
                 : rows.map((p: any) => (
-                  <TableRow key={p.id} className="cursor-pointer" onClick={() => setOpenId(p.id)}>
+                  <TableRow key={p.id} data-row={p.id} className="cursor-pointer" onClick={() => setOpenId(p.id)}>
                     <TableCell className="whitespace-nowrap">
                       <div className="font-mono text-sm">{p.complaint?.complaint_number}</div>
                       <div className="text-xs text-muted-foreground">{p.complaint?.customer?.name} · {p.complaint?.product?.part_code}</div>
@@ -76,12 +75,24 @@ export function ComplaintPartsIqc() {
           </Table>
         </div>
       </CardContent>
-      {current && <PartAnalysisDialog part={current} onClose={() => setOpenId(null)} />}
+      {current && <PartAnalysisDialog part={current} ids={rows.map((r: any) => r.id)} onGo={setOpenId} onClose={() => { showRow(current.id); setOpenId(null); }} />}
     </Card>
   );
 }
 
-export function PartAnalysisDialog({ part: p, onClose }: { part: any; onClose: () => void }) {
+/** One faulty part. The list it was opened from gives the arrows their order. */
+export function PartAnalysisDialog({ part, ids = [], onGo, onClose }: { part: any; ids?: string[]; onGo?: (id: string) => void; onClose: () => void }) {
+  const [typed, setTyped] = useState(false), close = useSafeClose(typed, onClose);
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent nav={onGo && <RecordNav ids={ids} current={part.id} noun="part" unsaved={typed} onGo={(id) => { setTyped(false); onGo(id); }} />} onInput={() => setTyped(true)} className="max-h-[92vh] w-[min(96vw,900px)] max-w-none">
+        <PartAnalysis key={part.id} part={part} onClose={onClose} onSaved={() => setTyped(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PartAnalysis({ part: p, onClose, onSaved }: { part: any; onClose: () => void; onSaved: () => void }) {
   const canEdit = useCanHandleComplaints() && p.status !== "CLOSED";
   const m = useComplaintMutations();
   const primaryVendor = (p.part?.part_vendors ?? []).find((v: any) => v.is_primary)?.vendor_id ?? null;
@@ -107,7 +118,7 @@ export function PartAnalysisDialog({ part: p, onClose }: { part: any; onClose: (
       id: p.id, complaintId: p.complaint?.id,
       verdict: f.verdict || null, vendor_id: f.vendor_id || null, root_cause: f.root_cause.trim() || null, analysis: f.analysis.trim() || null,
       ...(status ? { status } : {}),
-    }, { onSuccess: () => { toast.success(status === "CLOSED" ? "Part closed" : "Saved"); if (status) onClose(); } });
+    }, { onSuccess: () => { onSaved(); toast.success(status === "CLOSED" ? "Part closed" : "Saved"); if (status) onClose(); } });
 
   const upload = async (kind: "rca" | "capa", file: File) => {
     setBusy(kind);
@@ -134,8 +145,7 @@ export function PartAnalysisDialog({ part: p, onClose }: { part: any; onClose: (
   };
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] w-[min(96vw,900px)] max-w-none overflow-y-auto">
+    <>
         <DialogHeader>
           <DialogTitle><span className="font-mono">{p.part?.part_code}</span> {p.part?.name}</DialogTitle>
           <DialogDescription>
@@ -182,7 +192,6 @@ export function PartAnalysisDialog({ part: p, onClose }: { part: any; onClose: (
             <Button disabled={!f.verdict || !f.root_cause.trim()} onClick={() => save("CLOSED")}>Close part</Button>
           </div>
         ) : p.status === "CLOSED" && <p className="text-sm text-muted-foreground">Closed {fmtDate(p.closed_at)}.</p>}
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }

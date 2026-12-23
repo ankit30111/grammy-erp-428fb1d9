@@ -1,11 +1,12 @@
 
 import { useCallback, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Ban, Plus, Edit, RotateCcw, Trash2, Search, X } from "lucide-react";
+import { Ban, ClipboardList, Edit, FileCheck2, RotateCcw, Trash2, Search, X } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { 
@@ -15,53 +16,33 @@ import {
   SelectTrigger, 
   SelectValue 
 } from "@/components/ui/select";
-import { format, addMonths } from "date-fns";
-import { useCustomers } from "@/hooks/useCustomers";
-import { useFinishedGoodParts } from "@/hooks/useProducts";
-import { useProjections, useCreateProjection, useDeleteProjection, useUpdateProjection } from "@/hooks/useProjections";
+import { format } from "date-fns";
+import { useAuth } from "@/contexts/AuthContext";
+import { useCustomerPos } from "@/hooks/useCustomerPos";
+import { usePlans } from "@/hooks/usePlans";
+import { useProjections, useDeleteProjection, useUpdateProjection } from "@/hooks/useProjections";
 import { EditProjectionDialog } from "@/components/Projections/EditProjectionDialog";
-import { ProjectionGrid } from "@/components/Projections/ProjectionGrid";
+import { ForecastForm } from "@/components/Projections/ForecastForm";
+import { Confirmed, ProjectionGrid } from "@/components/Projections/ProjectionGrid";
+import { CustomerPoForm, useCanPlanSales } from "@/components/Projections/CustomerPos";
+import { PlanForm } from "@/components/Plans/PlanForm";
+import { Segmented } from "@/components/ui/segmented";
 import { useBrands, usePartCategories } from "@/hooks/usePartCategories";
+import { Loading } from "@/components/ui/meter";
 
 const ALL = "all";
 type Filters = { brand: string; category: string; month: string; customer: string; search: string };
 const NO_FILTERS: Filters = { brand: ALL, category: ALL, month: ALL, customer: ALL, search: "" };
 
-// Generate the next 12 months
-const generateMonths = () => {
-  const months = [];
-  const today = new Date();
-  
-  for (let i = 0; i < 12; i++) {
-    const date = addMonths(today, i);
-    const monthYear = format(date, "MMM yyyy");
-    const value = format(date, "yyyy-MM");
-    months.push({ label: monthYear, value });
-  }
-  
-  return months;
-};
-
-const months = generateMonths();
-
 const Projection = () => {
-  const [newProjection, setNewProjection] = useState({
-    customer_id: "",
-    part_id: "",
-    quantity: "",
-    month: "",
-  });
   const [editingProjection, setEditingProjection] = useState<any>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const { toast } = useToast();
 
   // Fetch data from database
-  const { data: customers, isLoading: customersLoading } = useCustomers();
-  const { data: products, isLoading: productsLoading } = useFinishedGoodParts();
   const { data: projections, isLoading: projectionsLoading } = useProjections();
   const { categories } = usePartCategories();
   const { brands } = useBrands();
-  const createProjection = useCreateProjection();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [view, setView] = useState<"grid" | "list">("grid");
   const setFilter = (key: keyof Filters, value: string) => setFilters((f) => ({ ...f, [key]: value }));
@@ -98,67 +79,30 @@ const Projection = () => {
   // A cancelled projection stays in the list and counts for nothing.
   const active = useMemo(() => shown.filter((r) => r.status !== "CANCELLED"), [shown]);
   const shownQty = active.reduce((n, r) => n + (Number(r.quantity) || 0), 0);
+  // What customers have confirmed, and what is already in a production plan, for the same filters.
+  const { data: customerPos = [] } = useCustomerPos(), { data: plans = [] } = usePlans();
+  const confirmed = useMemo<Confirmed[]>(() => {
+    const q = filters.search.trim().toLowerCase();
+    return customerPos.filter((po) => po.status === "OPEN" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
+      .filter((l) => l.parts && (filters.brand === ALL || l.parts.brand === filters.brand) && (filters.category === ALL || l.parts.category === filters.category)
+        && (filters.month === ALL || l.due_on.startsWith(filters.month)) && (!q || `${l.parts.part_code} ${l.parts.name}`.toLowerCase().includes(q)))
+      .map((l) => ({ part: { ...l.parts!, id: l.part_id }, month: l.due_on.slice(0, 7), quantity: Number(l.quantity), customer: { id: po.customer_id, name: po.customers?.name ?? "" } })));
+  }, [customerPos, filters]);
+  const inPlans = useMemo(() => {
+    const by = new Map<string, number>();
+    for (const p of plans) if (p.status === "OPEN") by.set(p.part_id, (by.get(p.part_id) ?? 0) + Number(p.quantity));
+    return by;
+  }, [plans]);
+  const { canAccessModule } = useAuth() as any;
+  const can = { edit: canAccessModule("planning"), logPo: useCanPlanSales(), plan: canAccessModule("planning") || canAccessModule("purchase") };
+  const [po, setPo] = useState<{ customer_id: string; part_id: string; quantity: number } | null>(null);
+  const [plan, setPlan] = useState<{ part: string; qty: number; date: string } | null>(null);
   const deleteProjection = useDeleteProjection();
   const updateProjection = useUpdateProjection();
   const setCancelled = (p: any, cancel: boolean) => updateProjection.mutate({ id: p.id, updates: { status: cancel ? "CANCELLED" : "NEW" } }, {
     onSuccess: () => toast({ title: cancel ? "Projection cancelled" : "Projection is back", description: `${p.parts?.part_code} for ${p.customers?.name}, ${formatMonth(p.month)}` }),
     onError: (e: any) => toast({ title: "That could not be saved", description: e?.message, variant: "destructive" }),
   });
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setNewProjection((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  const handleSelectChange = (name: string, value: string) => {
-    setNewProjection((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  const handleAddProjection = async () => {
-    // Validate inputs
-    if (!newProjection.customer_id || !newProjection.part_id || !newProjection.quantity || !newProjection.month) {
-      toast({
-        title: "Missing fields",
-        description: "Please fill in all required fields",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    try {
-      await createProjection.mutateAsync({
-        customer_id: newProjection.customer_id,
-        part_id: newProjection.part_id,
-        quantity: parseInt(newProjection.quantity),
-        month: `${newProjection.month}-01`,
-      });
-
-      // Reset form
-      setNewProjection({
-        customer_id: "",
-        part_id: "",
-        quantity: "",
-        month: "",
-      });
-
-      toast({
-        title: "Projection added",
-        description: "New customer projection has been added successfully",
-      });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to add projection. Please try again.",
-        variant: "destructive",
-      });
-    }
-  };
 
   const handleEditProjection = (projection: any) => {
     setEditingProjection(projection);
@@ -196,120 +140,21 @@ const Projection = () => {
 
   return (
     <DashboardLayout>
-      <PageHeader title="Projections" />
-      <div className="grid gap-4 pt-4 md:gap-6">
-
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Plus size={20} className="text-primary" />
-              Add New Projection
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div>
-                <label htmlFor="customer" className="text-sm font-medium mb-1 block">
-                  Customer
-                </label>
-                <Select
-                  value={newProjection.customer_id}
-                  onValueChange={(value) => handleSelectChange("customer_id", value)}
-                  disabled={customersLoading}
-                >
-                  <SelectTrigger id="customer">
-                    <SelectValue placeholder={customersLoading ? "Loading..." : "Select customer"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {customers?.map((customer) => (
-                      <SelectItem key={customer.id} value={customer.id}>
-                        {customer.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label htmlFor="product" className="text-sm font-medium mb-1 block">
-                  Finished Good
-                </label>
-                <Select
-                  value={newProjection.part_id}
-                  onValueChange={(value) => handleSelectChange("part_id", value)}
-                  disabled={productsLoading}
-                >
-                  <SelectTrigger id="product">
-                    <SelectValue placeholder={productsLoading ? "Loading..." : "Select finished good"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {products?.map((product) => (
-                      <SelectItem key={product.id} value={product.id}>
-                        {product.part_code} — {product.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label htmlFor="quantity" className="text-sm font-medium mb-1 block">
-                  Quantity
-                </label>
-                <Input
-                  id="quantity"
-                  name="quantity"
-                  type="number"
-                  min="1"
-                  value={newProjection.quantity}
-                  onChange={handleInputChange}
-                  placeholder="Required quantity"
-                />
-              </div>
-              <div>
-                <label htmlFor="deliveryMonth" className="text-sm font-medium mb-1 block">
-                  Delivery Month
-                </label>
-                <Select
-                  value={newProjection.month}
-                  onValueChange={(value) => handleSelectChange("month", value)}
-                >
-                  <SelectTrigger id="deliveryMonth">
-                    <SelectValue placeholder="Select month" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {months.map((month) => (
-                      <SelectItem key={month.value} value={month.value}>
-                        {month.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="md:col-span-2 lg:col-span-4 flex justify-end mt-2">
-                <Button 
-                  onClick={handleAddProjection}
-                  disabled={createProjection.isPending}
-                >
-                  {createProjection.isPending ? "Adding..." : "Add Projection"}
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      <PageHeader title="Projections" actions={
+        <>
+          <Button variant="outline" asChild><Link to="/customer-pos"><FileCheck2 className="h-4 w-4" /> Customer POs</Link></Button>
+          <Button variant="outline" asChild><Link to="/plans"><ClipboardList className="h-4 w-4" /> Production plans</Link></Button>
+        </>
+      } />
+      <div className="grid gap-4 md:gap-6">
+        {can.edit && <ForecastForm />}
 
         <Card>
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-3">
-                <CardTitle>Current Projections</CardTitle>
-                <div className="pill-tabs w-auto" role="tablist" aria-label="View">
-                  {(["grid", "list"] as const).map((v) => (
-                    <button key={v} type="button" role="tab" aria-selected={view === v}
-                      className={`pill-tab ${view === v ? "active" : ""}`} onClick={() => setView(v)}>
-                      {v === "grid" ? "Model × month" : "List"}
-                    </button>
-                  ))}
-                </div>
+                <CardTitle>Current projections</CardTitle>
+                <Segmented label="View" value={view} onChange={setView} options={[["grid", "Model × month"], ["list", "List"]]} />
               </div>
               {!projectionsLoading && (
                 <span className="text-sm text-muted-foreground">
@@ -356,11 +201,13 @@ const Projection = () => {
               </Button>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
             {projectionsLoading ? (
-              <div className="text-center py-4">Loading projections...</div>
-            ) : view === "grid" && active.length > 0 ? (
-              <ProjectionGrid rows={active} brandName={brandName}
+              <Loading className="justify-center py-4">Loading projections…</Loading>
+            ) : view === "grid" && (active.length > 0 || confirmed.length > 0) ? (
+              <ProjectionGrid rows={active} confirmed={confirmed} inPlans={inPlans} brandName={brandName} can={can}
+                onLogPo={(part_id, customer_id, quantity) => setPo({ part_id, customer_id, quantity })}
+                onPlan={(part, month, qty) => setPlan({ part, qty, date: month > format(new Date(), "yyyy-MM") ? `${month}-01` : "" })}
                 onOpen={(partCode, month) => { setFilters({ ...NO_FILTERS, search: partCode, month }); setView("list"); }} />
             ) : (
               <div className="overflow-x-auto">
@@ -474,6 +321,8 @@ const Projection = () => {
             setEditingProjection(null);
           }}
         />
+        {po && <CustomerPoForm preset={po} onClose={() => setPo(null)} />}
+        {plan && <PlanForm preset={plan} onClose={() => setPlan(null)} />}
       </div>
     </DashboardLayout>
   );

@@ -11,24 +11,6 @@ export type PoStatus =
   | "RECEIVED"
   | "CANCELLED";
 
-export interface NewPurchaseOrder {
-  vendor_id: string;
-  notes?: string;
-  po_date?: string;
-  currency?: string;
-  projection_id?: string | null;
-  is_import?: boolean;
-  origin_country?: string | null;
-  promised_loading_date?: string | null;
-  promised_delivery_date?: string | null;
-  status?: PoStatus;
-  items: {
-    part_id: string;
-    quantity: number;
-    unit_price: number;
-  }[];
-}
-
 export const usePurchaseOrders = () => {
   const plantId = usePlantId();
   return useQuery({
@@ -60,76 +42,6 @@ export const usePurchaseOrders = () => {
           pending_quantity: item.closed_at ? 0 : Math.max(0, Number(item.quantity || 0) - Number(item.received_quantity || 0)),
         })),
       }));
-    },
-  });
-};
-
-export const useCreatePurchaseOrder = () => {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const plantId = usePlantId();
-
-  return useMutation({
-    mutationFn: async (orderData: NewPurchaseOrder) => {
-      if (!plantId) throw new Error("No active plant selected");
-
-      // po_number and total_amount are set by the database.
-      const { data: poData, error: poError } = await supabase
-        .from("purchase_orders")
-        .insert({
-          po_number: "",
-          plant_id: plantId,
-          vendor_id: orderData.vendor_id,
-          projection_id: orderData.projection_id ?? null,
-          // A PO goes for approval the moment it is created. DRAFT was a state
-          // only a button could get it out of, so forgetting the button looked
-          // exactly like deciding not to send it, and nobody chases a draft.
-          status: orderData.status || "PENDING_APPROVAL",
-          notes: orderData.notes ?? null,
-          currency: orderData.currency ?? "INR",
-          po_date: orderData.po_date ?? new Date().toISOString().slice(0, 10),
-          is_import: orderData.is_import ?? false,
-          origin_country: orderData.origin_country ?? null,
-          promised_loading_date: orderData.promised_loading_date ?? null,
-          promised_delivery_date: orderData.promised_delivery_date ?? null,
-        })
-        .select()
-        .single();
-
-      if (poError) throw poError;
-
-      const { data: insertedItems, error: itemsError } = await supabase
-        .from("purchase_order_items")
-        .insert(
-          orderData.items.map((item) => ({
-            purchase_order_id: poData.id,
-            part_id: item.part_id,
-            quantity: item.quantity,
-            unit_price: item.unit_price,
-          })),
-        )
-        .select("id, part_id");
-
-      if (itemsError) throw itemsError;
-      return poData;
-    },
-    onSuccess: (poData: any) => {
-      queryClient.invalidateQueries({ queryKey: ["purchase_orders"] });
-      queryClient.invalidateQueries({ queryKey: ["materials-for-po"] });
-      queryClient.invalidateQueries({ queryKey: ["shortages"] });
-
-      toast({
-        title: "Purchase order created",
-        description: poData?.po_number ? `Purchase order ${poData.po_number} created` : "Purchase order created",
-      });
-    },
-    onError: (error: any) => {
-      console.error("Error creating PO:", error);
-      toast({
-        title: "Could not create the purchase order",
-        description: error?.message || "Please try again",
-        variant: "destructive",
-      });
     },
   });
 };

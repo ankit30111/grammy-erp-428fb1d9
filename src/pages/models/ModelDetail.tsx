@@ -16,14 +16,19 @@ import { BaseSoftwareCard, BrandSoftwarePanel, BrandSoftwareSummary } from "@/co
 import { ModelIcsCard } from "@/components/PLM/ModelIcs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useBrands } from "@/hooks/usePartCategories";
-import { type BrandRow, type ModelVersionRow, latestReleased, useModel, useModelMutations, versionCmp } from "@/hooks/useModels";
+import { type BrandRow, type ModelVersionRow, latestReleased, useModel, useModelMutations, useModels, versionCmp } from "@/hooks/useModels";
+import { useListNav } from "@/hooks/useListNav";
+import { RecordNav } from "@/components/shell/RecordNav";
 import { cn } from "@/lib/utils";
+import { Loading } from "@/components/ui/meter";
 
-const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 rounded-md border border-input bg-card px-2 text-sm";
 const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
 
-const ModelDetail = () => {
-  const { code } = useParams();
+/** A page of its own for every model: what was opened for one model never stays on the next one. */
+const ModelDetail = () => { const { code } = useParams(); return <ModelPage key={code} code={code} />; };
+
+function ModelPage({ code }: { code?: string }) {
   const { data, isLoading } = useModel(code);
   const { canEditMasters, canApprove } = usePermissions();
   const canEdit = canEditMasters || canApprove;
@@ -31,18 +36,23 @@ const ModelDetail = () => {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
 
-  if (isLoading) return <DashboardLayout><p className="text-muted-foreground">Loading…</p></DashboardLayout>;
+  const { data: list } = useModels();
+  const { ids, go } = useListNav((c) => `/models/${encodeURIComponent(c)}`, (list?.models ?? []).map((x) => x.part_code), code);
+  const nav = code && <RecordNav ids={ids} current={code} onGo={go} noun="model" />;
+
+  // The header stays while the next model loads, so the arrows can be pressed again at once.
+  if (isLoading) return <DashboardLayout><PageHeader title={code ?? "Model"} breadcrumb={[{ label: "Models", to: "/models" }, { label: code ?? "" }]} actions={<>{nav}</>} /><Loading /></DashboardLayout>;
   if (!data) return <DashboardLayout><p>No model {code}. <Link className="underline" to="/models">All models</Link></p></DashboardLayout>;
   const { model } = data;
 
   return (
     <DashboardLayout>
       <PageHeader
-        title={`${model.part_code} — ${model.name}`}
+        title={`${model.part_code} ${model.name}`}
         breadcrumb={[{ label: "Models", to: "/models" }, { label: model.part_code }]}
-        actions={canEdit && (
-          <Button variant="outline" size="sm" onClick={() => { setName(model.name); setRenaming(true); }}><Pencil /> Rename</Button>
-        )}
+        actions={<>{nav}{canEdit && (
+          <Button variant="outline" onClick={() => { setName(model.name); setRenaming(true); }}><Pencil /> Rename</Button>
+        )}</>}
       />
       <ModelWorkspace code={model.part_code} />
       <Dialog open={renaming} onOpenChange={setRenaming}>
@@ -57,7 +67,7 @@ const ModelDetail = () => {
       </Dialog>
     </DashboardLayout>
   );
-};
+}
 
 /**
  * A model's version history (each version's BOM as a tree, read only) and its
@@ -72,7 +82,7 @@ export function ModelWorkspace({ code, fromRnd }: { code: string; fromRnd?: bool
   const [addBrand, setAddBrand] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
 
-  if (isLoading) return <p className="text-muted-foreground">Loading…</p>;
+  if (isLoading) return <Loading />;
   if (!data) return <p className="text-sm text-muted-foreground">No model {code}.</p>;
   const { model, versions, brands } = data;
   const rel = latestReleased(versions);

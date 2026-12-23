@@ -7,7 +7,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { TabBar } from "@/components/shell/TabBar";
+import { RecordNav } from "@/components/shell/RecordNav";
 import { useEcnMutations } from "@/hooks/useEcns";
+import { useListNav } from "@/hooks/useListNav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,8 +34,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ModelWorkspace } from "@/pages/models/ModelDetail";
 import { CrsTab } from "@/components/PLM/CrsTab";
+import { Loading } from "@/components/ui/meter";
 
-const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 rounded-md border border-input bg-card px-2 text-sm";
 const HOW: Record<string, string> = {
   AUTO: "passed by itself", RECORDED: "recorded", MANAGEMENT: "released by Management",
   OVERRIDE: "released by Management without the gate", IMPORTED: "from the PLM tracker",
@@ -73,8 +76,10 @@ const Metric = ({ label, value, hint, bad }: { label: string; value: string; hin
   </div>
 );
 
-const PLMProduct = () => {
-  const { code } = useParams();
+/** A page of its own for every product: what was typed for one product never stays on the next one. */
+const PLMProduct = () => { const { code } = useParams(); return <ProductPage key={code} code={code} />; };
+
+function ProductPage({ code }: { code?: string }) {
   const [params, setParams] = useSearchParams();
   const { data, isLoading } = usePlmProduct(code);
   const { data: all } = usePlmProducts();
@@ -85,8 +90,13 @@ const PLMProduct = () => {
   // Software now lives under Versions & brands (old links: ?tab=software)
   const tab = params.get("tab") === "software" ? "versions" : params.get("tab") ?? "stages";
   const [viewStage, setViewStage] = useState<number | null>(null);
+  const [typed, setTyped] = useState(false);
 
-  if (isLoading) return <DashboardLayout><p className="text-muted-foreground">Loading…</p></DashboardLayout>;
+  const { ids, go } = useListNav((c) => `/rnd/products/${encodeURIComponent(c)}${tab === "stages" ? "" : `?tab=${tab}`}`, (all?.products ?? []).map((x) => x.product_code), code);
+  const nav = code && <RecordNav ids={ids} current={code} onGo={go} noun="product" unsaved={typed && tab === "details"} />;
+
+  // The header stays while the next product loads, so the arrows can be pressed again at once.
+  if (isLoading) return <DashboardLayout><PageHeader title={code ?? "Product"} breadcrumb={[{ label: "R&D", to: "/rnd" }, { label: code ?? "" }]} actions={<>{nav}</>} /><Loading /></DashboardLayout>;
   if (!data) return <DashboardLayout><p>Product {code} not found. <Link className="underline" to="/rnd">Back to R&amp;D</Link></p></DashboardLayout>;
 
   const { product: p, metrics: mx } = data;
@@ -99,10 +109,10 @@ const PLMProduct = () => {
   return (
     <DashboardLayout>
       <PageHeader
-        title={`${p.product_code} · ${p.name}`}
+        title={`${p.product_code} ${p.name}`}
         breadcrumb={[{ label: "R&D", to: "/rnd" }, { label: p.product_code }]}
         meta={<span>{p.client ?? "Grammy"}{p.category ? ` · ${p.category}` : ""}{p.business_model ? ` · ${p.business_model}` : ""}</span>}
-        actions={canApprove && p.stage < 6 && <OverrideButton onRelease={(reason) => m.releaseOverride.mutate({ product: p.id, reason })} />}
+        actions={<>{nav}{canApprove && p.stage < 6 && <OverrideButton onRelease={(reason) => m.releaseOverride.mutate({ product: p.id, reason })} />}</>}
       />
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -188,11 +198,11 @@ const PLMProduct = () => {
         {tab === "tests" && <TestsView data={data} canEdit={canEdit} upload={upload} m={m} products={products} />}
         {tab === "issues" && <IssuesView data={data} canEdit={canEdit} m={m} />}
         {tab === "crs" && <CrsTab data={data} canEdit={canEdit} />}
-        {tab === "details" && <DetailsView data={data} canEdit={canEdit} m={m} products={products} />}
+        {tab === "details" && <div onInput={() => setTyped(true)}><DetailsView data={data} canEdit={canEdit} m={m} products={products} onSaved={() => setTyped(false)} /></div>}
       </div>
     </DashboardLayout>
   );
-};
+}
 
 function OverrideButton({ onRelease }: { onRelease: (reason: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -627,7 +637,7 @@ function IssuesView({ data, canEdit, m }: any) {
 
 /* ---------------------------------------------------------------- details */
 
-function DetailsView({ data, canEdit, m, products }: any) {
+function DetailsView({ data, canEdit, m, products, onSaved }: any) {
   const { product: p } = data;
   const [f, setF] = useState({ ...p, target_cost: p.target_cost ?? "" });
   const { names, customers } = useClientNames(products);
@@ -642,12 +652,12 @@ function DetailsView({ data, canEdit, m, products }: any) {
       business_model: f.business_model || null, priority: f.priority, status: f.status,
       start_date: f.start_date || null, target_launch: f.target_launch || null,
       target_cost: f.target_cost === "" ? null : Number(f.target_cost), notes: f.notes || null,
-    });
+    }, { onSuccess: onSaved });
   };
   const field = (id: string, label: string, el: JSX.Element) => (
     <div className="space-y-1"><Label htmlFor={id}>{label}</Label>{el}</div>
   );
-  const full = "h-10 w-full rounded-md border border-input bg-background px-2 text-sm";
+  const full = "h-10 w-full rounded-md border border-input bg-card px-2 text-sm";
   return (
     <Card>
       <CardContent className="pt-5 space-y-4">

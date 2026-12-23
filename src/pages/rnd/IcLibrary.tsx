@@ -11,8 +11,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { IcForm } from "@/components/PLM/ModelIcs";
 import { type IcWithUse, openDatasheet, useIcCategories, useIcLibrary } from "@/hooks/useIcs";
 import { usePermissions } from "@/hooks/usePermissions";
+import { Loading } from "@/components/ui/meter";
 
-const sel = "h-10 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-10 rounded-md border border-input bg-card px-2 text-sm";
 
 /**
  * Every IC Grammy uses: number, manufacturer, category, datasheet, and the products (models) it is
@@ -62,7 +63,7 @@ export default function IcLibrary() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? <TableRow><TableCell colSpan={5} className="text-muted-foreground">Loading…</TableCell></TableRow>
+                {isLoading ? <TableRow><TableCell colSpan={5} className="py-8"><Loading className="justify-center" /></TableCell></TableRow>
                   : !shown.length ? <TableRow><TableCell colSpan={5} className="py-6 text-center text-muted-foreground">{ics.length ? "Nothing matches." : "No components yet. Add them here, on a product in R&D, or on a PCB."}</TableCell></TableRow>
                   : shown.map((ic) => {
                     const mains = ic.uses.filter((u) => !u.alternate_of && u.model);

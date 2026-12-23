@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Package, AlertTriangle, CheckCircle } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { KIT_STATUS, KIT_STATUS_LABELS, kitStatusVariant, type KitStatus } from "@/constants/kitStatus";
+import { Loading } from "@/components/ui/meter";
 
 /**
  * Production counts what actually arrived in a kit.
@@ -264,9 +265,7 @@ const KitVerification = () => {
 
   if (isLoading) {
     return (
-      <div className="py-12 text-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto" />
-      </div>
+      <Loading className="justify-center py-12" />
     );
   }
 

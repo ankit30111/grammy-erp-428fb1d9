@@ -3,6 +3,5 @@
 export { 
   useInventory, 
   useRealTimeInventory,
-  useInventoryMutations,
-  useManualInventorySync
+  useInventoryMutations
 } from './inventory';

@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { fetchStockBalanceRows, getStockLocationId, postStockMovement } from "@/utils/stockLedger";
 import { isPermissionError, formatPermissionMessage, describeError } from "@/lib/permissions";
 import { AccessDenied } from "@/components/Auth/AccessDenied";
+import { Loading } from "@/components/ui/meter";
 
 interface SendingQuantities {
   [requestId: string]: number;
@@ -295,11 +296,7 @@ const MaterialRequestsTab = memo(() => {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-center">
-          <p className="text-muted-foreground">Loading material requests...</p>
-        </div>
-      </div>
+      <Loading className="justify-center py-10">Loading material requests…</Loading>
     );
   }
 

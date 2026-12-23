@@ -6,9 +6,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAsked } from "@/hooks/useAsked";
 import { useTeamTasks, type TaskStatus, type TeamTask } from "@/hooks/useTeamTasks";
 import { AddSubTask } from "./SubTasks";
 import { STATUS_LABEL, TaskDialog } from "./TaskDialog";
+import { Loading } from "@/components/ui/meter";
 
 const ORDER: TaskStatus[] = ["OPEN", "IN_PROGRESS", "CLOSED"];
 const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -45,6 +47,12 @@ export function TeamTasks() {
   const [editing, setEditing] = useState<TeamTask | "new" | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
 
+  useAsked("open", (id) => {
+    const task = tasks.find((t) => t.id === id);
+    if (task) setEditing(task); else toast.error("That task is not in your list.");
+  }, !isLoading);
+  useAsked("new", () => setEditing("new"), isHead);
+
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const stepsOf = (id: string) => tasks.filter((t) => t.parent_id === id);
   /** A sub-task is shown inside its task; on its own only to a person who cannot see the task. */
@@ -67,6 +75,9 @@ export function TeamTasks() {
       toast.success(next.length ? `Closed. Next: ${next.join(", ")}` : "Task closed", { action: { label: "Undo", onClick: () => progress.mutate({ id: t.id, status: t.status }) } });
     },
   });
+  // The arrows in the window go through the tasks of this list, or through the steps of the same task.
+  const around = !editing || editing === "new" ? [] : (editing.parent_id && byId.has(editing.parent_id) ? inOrder(stepsOf(editing.parent_id)) : rows).map((t) => t.id);
+  const goTo = (id: string) => setEditing(byId.get(id) ?? null);
   const copy = async () => {
     if (!chosen) return;
     try { await navigator.clipboard.writeText(whatsapp(chosen, tasks.filter((t) => t.assignee_name === chosen && t.status !== "CLOSED" && !t.waiting).sort(byDue))); toast.success("Copied. Paste it in WhatsApp."); }
@@ -135,7 +146,7 @@ export function TeamTasks() {
           </div>
         )}
 
-        {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
+        {isLoading ? <Loading />
           : error ? <p className="text-sm text-destructive">{(error as any).message}</p>
           : !rows.length ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-success" /> No open tasks.</p>
           : (
@@ -160,12 +171,13 @@ export function TeamTasks() {
 
       {editing && (
         <TaskDialog
-          key={editing === "new" ? "new" : editing.id}
+          ids={around} onGo={goTo}
           task={editing === "new" ? null : editing} people={people} full={editing === "new" ? isHead : canChange(editing)} saving={save.isPending || progress.isPending || remove.isPending}
           steps={editing !== "new" && editing.parent_id && canChange(editing) ? inOrder(stepsOf(editing.parent_id)).filter((s) => s.id !== editing.id) : undefined}
           onClose={() => setEditing(null)}
-          onSave={(draft) => {
-            const close = { onSuccess: () => setEditing(null) };
+          onSave={(draft, andNext) => {
+            const next = andNext && editing !== "new" ? around[around.indexOf(editing.id) + 1] : undefined;
+            const close = { onSuccess: () => { if (next) { toast.success("Saved"); goTo(next); } else setEditing(null); } };
             if (editing === "new" || canChange(editing)) save.mutate({ ...draft, remarks: draft.remarks || null, id: editing === "new" ? undefined : editing.id }, close);
             else progress.mutate({ id: editing.id, status: draft.status, remarks: draft.remarks ?? "" }, close);
           }}

@@ -14,7 +14,7 @@ const Card = React.forwardRef<
       // literal, so the same card reads correctly in both themes - and the
       // production voucher list in Store, which looked transparent, was a panel
       // that had never been given a surface at all.
-      "rounded-lg border bg-card text-card-foreground shadow-sm",
+      "rounded-lg border border-border/80 bg-card text-card-foreground shadow-sm",
       className
     )}
     {...props}
@@ -26,7 +26,7 @@ const CardHeader = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("flex flex-col space-y-1 p-5 pb-3", className)} {...props} />
+  <div ref={ref} className={cn("panel-head flex flex-col space-y-1 p-5 pb-3", className)} {...props} />
 ))
 CardHeader.displayName = "CardHeader"
 
@@ -41,10 +41,7 @@ const CardTitle = React.forwardRef<
       // Dispatch" on the page at the size of a page title, competing with the
       // actual page title above them. A card heading labels a panel; it is not a
       // second title for the screen, so it sits one step below the page name.
-      // Uppercase and spaced, the same treatment PROD​UCTION gets at the top of the
-      // page, one step smaller. A panel label and a page title then read as the
-      // same system saying two sizes of the same thing, instead of two designs.
-      "text-[12.5px] font-semibold uppercase tracking-[0.08em] leading-snug text-muted-foreground",
+      "text-[15.5px] font-semibold leading-snug tracking-[-0.005em] text-foreground",
       className
     )}
     {...props}
@@ -68,7 +65,7 @@ const CardContent = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("p-5 pt-0", className)} {...props} />
+  <div ref={ref} className={cn("first:rounded-t-[inherit] last:rounded-b-[inherit] p-5 pt-0", className)} {...props} />
 ))
 CardContent.displayName = "CardContent"
 

@@ -1,0 +1,50 @@
+# Working on Grammy ERP
+
+Read this first. It says what exists already, so that nothing is built twice.
+
+## One place for each thing
+
+Before adding a page, a form, a list or a database function, look for the one that does something like it
+and extend that one. Links from other pages may lead to it; a second screen for the same work may not exist.
+
+| Thing | The only place | Other pages |
+|---|---|---|
+| Projections: add, change, cancel | `/projection` (grid cell or the form on top) | The button in the top bar opens it |
+| A customer's confirmed PO | `/customer-pos` | The projection cell opens the same form |
+| What we build next | `/plans`, `/plans/:id` | The projection cell opens the same form |
+| What is short | `/purchase?tab=material-shortages`, for plans or for projections | |
+| Making a PO | `/purchase?tab=create-po` (`CreatePo.tsx`), from shortages or by hand, imports too | |
+| One purchase order: approve, reject, change, PDF, remind, close short | `PurchaseOrderWindow.tsx` | Opened by Approvals and by Purchase |
+| A container's number and dates | `/container-tracking` | A linked plan follows by trigger |
+| Counting stock, old stock too | `/store?tab=stock-reconciliation` | |
+| Where the stock of a part went | `/store?tab=inventory`, click the part | |
+| Receiving material | `/grn` | |
+| What waits for somebody | `my_tasks()` in the database | Dashboard, bell, menu numbers |
+| Finding anything | The search box (Ctrl K): `search_everything()` and `src/components/Search/places.tsx` | |
+
+## Screens
+
+- Every calculation is done in the database. Screens show and ask, they do not work figures out again.
+- A record opens in a window with `nav={<RecordNav … />}` on `DialogContent`: arrows and the ← → keys go to the
+  record before and after. The window stays, its body has `key={id}`, so nothing typed for one record reaches the next.
+- `useSafeClose` warns before typed work is lost. `useAsked("open" | "new")` opens a record from a link.
+  `showRow(id)` brings the list back to it (rows carry `data-row`). Long forms: `<DialogFooter sticky>`.
+- Use what is there: `Segmented`, `SearchPick`, `QtyInput` (decimals), `EmptyState`, `Loading`, `TableEmpty`, `Badge`
+  (prints a status as words), `PageHeader` (sets the browser tab), `TabBar`.
+- Few steps, plain words, no jargon. Undo or a second click instead of "Are you sure?". It has to work on a phone.
+- Never show a made-up or empty figure. If it cannot be worked out, leave it out.
+
+## Database
+
+- Changes are SQL files in `supabase/migrations`, run by hand in the Supabase SQL editor. Try them first in a
+  transaction that is rolled back. There are no automatic backups on the free plan.
+- Parts, BOMs, sub-assemblies, products, customers and vendors are never deleted. Stock changes only through the
+  ledger (`post_stock_movements`), never by hand.
+- `node scripts/local-db.mjs` rebuilds the whole database on this computer from the migrations (4 seconds) and
+  checks the purchase order rules with real access rights. It never touches the live database.
+- `docs/DATABASE.md` describes every table. A new table also needs a comment, access rules and a place in
+  `AREAS` in `SystemCheck.tsx`.
+
+## Publishing
+
+See `docs/HOSTING.md`. This repository is public: no passwords, no bank details, no vendor or customer data in it.
