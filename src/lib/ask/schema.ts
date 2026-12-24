@@ -19,6 +19,8 @@ export const SAID: [string, string][] = [
   ["bhaiya alpha cables ne abhi tak kitna maal nahi bheja", "pending purchase orders of alpha cables total"],
   ["i want to know how much stuff we took from nova circuits in june", "purchase from nova circuits in june total"],
   ["which guy among our suppliers brings things the quickest", "lead time vendor wise lowest"],
+  ["which vendor is the slowest", "lead time vendor wise top 1"],
+  ["sabse zyada paisa kis vendor ko gaya", "purchase value vendor wise top 1"],
   ["show a chart of what came into the factory over the months", "material received each month"],
   ["do we have the pqc paper of BT-001-PH", "PQC checklist of BT-001-PH"],
   ["kitna paisa kharch hua carton pe", "purchase value of carton total"],

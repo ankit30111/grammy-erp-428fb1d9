@@ -28,6 +28,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | CCL (critical component) and India / China | They belong to the part: its form, or many at once with ticks on Parts and "Mark parts" in a BOM | Every part code is printed with `<PartCode code=…>` (`Parts/PartMarks.tsx`), which shows them by colour and flag. The rule for new parts is `part_categories.ccl_words`. Violet (`ccl`) is used for nothing else |
 | Work instruction and workflow chart of a finished good | The part's window, Documents (`Parts/WorkFiles.tsx`) | The edit form opens the same window. Big files go through `src/lib/bigFile.ts` |
 | CRS of a product | R&D, the product's CRS tab (`PLM/CrsTab.tsx`) | The Claude connector fills the same fields (`get_crs`, `fill_crs`). After a change to `crsFields.json` copy it to `supabase/functions/erp-mcp` and run `node scripts/check-connector.mjs` |
+| A new customer or vendor | Their own page (Customers, Vendors) | Only administrators may also add one from inside another form (the customer PO has it). Everybody else is sent to the page |
 | Finding anything | The search box (Ctrl K): `search_everything()`, `search_files()` and `src/components/Search/places.tsx` | |
 
 ## Screens

@@ -28,6 +28,7 @@ import { Confirmed, ProjectionGrid } from "@/components/Projections/ProjectionGr
 import { useCanPlanSales } from "@/components/Projections/CustomerPos";
 import { CustomerPoForm } from "@/components/Projections/CustomerPoForm";
 import { PlanForm } from "@/components/Plans/PlanForm";
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Segmented } from "@/components/ui/segmented";
 import { useBrands, usePartCategories } from "@/hooks/usePartCategories";
 import { Loading } from "@/components/ui/meter";
@@ -89,6 +90,10 @@ const Projection = () => {
       .map((l) => ({ part: { ...l.parts!, id: l.part_id }, month: l.due_on.slice(0, 7), quantity: Number(l.quantity), customer: { id: po.customer_id, name: po.customers?.name ?? "" } })));
     return find(lines, filters.search, (l) => `${l.part.part_code} ${l.part.name}`).rows;
   }, [customerPos, filters]);
+  // Boards and other parts a customer orders on their own: no projection, but nobody should miss them here.
+  const partOrders = useMemo(() => find(customerPos.filter((po) => po.status === "OPEN" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
+    .filter((l) => l.parts && (l.parts.source_type ?? "FINISHED_GOOD") !== "FINISHED_GOOD" && filters.brand === ALL && (filters.category === ALL || l.parts.category === filters.category) && (filters.month === ALL || l.due_on.startsWith(filters.month)))
+    .map((l) => ({ id: l.id, po, line: l }))), filters.search, (x) => `${x.line.parts!.part_code} ${x.line.parts!.name}`).rows.sort((a, b) => a.line.due_on.localeCompare(b.line.due_on)), [customerPos, filters]);
   const inPlans = useMemo(() => {
     const by = new Map<string, number>();
     for (const p of plans) if (p.status === "OPEN") by.set(p.part_id, (by.get(p.part_id) ?? 0) + Number(p.quantity));
@@ -322,6 +327,17 @@ const Projection = () => {
             setEditingProjection(null);
           }}
         />
+        {partOrders.length > 0 && (
+          <Card data-part-orders>
+            <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><CardTitle>Parts ordered on their own</CardTitle><span className="text-sm text-muted-foreground">{partOrders.reduce((n, x) => n + Number(x.line.quantity), 0).toLocaleString("en-IN")} pcs on customer POs</span></div></CardHeader>
+            <CardContent><Table>
+              <TableHeader><TableRow><TableHead>Part</TableHead><TableHead className="hidden sm:table-cell">Customer</TableHead><TableHead>PO</TableHead><TableHead>Deliver by</TableHead><TableHead className="text-right">Quantity</TableHead></TableRow></TableHeader>
+              <TableBody>{partOrders.map(({ id, po, line }) => (
+                <TableRow key={id}><TableCell><PartCode code={line.parts!.part_code} /><span className="block">{line.parts!.name}</span><span className="block text-xs text-muted-foreground sm:hidden">{po.customers?.name}</span></TableCell><TableCell className="hidden sm:table-cell">{po.customers?.name}</TableCell>
+                  <TableCell><Link to={`/customer-pos?open=${po.id}`} className="whitespace-nowrap font-mono underline-offset-2 hover:underline">{po.po_number}</Link></TableCell><TableCell className="whitespace-nowrap">{line.due_on.split("-").reverse().join("-")}</TableCell><TableCell className="text-right tabular-nums">{Number(line.quantity).toLocaleString("en-IN")}</TableCell></TableRow>))}</TableBody>
+            </Table></CardContent>
+          </Card>
+        )}
         {po && <CustomerPoForm preset={po} onClose={() => setPo(null)} />}
         {plan && <PlanForm preset={plan} onClose={() => setPlan(null)} />}
       </div>

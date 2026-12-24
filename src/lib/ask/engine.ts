@@ -72,10 +72,10 @@ export function startEngine(file?: File): Promise<void> {
       const left = clock(), model = file ?? (await loadModel((share) => set({ at: "loading", share, minutes: left(share) }))); set({ at: "starting" });
       engine = await Engine.create({ model, maxNumTokens: 1536 });
       // The long part that never changes is read once; every question starts from a copy of it.
-      base = await engine.createConversation({ systemMessage: basePrompt(), sessionConfig: { maxOutputTokens: 48, samplerParams: { k: 1, p: 1, temperature: 0 } }, prefillPrefaceOnInit: true });
+      base = await prepare();
       remember(!file); set({ at: "ready" });
     } catch (e) {
-      await engine?.close().catch(() => undefined); start = null; engine = null; base = null; set({ at: "failed", why: (e as Error).message });
+      await engine?.close().catch(() => undefined); start = null; engine = null; base = null; copies = []; set({ at: "failed", why: (e as Error).message });
     }
   })();
   return start;
@@ -83,17 +83,29 @@ export function startEngine(file?: File): Promise<void> {
 
 /** Switches the AI off on this computer and removes the file. */
 export async function removeEngine() {
-  remember(false); const w = engine; engine = null; base = null; start = null; set({ at: "off" });
+  remember(false); const w = engine; engine = null; base = null; copies = []; start = null; set({ at: "off" });
   try { await w?.close(); await caches.delete(STORE); } catch { /* nothing kept */ }
 }
 
+/* Every question gets a copy of the prepared conversation. Closing a copy breaks the one it came from ("Dependency task 1
+   is invalid", LiteRT-LM 0.21), so the copies stay open and all of them are renewed together after a while. */
+let copies: Conversation[] = [];
+const prepare = () => engine!.createConversation({ systemMessage: basePrompt(), sessionConfig: { maxOutputTokens: 48, samplerParams: { k: 1, p: 1, temperature: 0 } }, prefillPrefaceOnInit: true });
+async function renew() { const old = [...copies, ...(base ? [base] : [])]; copies = []; base = null; for (const c of old) await c.close().catch(() => undefined); base = await prepare(); }
+
 /** The question said again in standard words. Questions wait for each other. */
 export function think(question: string): Promise<string> {
+  const once = async () => {
+    if (!base) await renew();
+    const c = await base!.clone(); copies.push(c); const m = await c.sendMessage(`Question: ${question}`);
+    return (typeof m.content === "string" ? m.content : (m.content ?? []).map((p) => (p.type === "text" ? String(p.text) : "")).join("")).trim();
+  };
   const run = async () => {
-    if (!base) throw new Error("The AI is not switched on");
-    const c = await base.clone();
-    try { const m = await c.sendMessage(`Question: ${question}`); return (typeof m.content === "string" ? m.content : (m.content ?? []).map((p) => (p.type === "text" ? String(p.text) : "")).join("")).trim(); }
-    finally { await c.close().catch(() => undefined); }
+    if (!engine) throw new Error("The AI is not switched on");
+    let said: string; try { said = await once(); } catch { await renew(); said = await once(); }
+    // renewed while nobody waits: it takes five seconds
+    if (copies.length >= 30) queue = queue.then(renew).catch(() => undefined);
+    return said;
   };
   const next = queue.then(run, run); queue = next.catch(() => undefined); return next;
 }

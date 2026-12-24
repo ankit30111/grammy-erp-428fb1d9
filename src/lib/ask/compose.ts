@@ -198,7 +198,7 @@ export function restated(own: Parsed, ai: Parsed): Parsed {
 
 /** Words that decide what a question is about. What the AI says again must have each of them, and may not bring in a value of its own. */
 const WEIGHT = ["stock", "price", "vendor", "customer", "rejected", "complaints", "tasks", "container", "projection", "sales", "produced", "plan", "documents", "iqc", "bom", "contact", "overdue", "days", "value", "average", "top", "least", "closed", "approval", "last", "without"];
-const LIKE: Record<string, string[]> = { vendor: ["<vendor>", "part_vendors", "contact", "days", "purchase", "receipt", "order"], customer: ["<customer>", "sales", "projection"], produced: ["production", "plan"], plan: ["produced", "production", "needed"], documents: ["<kind>"], iqc: ["rejected", "<kind>"], bom: ["used", "needed"], value: ["price", "purchase"], last: ["when"], price: ["value"], sales: ["delivery"], days: ["overdue"], without: ["pending", "rejected", "overdue"], top: ["least"], least: ["top"] };
+const LIKE: Record<string, string[]> = { vendor: ["<vendor>", "part_vendors", "contact", "days", "purchase", "receipt", "order"], customer: ["<customer>", "sales", "projection"], produced: ["production", "plan"], plan: ["produced", "production", "needed"], documents: ["<kind>"], iqc: ["rejected", "<kind>"], bom: ["used", "needed"], value: ["price", "purchase"], last: ["when"], price: ["value"], sales: ["delivery"], days: ["overdue"], without: ["pending", "rejected", "overdue"] };
 export function agrees(own: Parsed, ai: Parsed): boolean {
   if (own.kind && ai.kind !== own.kind) return false;
   if (ai.lost.length || ai.found.some((x) => !own.found.some((y) => y.t === x.t && String(y.value) === String(x.value)))) return false;

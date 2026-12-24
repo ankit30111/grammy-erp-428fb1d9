@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, Option, SearchPick } from "@/components/Plans/fields";
 import { CustomerPo, useCustomerPos, useSaveCustomerPo } from "@/hooks/useCustomerPos";
-import { useCustomers } from "@/hooks/useCustomers";
+import { useAddCustomer, useCustomers } from "@/hooks/useCustomers";
+import { useAuth } from "@/contexts/AuthContext";
 import { today } from "@/hooks/usePlans";
 import { useFinishedGoodParts } from "@/hooks/useProducts";
 import { useSafeClose } from "@/hooks/useSafeClose";
@@ -29,6 +30,10 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
   const [touched, setTouched] = useState(false), [file, setFile] = useState<File | undefined>(first), [busy, setBusy] = useState(""), [doc, setDoc] = useState<PoFile | null>(null), [read, setRead] = useState<ReadPo | null>(null), [problem, setProblem] = useState(""), [big, setBig] = useState(false);
   const set = (v: Partial<typeof f>) => { setTouched(true); setF((o) => ({ ...o, ...v })); }, edit = (key: number, v: Partial<Row>) => { setTouched(true); setRows((r) => r.map((x) => (x.key === key ? { ...x, ...v } : x))); };
   const close = useSafeClose((touched || !!read) && !save.isPending, onClose), isNew = !po;
+
+  // a customer that is not in the list yet: administrators add it here, everybody else only on the page Customers
+  const add = useAddCustomer(), { isAdmin } = useAuth() as any, [fresh, setFresh] = useState<string | null>(null);
+  const addCustomer = () => add.mutate({ name: fresh!, gst: read?.gstins.length === 1 ? read.gstins[0] : undefined }, { onSuccess: (id) => { set({ customer: id }); setFresh(null); toast.success("Customer added"); }, onError: (e: any) => toast.error(e?.message ?? "That could not be saved") });
 
   // read the file, here in the browser
   useEffect(() => {
@@ -61,13 +66,16 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
   // the products: as chosen on an earlier PO of this customer, by our code, or by the type number
   const codes = useMemo(() => [...new Set((read?.lines ?? []).map((l) => l.code.toUpperCase().trim()).filter((c) => /^[A-Z0-9-]{3,30}$/.test(c)))], [read]);
   const { data: byCode = [], isFetched } = useQuery({ queryKey: ["parts", "codes-on-po", codes], enabled: codes.length > 0, queryFn: async () => { const { data, error } = await supabase.from("parts").select("id, part_code, name").in("part_code", codes).eq("is_active", true).neq("source_type", "MODEL"); if (error) throw error; return data as KnownPart[]; } });
+  // boards are sold on their own too
+  const { data: boards = [] } = useQuery({ queryKey: ["parts", "boards"], queryFn: async () => { const { data, error } = await supabase.from("parts").select("id, part_code, name").in("category", ["E", "EE"]).eq("is_active", true).order("part_code"); if (error) throw error; return data as KnownPart[]; } });
+  const goods = useMemo(() => new Set((products as KnownPart[]).map((p) => p.id)), [products]);
   const learned = useMemo(() => { const m = new Map<string, string>(); for (const p of logged) if (p.customer_id === f.customer) for (const l of p.lines) if (l.customer_item && !m.has(plain(l.customer_item))) m.set(plain(l.customer_item), l.part_id); return m; }, [logged, f.customer]);
   useEffect(() => {
     if (!read || !haveProducts || !haveLogged || (codes.length > 0 && !isFetched)) return;
     setRows((r) => r.map((x) => { if (!x.item || (x.part_id && !x.unsure)) return x; const m = matchPart({ code: x.code ?? "", text: x.text ?? "" }, learned, byCode, products as KnownPart[]); return m ? { ...x, part_id: m.part_id, unsure: !m.sure } : x; }));
   }, [read, learned, byCode, products, haveProducts, haveLogged, codes, isFetched]);
 
-  const options = useMemo(() => { const all = new Map<string, string>(); for (const p of products as KnownPart[]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of byCode) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of logged) if (p.customer_id === f.customer || p.id === po?.id) for (const l of p.lines) if (l.parts && !all.has(l.part_id)) all.set(l.part_id, `${l.parts.part_code} ${l.parts.name.trim()}`); return [...all] as Option[]; }, [products, byCode, logged, f.customer, po]);
+  const options = useMemo(() => { const all = new Map<string, string>(); for (const p of products as KnownPart[]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of [...byCode, ...boards]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of logged) if (p.customer_id === f.customer || p.id === po?.id) for (const l of p.lines) if (l.parts && !all.has(l.part_id)) all.set(l.part_id, `${l.parts.part_code} ${l.parts.name.trim()}`); return [...all] as Option[]; }, [products, byCode, boards, logged, f.customer, po]);
   const twin = logged.find((p) => p.id !== po?.id && p.customer_id === f.customer && f.number.trim() && p.po_number.toUpperCase() === f.number.trim().toUpperCase());
   const filled = rows.filter((r) => r.part_id || r.quantity || r.item), ok = !!f.customer && !!f.number.trim() && !!f.date && !twin && !busy && filled.length > 0 && filled.every((r) => r.part_id && +r.quantity > 0 && r.due_on);
   const submit = () => save.mutate({ id: po?.id, customer_id: f.customer, po_number: f.number, po_date: f.date, notes: f.notes, file, gstin: read?.gstins.length === 1 ? read.gstins[0] : undefined, lines: filled.map((r) => ({ part_id: r.part_id, quantity: +r.quantity, due_on: r.due_on, customer_item: r.item })) }, { onSuccess: onClose });
@@ -102,7 +110,10 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
           <div className={cn("grid gap-3", file ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
             <div className={cn("min-w-0 space-y-1", file && "sm:col-span-2")}>
               <SearchPick label="Customer" value={f.customer} onChange={(customer) => set({ customer })} options={(customers as any[]).map((c): Option => [c.id, c.name])} placeholder="Choose customer" />
-              {read && !empty && !f.customer && customers.length > 0 && <Note>{read.buyers[0] ? `The PO is from ${read.buyers[0].replace(/\.$/, "")}. Choose the customer; if it is not in the list, add it under Customers first.` : "The PO does not say clearly who sent it. Choose the customer."}</Note>}
+              {read && !empty && !f.customer && customers.length > 0 && <Note>{read.buyers[0] ? `The PO is from ${read.buyers[0].replace(/\.$/, "")}. ${isAdmin ? "Choose the customer, or add it." : "Choose the customer; if it is not in the list, it is added on the page Customers first."}` : "The PO does not say clearly who sent it. Choose the customer."}</Note>}
+              {isAdmin && !f.customer && (fresh === null
+                ? <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setFresh(read?.buyers[0]?.replace(/\.$/, "") ?? "")}><Plus className="h-3.5 w-3.5" /> Not in the list? Add the customer</Button>
+                : <div className="flex items-end gap-2"><Field className="flex-1" label="Name of the new customer" value={fresh} autoFocus onChange={(e) => setFresh(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (fresh.trim().length > 2) addCustomer(); } }} /><Button type="button" disabled={fresh.trim().length < 3 || add.isPending} onClick={addCustomer}>Add</Button><Button type="button" variant="ghost" onClick={() => setFresh(null)}>Cancel</Button></div>)}
             </div>
             <div className="space-y-1"><Field label="PO number" value={f.number} onChange={(e) => set({ number: e.target.value })} />
               {twin ? <Note className="text-destructive">This PO is already logged.</Note> : read && !empty && !read.number && <Note>Not found on the PO</Note>}</div>
@@ -119,6 +130,7 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
                   <Button type="button" variant="ghost" size="icon" className="col-start-2 justify-self-end sm:col-start-auto" aria-label="Remove this product" disabled={rows.length === 1} onClick={() => { setTouched(true); setRows(rows.filter((x) => x.key !== r.key)); }}><Trash2 className="h-4 w-4" /></Button>
                 </div>
                 {r.item && read && !r.part_id && <Note>Choose which of your products this is. It is remembered for the next PO of this customer.</Note>}
+                {r.part_id && haveProducts && !goods.has(r.part_id) && <p className="text-xs text-muted-foreground">A part, not a finished good. It is shown on Projections under “Parts ordered on their own”.</p>}
                 {r.unsure && <Note>Best match by code. Check that it is the right product.</Note>}
                 {r.item && read && !r.quantity && <Note>The quantity could not be read</Note>}
                 {r.item && read && !r.due_on && <Note>The PO gives no delivery date</Note>}
