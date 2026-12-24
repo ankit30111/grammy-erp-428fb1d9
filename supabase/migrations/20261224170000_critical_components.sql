@@ -117,6 +117,6 @@ COMMENT ON FUNCTION public.part_marks() IS 'Part codes with their marks: c = cri
 -- 4. What there is today -------------------------------------------------------------------------
 UPDATE public.parts p SET is_ccl = true
  WHERE NOT p.is_ccl AND p.branded_from IS NULL AND p.source_type::text NOT IN ('FINISHED_GOOD', 'MODEL')
-   AND public.starts_as_ccl(p.category, p.name);
+   AND (public.starts_as_ccl(p.category, p.name) OR (p.category = 'C' AND p.name ~* '^\s*wi+r?e\s+set\M'));  -- also "Wiire set" and "Wie set"
 UPDATE public.parts c SET is_ccl = b.is_ccl, sourcing_type = coalesce(b.sourcing_type, c.sourcing_type)
   FROM public.parts b WHERE b.id = c.branded_from AND (c.is_ccl IS DISTINCT FROM b.is_ccl OR (b.sourcing_type IS NOT NULL AND c.sourcing_type IS DISTINCT FROM b.sourcing_type));
