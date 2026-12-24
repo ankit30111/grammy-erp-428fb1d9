@@ -133,7 +133,9 @@ ok(/already come in/.test(await fails("mgr", () => q("SELECT reject_purchase_ord
 // ── a container moves its plan ──
 const box = await val("INSERT INTO import_containers (container_number, planned_factory) VALUES ('TGHU 1','2027-01-20') RETURNING id");
 const plan = await val("INSERT INTO production_plans (plant_id, part_id, quantity, needed_on, with_container, import_container_id, container_number) VALUES ($1,$2,700,'2027-01-20',true,$3,'TGHU 1') RETURNING id", [PL, FG, box]);
+ok(/^G[AE]\/PL-\d{4}-01$/.test(await val("SELECT plan_number FROM production_plans WHERE id=$1", [plan])), "the first plan of a month is number 01, like GA/PL-2612-01");
 const own = await val("INSERT INTO production_plans (plant_id, part_id, quantity, needed_on, with_container) VALUES ($1,$2,600,'2027-01-25',false) RETURNING id", [PL, FG]);
+ok(/-02$/.test(await val("SELECT plan_number FROM production_plans WHERE id=$1", [own])), "the next one is 02");
 const pl = (id) => one("SELECT container_number, needed_on::text, received_on::text FROM production_plans WHERE id=$1", [id]);
 await db.query("UPDATE import_containers SET eta = '2027-01-28', container_number = 'TGHU 2' WHERE id=$1", [box]);
 let x = await pl(plan); ok(x.needed_on === "2027-01-28" && x.container_number === "TGHU 2" && x.received_on === null, "new arrival and number reach the plan");

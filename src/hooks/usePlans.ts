@@ -40,7 +40,9 @@ export const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().s
 export const shiftDate = (iso: string, days: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 export const partsBy = (p: Pick<Plan, "needed_on" | "parts_days">) => shiftDate(p.needed_on, -p.parts_days);
 export const iqcBy = (p: Pick<Plan, "needed_on" | "iqc_days">) => shiftDate(p.needed_on, -p.iqc_days);
-export const planName = (p?: Plan | null) => (p ? `${(p.parts?.name ?? "").trim()}, ${num(p.quantity)} pcs` : "No plan");
+/** What a plan builds, and its name in lists: the number first, as on a PO. */
+export const planWork = (p: Plan) => `${(p.parts?.name ?? "").trim()}, ${num(p.quantity)} pcs`;
+export const planName = (p?: Plan | null) => (p ? `${p.plan_number}, ${planWork(p)}` : "No plan");
 
 const KEYS = ["plans", "plan-lines", "plan-progress", "old-stock", "shortages", "purchase_orders", "my-tasks", "stock-count-balances", "inventory", "part-supply"];
 export const useRefreshPlans = () => {

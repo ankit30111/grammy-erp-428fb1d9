@@ -8,7 +8,7 @@ import { Empty, Field, Option, Pick, SearchPick, useParam } from "@/components/P
 import { useAsked } from "@/hooks/useAsked";
 import { useImportContainers } from "@/hooks/useImports";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
-import { dmy, num, partsBy, Plan, planName, plural, today, usePlans } from "@/hooks/usePlans";
+import { dmy, num, partsBy, Plan, planName, planWork, plural, today, usePlans } from "@/hooks/usePlans";
 import { showRow } from "@/lib/showRow";
 import { cn } from "@/lib/utils";
 import { PurchaseOrderWindow } from "./PurchaseOrderWindow";
@@ -38,13 +38,13 @@ export function PurchaseOrderRegister() {
       const items = ((po.purchase_order_items ?? []) as any[]).filter(mine), planOf = (i: any) => byPlan.get(i.production_plan_id) as Plan | undefined;
       const needed = (i: any): string => po.promised_delivery_date ?? (planOf(i) ? partsBy(planOf(i)!) : "");
       const todo = APPROVED.includes(po.status) ? items.filter((i) => i.pending_quantity > 0) : [];
-      const names = [...new Set(items.map((i) => (planOf(i) ? planName(planOf(i)) : "Not for a plan")))];
-      return { po, items, todo, late: todo.filter((i) => needed(i) && needed(i) < today()).length, plans: names.join("; ") || "—", closing: (todo.length ? todo : items).map(needed).filter(Boolean).sort()[0] ?? "" };
+      const own = [...new Set(items.map(planOf).filter(Boolean))] as Plan[];
+      return { po, items, todo, late: todo.filter((i) => needed(i) && needed(i) < today()).length, plans: own, closing: (todo.length ? todo : items).map(needed).filter(Boolean).sort()[0] ?? "" };
     }).filter((r) => !made || r.items.length > 0);
   }, [orders, plans, boxes, made]);
 
   const found = all.filter((r) => (!vendor || r.po.vendor_id === vendor)
-    && (!t || `${r.po.po_number} ${r.po.vendors?.name} ${r.items.map((i) => `${i.parts?.part_code} ${i.parts?.name}`).join(" ")}`.toLowerCase().includes(t)));
+    && (!t || `${r.po.po_number} ${r.po.vendors?.name} ${r.plans.map((p) => p.plan_number).join(" ")} ${r.items.map((i) => `${i.parts?.part_code} ${i.parts?.name}`).join(" ")}`.toLowerCase().includes(t)));
   const shown = useMemo(() => {
     const key = sort.replace("-", ""), way = sort.startsWith("-") ? -1 : 1, number = (r: (typeof all)[number]) => String(r.po.po_number);
     const value = (r: (typeof all)[number]): string | number => (key === "closing" ? r.closing : key === "vendor" ? r.po.vendors?.name ?? "" : key === "pending" ? r.todo.length : String(r.po.po_date ?? ""));
@@ -58,7 +58,7 @@ export function PurchaseOrderRegister() {
   const vendors = [...new Map((orders as any[]).map((po) => [po.vendor_id, po.vendors?.name ?? "—"])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const waiting = (orders as any[]).filter((po) => po.status === "PENDING_APPROVAL").length, hidden = found.length - shown.length;
   const used = new Set((orders as any[]).flatMap((po) => (po.purchase_order_items ?? []).map((i: any) => i.production_plan_id)));
-  const planLabel = (p: Plan) => [planName(p), p.container_number ? `container ${p.container_number}` : "", p.plan_number, p.status === "OPEN" ? "" : "closed"].filter(Boolean).join(", ");
+  const planLabel = (p: Plan) => [planName(p), p.container_number ? `container ${p.container_number}` : "", p.status === "OPEN" ? "" : "closed"].filter(Boolean).join(", ");
   const choices: Option[] = [["", "All plans and containers"], ...plans.filter((p) => p.status === "OPEN").map((p): Option => [p.id, planLabel(p)]), ...boxes.map((b): Option => [b.id, b.label]), ["none", "Not for a plan"], ...plans.filter((p) => p.status !== "OPEN" && used.has(p.id)).map((p): Option => [p.id, planLabel(p)])];
   useAsked("open", setOpen, !isLoading);
 
@@ -86,7 +86,7 @@ export function PurchaseOrderRegister() {
           {shown.map((r) => (
             <TableRow key={r.po.id} className="cursor-pointer" data-po={r.po.po_number} data-row={r.po.id} onClick={() => setOpen(r.po.id)}>
               <TableCell><button type="button" className="whitespace-nowrap font-mono font-medium">{r.po.po_number}</button><span className="block text-xs text-muted-foreground">{dmy(r.po.po_date)}</span><span className="block text-sm md:hidden">{r.po.vendors?.name}{parts(r)}</span>{r.closing && <span className="mt-0.5 block text-xs sm:hidden">Closing {closing(r, "")}</span>}</TableCell>
-              <TableCell className="hidden text-sm md:table-cell">{r.po.vendors?.name}{parts(r)}</TableCell><TableCell className="hidden text-sm lg:table-cell">{r.plans}</TableCell>
+              <TableCell className="hidden text-sm md:table-cell">{r.po.vendors?.name}{parts(r)}</TableCell><TableCell className="hidden text-sm lg:table-cell">{r.plans.map((p) => <span key={p.id} className="block"><span className="whitespace-nowrap font-mono">{p.plan_number}</span><span className="block text-xs text-muted-foreground">{planWork(p)}</span></span>)}{!r.plans.length && <span className="text-muted-foreground">Not for a plan</span>}</TableCell>
               <TableCell className="hidden text-sm sm:table-cell">{closing(r, "block")}</TableCell>
               <TableCell className="text-right tabular-nums">{r.todo.length} of {r.items.length}</TableCell><TableCell className="whitespace-nowrap">{badge(r)}</TableCell>
             </TableRow>))}

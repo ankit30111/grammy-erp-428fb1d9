@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, Option, PartText, Pick, SearchPick, useParam } from "@/components/Plans/fields";
-import { dmy, num, PlanLine, planName, plural, today, usePlanLines, usePlans, useSetSupply, useVendorList } from "@/hooks/usePlans";
+import { dmy, num, PlanLine, planName, planWork, plural, today, usePlanLines, usePlans, useSetSupply, useVendorList } from "@/hooks/usePlans";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { Draft, fromPlan } from "./drafts";
@@ -46,7 +46,7 @@ export function PlanShortages({ onPrepare }: { onPrepare: (d: Draft[]) => void }
   const source = (l: PlanLine) => (l.source === "MADE" || !canEditMasters ? <span className="text-sm">{sourceText(l.source)}</span> : <Pick small label={`Source of ${l.part_code}`} value={l.source} onChange={(v) => save([l.part_id], { source: v as "LOCAL" | "IMPORTED" })} options={SOURCES} placeholder="Choose source" />);
   const vendor = (l: PlanLine) => (l.source === "MADE" ? <span className="text-sm text-muted-foreground">Our production</span> : !canEditMasters ? <span className="text-sm">{l.vendor_name ?? "Not set"}</span> : <SearchPick small label={`Vendor of ${l.part_code}`} value={l.vendor_id ?? ""} onChange={(v) => save([l.part_id], { vendor: v })} options={vendorOptions} placeholder="Choose vendor" />);
   const onOrder = (l: PlanLine) => (l.in_kit > 0 ? <span className="whitespace-nowrap text-sm">In the container</span> : l.on_order ? num(l.on_order) : "—");
-  const forPlan = (l: PlanLine) => <><Link to={`/plans/${l.plan_id}`} className="hover:underline">{planName(byPlan.get(l.plan_id))}</Link><span className="block text-xs text-muted-foreground">by <When d={l.needed_on} /></span></>;
+  const forPlan = (l: PlanLine) => <><Link to={`/plans/${l.plan_id}`} className="whitespace-nowrap font-mono hover:underline">{byPlan.get(l.plan_id)?.plan_number}</Link>{byPlan.has(l.plan_id) && <span className="block text-xs text-muted-foreground">{planWork(byPlan.get(l.plan_id)!)}</span>}<span className="block text-xs text-muted-foreground">by <When d={l.needed_on} /></span></>;
 
   if (error) return <Card><CardContent className="py-10 text-center text-sm text-destructive">The shortages could not be worked out. {(error as Error).message}</CardContent></Card>;
   return (

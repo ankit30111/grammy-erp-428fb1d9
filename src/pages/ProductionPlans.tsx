@@ -13,7 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useAsked } from "@/hooks/useAsked";
 import { useListNav } from "@/hooks/useListNav";
 import { RecordNav } from "@/components/shell/RecordNav";
-import { dmy, iqcBy, num, partsBy, Plan, planName, PlanProgress, today, usePlanProgress, usePlans, useSavePlan } from "@/hooks/usePlans";
+import { dmy, iqcBy, num, partsBy, Plan, planWork, PlanProgress, today, usePlanProgress, usePlans, useSavePlan } from "@/hooks/usePlans";
 import { Empty, Field, Panel } from "@/components/Plans/fields";
 import { PlanForm } from "@/components/Plans/PlanForm";
 import { nextStep, planSteps } from "@/components/Plans/steps";
@@ -54,7 +54,7 @@ export default function ProductionPlans() {
           {!rows.length && <li className="py-10 text-center text-sm text-muted-foreground">{isLoading ? <Loading className="justify-center" /> : "No plan here yet."}</li>}
           {rows.map((p) => { const n = p.status === "OPEN" ? next(p) : undefined; return (
             <li key={p.id}><Card><CardContent className="space-y-3 p-4">
-              <Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="block"><span className="text-base font-semibold">{planName(p)}</span><span className="block text-sm text-muted-foreground">{p.plan_number}, {boxText(p).toLowerCase()}</span></Link>
+              <Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="block"><span className="font-mono text-base font-semibold">{p.plan_number}</span><span className="block font-medium">{planWork(p)}</span><span className="block text-sm text-muted-foreground">{boxText(p)}</span></Link>
               <p className="text-sm">Parts in by <b className="whitespace-nowrap">{dmy(partsBy(p))}</b>, IQC by <b className="whitespace-nowrap">{dmy(iqcBy(p))}</b></p>
               {p.status === "OPEN" && <PartsBar g={by.get(p.id)} />}
               <div className="flex flex-wrap gap-2">{n?.to && <Button size="sm" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button>}<Button size="sm" variant="outline" onClick={() => open(p.id)}>All steps</Button></div>
@@ -66,7 +66,7 @@ export default function ProductionPlans() {
             {isLoading ? <TableSkeleton columns={7} /> : !rows.length && <Empty cols={7}>{tab === "open" ? "No open plan. Add one with New plan." : "No closed plan yet."}</Empty>}
             {rows.map((p) => { const n = p.status === "OPEN" ? next(p) : undefined; return (
               <TableRow key={p.id} data-plan={p.plan_number} data-row={p.id} className="cursor-pointer" onClick={() => open(p.id)}>
-                <TableCell><Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="whitespace-nowrap font-semibold hover:underline" onClick={(e) => e.stopPropagation()}>{p.parts?.name?.trim()}</Link><div className="whitespace-nowrap text-xs text-muted-foreground">{num(p.quantity)} pcs, {p.plan_number}</div></TableCell>
+                <TableCell><Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="whitespace-nowrap font-mono font-semibold hover:underline" onClick={(e) => e.stopPropagation()}>{p.plan_number}</Link><div className="whitespace-nowrap text-sm">{p.parts?.name?.trim()}</div><div className="whitespace-nowrap text-xs text-muted-foreground">{num(p.quantity)} pcs</div></TableCell>
                 <TableCell className="text-sm">{boxText(p)}{p.container_number && <span className="block font-mono text-xs text-muted-foreground">{p.container_number}</span>}</TableCell>
                 <TableCell className="whitespace-nowrap text-sm">{dmy(p.needed_on)}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(partsBy(p))}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(iqcBy(p))}</TableCell>
                 <TableCell>{p.status === "OPEN" ? <PartsBar g={by.get(p.id)} /> : <span className="text-sm">{num(by.get(p.id)?.passed)} built</span>}</TableCell>
@@ -94,7 +94,7 @@ function PlanPage({ id }: { id: string }) {
   const change = async (v: Partial<Plan>, done: string) => { try { await save.mutateAsync({ id: p.id, ...v }); toast.success(done); setSure(false); } catch { /* the message is already shown */ } };
   return (
     <DashboardLayout>
-      <PageHeader title={planName(p)} breadcrumb={[{ label: "Production Plans", to: "/plans" }, { label: p.plan_number }]} actions={<><RecordNav ids={ids} current={id} onGo={go} noun="plan" />{canPlan && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setForm("copy")}><Repeat className="h-4 w-4" /> Repeat</Button>{open && <Button variant="outline" onClick={() => setForm("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}</div>}</>} />
+      <PageHeader title={planWork(p)} breadcrumb={[{ label: "Production Plans", to: "/plans" }, { label: p.plan_number }]} actions={<><RecordNav ids={ids} current={id} onGo={go} noun="plan" />{canPlan && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setForm("copy")}><Repeat className="h-4 w-4" /> Repeat</Button>{open && <Button variant="outline" onClick={() => setForm("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}</div>}</>} />
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border lg:grid-cols-4">
           {[[p.with_container ? "Container" : "Material", p.with_container ? boxText(p) : "Stock and POs", p.with_container ? p.container_number || "No number yet" : "No container"], ["Production date", dmy(p.needed_on), p.with_container ? "Container arrival" : "Start date"], ["Parts in by", dmy(partsBy(p)), `${p.parts_days} days before`], ["IQC finished by", dmy(iqcBy(p)), `${p.iqc_days} days before`]].map(([l, v, n]) => (
