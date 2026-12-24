@@ -95,7 +95,8 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
   };
 
   const qty = Number(quantity) || 0;
-  const maxQty = projection ? balanceOf(projection) : Infinity;
+  // A plan is a target: more may be built. A projection is the limit.
+  const left = projection ? balanceOf(projection) : 0, maxQty = projection && !projection.is_plan ? left : Infinity;
   const qtyOk = qty > 0 && qty <= maxQty;
 
   // Everything built here that goes into what is being scheduled, level by level:
@@ -269,7 +270,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
             <Input id="sched-qty" type="number" min={1} max={Number.isFinite(maxQty) ? maxQty : undefined}
                    value={quantity} onChange={(e) => { setQuantity(e.target.value); setChoices({}); }}
                    className={quantity && !qtyOk ? "border-destructive" : ""} />
-            {projection && <p className="text-xs text-muted-foreground">Up to {n(maxQty)}</p>}
+            {projection && (projection.is_plan && qty > left ? <p className="text-xs text-warning">{n(qty - left)} more than planned</p> : <p className="text-xs text-muted-foreground">{projection.is_plan ? `${n(left)} left on the plan` : `Up to ${n(maxQty)}`}</p>)}
           </div>
           <div className="space-y-1.5">
             <Label>Production date *</Label>

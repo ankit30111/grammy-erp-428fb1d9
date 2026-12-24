@@ -67,9 +67,10 @@ else, `ask_names()` gives the names a question can contain. A changed view has t
 |---|---|---|
 | `production_schedules` | A planned build on a date. One per voucher. Finished goods need a projection or a production plan; sub-assemblies do not. | parts, plants, production_lines, production_plans, projections |
 | `projections` | Customer demand: finished good x quantity x month. Scheduled/vouchered/produced totals kept by trigger. status CANCELLED = kept in the list, counted nowhere. | customers, parts |
-| `production_plans` | What we build next: product x quantity x date, with or without a container (GA/PL-2612-01, numbered by the database per company and month). plan_lines() works out its shortages, plan_progress() where it stands. | import_containers, parts, plants |
+| `production_plans` | What we build next: product x quantity x date, with or without a container (GA/PL-2612-01, numbered by the database per company and month). plan_lines() works out its shortages, plan_progress() where it stands. The quantity is a target: plan_close() closes it at what was made (closed_quantity) with the customer POs that are finished, plan_reopen() opens both again. | import_containers, parts, plants |
 | `customer_pos` | A confirmed PO received from a customer, with its file (bucket `customer-pos`) and the sender's GST number. | customers |
 | `customer_po_lines` | One product, quantity and delivery date on a customer's PO, and how the customer writes the product. | customer_pos, parts |
+| `customer_po_plans` | Which production plan builds a product of a customer's PO, and how many. By PO and product, so changing the PO keeps it. Written by customer_po_plan_set(). | customer_pos, parts, production_plans |
 | `shortages` | Material shortages computed from projections, for Purchase. | parts, plants, production_orders, production_schedules, purchase_order_items |
 
 ## Production

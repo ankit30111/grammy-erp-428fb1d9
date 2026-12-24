@@ -13,8 +13,11 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useAsked } from "@/hooks/useAsked";
 import { useListNav } from "@/hooks/useListNav";
 import { RecordNav } from "@/components/shell/RecordNav";
-import { dmy, iqcBy, num, partsBy, Plan, planWork, PlanProgress, today, usePlanProgress, usePlans, useSavePlan } from "@/hooks/usePlans";
+import { dmy, iqcBy, num, partsBy, Plan, planWork, PlanProgress, today, usePlanProgress, usePlans, useReopenPlan, useSavePlan } from "@/hooks/usePlans";
 import { Empty, Field, Panel } from "@/components/Plans/fields";
+import { ClosePlan, linkedPos, PlanPos } from "@/components/Plans/PlanPos";
+import { useCustomerPos } from "@/hooks/useCustomerPos";
+import { useCanPlanSales } from "@/components/Projections/CustomerPos";
 import { PlanForm } from "@/components/Plans/PlanForm";
 import { nextStep, planSteps } from "@/components/Plans/steps";
 import { cn } from "@/lib/utils";
@@ -44,6 +47,8 @@ export default function ProductionPlans() {
   const { data: plans = [], isLoading } = usePlans(), { data: progress = [] } = usePlanProgress(), by = new Map(progress.map((g) => [g.plan_id, g]));
   const rows = plans.filter((p) => (tab === "open" ? p.status === "OPEN" : p.status === "CLOSED"));
   const next = (p: Plan) => nextStep(planSteps(p, by.get(p.id))), open = (id: string) => nav(`/plans/${id}`, { state: { ids: rows.map((x) => x.id) } });
+  const { data: pos = [] } = useCustomerPos(), forPos = (p: Plan) => { const list = [...new Set(linkedPos(pos, p.id).map((r) => r.po.po_number))]; return list.length ? <span className="block text-xs text-muted-foreground">For {list.join(", ")}</span> : null; };
+  const closedAt = (p: Plan, built?: number) => (p.closed_quantity != null ? `${num(p.closed_quantity)} made, ${num(p.quantity)} planned` : `${num(built)} built`);
   useAsked("new", () => setForm(true), canPlan);
   return (
     <DashboardLayout>
@@ -54,7 +59,7 @@ export default function ProductionPlans() {
           {!rows.length && <li className="py-10 text-center text-sm text-muted-foreground">{isLoading ? <Loading className="justify-center" /> : "No plan here yet."}</li>}
           {rows.map((p) => { const n = p.status === "OPEN" ? next(p) : undefined; return (
             <li key={p.id}><Card><CardContent className="space-y-3 p-4">
-              <Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="block"><span className="font-mono text-base font-semibold">{p.plan_number}</span><span className="block font-medium">{planWork(p)}</span><span className="block text-sm text-muted-foreground">{boxText(p)}</span></Link>
+              <Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="block"><span className="font-mono text-base font-semibold">{p.plan_number}</span><span className="block font-medium">{planWork(p)}</span><span className="block text-sm text-muted-foreground">{boxText(p)}</span>{forPos(p)}{p.status === "CLOSED" && <span className="block text-sm">{closedAt(p, by.get(p.id)?.passed)}</span>}</Link>
               <p className="text-sm">Parts in by <b className="whitespace-nowrap">{dmy(partsBy(p))}</b>, IQC by <b className="whitespace-nowrap">{dmy(iqcBy(p))}</b></p>
               {p.status === "OPEN" && <PartsBar g={by.get(p.id)} />}
               <div className="flex flex-wrap gap-2">{n?.to && <Button size="sm" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button>}<Button size="sm" variant="outline" onClick={() => open(p.id)}>All steps</Button></div>
@@ -66,10 +71,10 @@ export default function ProductionPlans() {
             {isLoading ? <TableSkeleton columns={7} /> : !rows.length && <Empty cols={7}>{tab === "open" ? "No open plan. Add one with New plan." : "No closed plan yet."}</Empty>}
             {rows.map((p) => { const n = p.status === "OPEN" ? next(p) : undefined; return (
               <TableRow key={p.id} data-plan={p.plan_number} data-row={p.id} className="cursor-pointer" onClick={() => open(p.id)}>
-                <TableCell><Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="whitespace-nowrap font-mono font-semibold hover:underline" onClick={(e) => e.stopPropagation()}>{p.plan_number}</Link><div className="whitespace-nowrap text-sm">{p.parts?.name?.trim()}</div><div className="whitespace-nowrap text-xs text-muted-foreground">{num(p.quantity)} pcs</div></TableCell>
+                <TableCell><Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="whitespace-nowrap font-mono font-semibold hover:underline" onClick={(e) => e.stopPropagation()}>{p.plan_number}</Link><div className="whitespace-nowrap text-sm">{p.parts?.name?.trim()}</div><div className="whitespace-nowrap text-xs text-muted-foreground">{num(p.quantity)} pcs</div>{forPos(p)}</TableCell>
                 <TableCell className="text-sm">{boxText(p)}{p.container_number && <span className="block font-mono text-xs text-muted-foreground">{p.container_number}</span>}</TableCell>
                 <TableCell className="whitespace-nowrap text-sm">{dmy(p.needed_on)}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(partsBy(p))}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(iqcBy(p))}</TableCell>
-                <TableCell>{p.status === "OPEN" ? <PartsBar g={by.get(p.id)} /> : <span className="text-sm">{num(by.get(p.id)?.passed)} built</span>}</TableCell>
+                <TableCell>{p.status === "OPEN" ? <PartsBar g={by.get(p.id)} /> : <span className="text-sm">{closedAt(p, by.get(p.id)?.passed)}</span>}</TableCell>
                 <TableCell onClick={(e) => e.stopPropagation()}>{n?.to ? <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button> : n ? <Button size="sm" variant="outline" onClick={() => open(p.id)}>{n.short}</Button> : <span className="text-sm text-muted-foreground">Nothing now</span>}</TableCell>
               </TableRow>); })}
           </TableBody>
@@ -86,12 +91,12 @@ export function ProductionPlanPage() { const { id = "" } = useParams(); return <
 function PlanPage({ id }: { id: string }) {
   const nav = useNavigate(), canPlan = useCanPlan(), save = useSavePlan();
   const { data: plans = [], isLoading } = usePlans(), { data: progress = [] } = usePlanProgress();
-  const [form, setForm] = useState<"edit" | "copy" | null>(null), [date, setDate] = useState(today()), [sure, setSure] = useState(false);
+  const [form, setForm] = useState<"edit" | "copy" | null>(null), [date, setDate] = useState(today()), [closing, setClosing] = useState(false), reopen = useReopenPlan(), canSell = useCanPlanSales();
   const p = plans.find((x) => x.id === id), g = progress.find((x) => x.plan_id === id);
   const { ids, go } = useListNav((x) => `/plans/${x}`, plans.filter((x) => x.status === (p?.status ?? "OPEN")).map((x) => x.id), id);
   if (!p) return <DashboardLayout><PageHeader title="Production Plans" /><Panel><p className="p-10 text-center text-sm">{isLoading ? <Loading className="justify-center" /> : <>This plan is not here. <Link className="underline" to="/plans">Open all plans</Link></>}</p></Panel></DashboardLayout>;
   const open = p.status === "OPEN", list = planSteps(p, g), next = nextStep(list);
-  const change = async (v: Partial<Plan>, done: string) => { try { await save.mutateAsync({ id: p.id, ...v }); toast.success(done); setSure(false); } catch { /* the message is already shown */ } };
+  const change = async (v: Partial<Plan>, done: string) => { try { await save.mutateAsync({ id: p.id, ...v }); toast.success(done); } catch { /* the message is already shown */ } };
   return (
     <DashboardLayout>
       <PageHeader title={planWork(p)} breadcrumb={[{ label: "Production Plans", to: "/plans" }, { label: p.plan_number }]} actions={<><RecordNav ids={ids} current={id} onGo={go} noun="plan" />{canPlan && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setForm("copy")}><Repeat className="h-4 w-4" /> Repeat</Button>{open && <Button variant="outline" onClick={() => setForm("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}</div>}</>} />
@@ -105,6 +110,7 @@ function PlanPage({ id }: { id: string }) {
         {open && canPlan && p.with_container && !p.received_on && !p.import_container_id && (
           <Panel><form className="flex flex-wrap items-end gap-3 p-4" onSubmit={(e) => { e.preventDefault(); change({ received_on: date }, "Container marked as received"); }}><p className="min-w-[14rem] flex-1 text-sm">Has this container arrived? China parts that are missing from it show as short from then on.</p><Field label="Received on" type="date" className="w-44" max={today()} value={date} onChange={(e) => setDate(e.target.value)} /><Button className="h-10" disabled={!date || save.isPending}>Mark as received</Button></form></Panel>
         )}
+        <PlanPos plan={p} canLink={canPlan || canSell} />
         {open && <Panel title="Steps for this plan" note="Each step opens the page where it is done."><ol>
           {!list.length && <li className="px-4 py-8 text-center text-sm text-muted-foreground">Working out the steps…</li>}
           {list.map((s, i) => (
@@ -117,10 +123,11 @@ function PlanPage({ id }: { id: string }) {
           ))}
         </ol></Panel>}
         {canPlan && <div className="flex flex-wrap items-center gap-3">
-          {open ? <Button variant="ghost" onClick={() => (sure ? change({ status: "CLOSED" }, "Plan closed. Its open POs now count for the other plans.") : setSure(true))}>{sure ? "Click again to close this plan" : "Close this plan"}</Button>
-            : <><p className="text-sm text-muted-foreground">This plan is closed.</p><Button variant="outline" onClick={() => change({ status: "OPEN" }, "Plan opened again")}>Open it again</Button></>}
+          {open ? <Button variant="outline" onClick={() => setClosing(true)}>Close this plan</Button>
+            : <><p className="text-sm text-muted-foreground">Closed{p.closed_at ? ` on ${dmy(p.closed_at)}` : ""}{p.closed_quantity != null ? ` at ${num(p.closed_quantity)}, planned ${num(p.quantity)}` : ""}.</p><Button variant="outline" disabled={reopen.isPending} onClick={() => reopen.mutate(p.id, { onSuccess: () => { toast.success("Plan opened again"); } })}>Open it again</Button></>}
         </div>}
       </div>
+      {closing && <ClosePlan plan={p} made={Number(g?.passed ?? 0)} onClose={() => setClosing(false)} />}
       {form && <PlanForm plan={form === "edit" ? p : undefined} copy={form === "copy" ? p : undefined} onClose={() => setForm(null)} />}
     </DashboardLayout>
   );

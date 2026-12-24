@@ -83,7 +83,8 @@ const Projection = () => {
   // What customers have confirmed, and what is already in a production plan, for the same filters.
   const { data: customerPos = [] } = useCustomerPos(), { data: plans = [] } = usePlans();
   const confirmed = useMemo<Confirmed[]>(() => {
-    const lines = customerPos.filter((po) => po.status === "OPEN" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
+    // a PO that is delivered was still confirmed
+    const lines = customerPos.filter((po) => po.status !== "CANCELLED" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
       // boards and other parts sold on their own have no projection
       .filter((l) => l.parts && (l.parts.source_type ?? "FINISHED_GOOD") === "FINISHED_GOOD" && (filters.brand === ALL || l.parts.brand === filters.brand) && (filters.category === ALL || l.parts.category === filters.category)
         && (filters.month === ALL || l.due_on.startsWith(filters.month)))

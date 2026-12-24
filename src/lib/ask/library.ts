@@ -33,9 +33,9 @@ export const LIBRARY: [question: string, sql: string][] = [
   ["sales against projection for each product", "SELECT p.product_code, p.product, p.quantity AS projected, s.quantity AS sold FROM (SELECT product_code, product, sum(quantity) AS quantity FROM projections GROUP BY 1, 2) p LEFT JOIN (SELECT product_code, sum(quantity) AS quantity FROM sales GROUP BY 1) s ON s.product_code = p.product_code ORDER BY 3 DESC"],
   // customer orders
   ["orders received from customers", "SELECT po_number, po_date, customer, product_code, product, quantity, delivery_date FROM customer_orders ORDER BY delivery_date"],
-  ["customer POs to deliver this week", "SELECT po_number, customer, product_code, product, quantity, delivery_date FROM customer_orders WHERE delivery_date BETWEEN current_date AND current_date + 7 ORDER BY delivery_date"],
-  ["customer orders to deliver in the next 15 days", "SELECT po_number, customer, product_code, product, quantity, delivery_date FROM customer_orders WHERE delivery_date BETWEEN current_date AND current_date + 15 ORDER BY delivery_date"],
-  ["late customer orders", "SELECT po_number, customer, product_code, product, quantity, delivery_date FROM customer_orders WHERE delivery_date < current_date ORDER BY delivery_date"],
+  ["customer POs to deliver this week", "SELECT po_number, customer, product_code, product, quantity, delivery_date FROM customer_orders WHERE status = 'Open' AND delivery_date BETWEEN current_date AND current_date + 7 ORDER BY delivery_date"],
+  ["customer orders to deliver in the next 15 days", "SELECT po_number, customer, product_code, product, quantity, delivery_date FROM customer_orders WHERE status = 'Open' AND delivery_date BETWEEN current_date AND current_date + 15 ORDER BY delivery_date"],
+  ["late customer orders", "SELECT po_number, customer, product_code, product, quantity, delivery_date FROM customer_orders WHERE status = 'Open' AND delivery_date < current_date ORDER BY delivery_date"],
   // purchases
   ["purchase every month", "SELECT date_trunc('month', po_date)::date AS month, count(DISTINCT po_number) AS pos, sum(ordered) AS quantity, sum(amount) AS amount FROM purchases GROUP BY 1 ORDER BY 1"],
   ["how much material did we buy this month", "SELECT count(DISTINCT po_number) AS pos, sum(ordered) AS quantity, sum(amount) AS amount FROM purchases WHERE po_date >= " + M],

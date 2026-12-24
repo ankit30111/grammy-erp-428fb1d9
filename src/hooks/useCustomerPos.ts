@@ -8,14 +8,19 @@ const db = supabase as any;
 /** A confirmed order from a customer, with its products and delivery dates. */
 export interface CustomerPoLine { id: string; part_id: string; quantity: number; due_on: string; customer_item: string | null; parts: { part_code: string; name: string; source_type?: string; category?: string | null; brand?: string | null; model?: { part_code: string; name: string } | null } | null }
 export interface CustomerPo {
-  id: string; customer_id: string; po_number: string; po_date: string; status: "OPEN" | "CANCELLED"; notes: string | null; file_path: string | null; sender_gstin: string | null; created_at: string;
+  id: string; customer_id: string; po_number: string; po_date: string; status: "OPEN" | "CLOSED" | "CANCELLED"; notes: string | null; file_path: string | null; sender_gstin: string | null; created_at: string;
   customers: { id: string; name: string } | null; lines: CustomerPoLine[];
+  /** The production plans that build it, per product. */
+  plans?: { id: string; part_id: string; quantity: number; plan: { id: string; plan_number: string; status: string; quantity: number; closed_quantity: number | null } | null }[];
 }
+/** Pieces of a product ordered on this PO, and how many of them no plan builds yet. */
+export const orderedOf = (po: CustomerPo, part: string) => po.lines.filter((l) => l.part_id === part).reduce((n, l) => n + Number(l.quantity), 0);
+export const unplannedOf = (po: CustomerPo, part: string) => Math.max(0, orderedOf(po, part) - (po.plans ?? []).filter((k) => k.part_id === part).reduce((n, k) => n + Number(k.quantity), 0));
 export const useCustomerPos = () => useQuery({
   queryKey: ["customer-pos"], refetchInterval: 60_000, refetchOnWindowFocus: true,
   queryFn: async (): Promise<CustomerPo[]> => {
     const { data, error } = await db.from("customer_pos")
-      .select("*, customers ( id, name ), lines:customer_po_lines ( id, part_id, quantity, due_on, customer_item, parts ( part_code, name, source_type, category, brand, model:model_id ( part_code, name ) ) )")
+      .select("*, customers ( id, name ), lines:customer_po_lines ( id, part_id, quantity, due_on, customer_item, parts ( part_code, name, source_type, category, brand, model:model_id ( part_code, name ) ) ), plans:customer_po_plans ( id, part_id, quantity, plan:production_plans ( id, plan_number, status, quantity, closed_quantity ) )")
       .order("po_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000);
     if (error) throw error;
     return data ?? [];
@@ -39,6 +44,6 @@ export const useSaveCustomerPo = () => useMutation({
   ...useDone("Customer PO saved"),
 });
 export const useCustomerPoStatus = () => useMutation({
-  mutationFn: async ({ id, status }: { id: string; status: "OPEN" | "CANCELLED" }) => { const { data, error } = await db.from("customer_pos").update({ status }).eq("id", id).select("id"); if (error) throw error; if (!data?.length) throw new Error("Only Planning or Sales can change a customer PO"); },
+  mutationFn: async ({ id, status }: { id: string; status: CustomerPo["status"] }) => { const { data, error } = await db.from("customer_pos").update({ status, closed_plan_id: null }).eq("id", id).select("id"); if (error) throw error; if (!data?.length) throw new Error("Only Planning or Sales can change a customer PO"); },
   ...useDone("Saved"),
 });

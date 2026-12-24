@@ -10,6 +10,8 @@ export interface Plan {
   id: string; plan_number: string; plant_id: string; part_id: string; quantity: number; needed_on: string;
   with_container: boolean; container_number: string | null; import_container_id: string | null; received_on: string | null;
   parts_days: number; iqc_days: number; status: "OPEN" | "CLOSED" | "CANCELLED"; notes: string | null; created_at: string;
+  /** What was really made, once the plan is closed. May differ from the planned quantity. */
+  closed_quantity?: number | null; closed_at?: string | null;
   parts: { part_code: string; name: string; source_type: string } | null;
 }
 export interface PlanLine {
@@ -134,6 +136,11 @@ export const useSavePlan = () => useChange<PlanInput, string>(async ({ id, ...v 
   if (error) throw error;
   return data.id;
 });
+/** Close a plan at what was really made, with the customer POs that are finished with it. */
+export const useClosePlan = () => useChange<{ id: string; made: number; pos: string[] }, void>((x) => call("plan_close", { p_plan: x.id, p_quantity: x.made, p_pos: x.pos }), ["customer-pos"]);
+export const useReopenPlan = () => useChange<string, void>((id) => call("plan_reopen", { p_plan: id }), ["customer-pos"]);
+/** Which plan builds a product of a customer's PO. No quantity: what no other plan builds yet. 0: take the link away. */
+export const useLinkPo = () => useChange<{ po: string; part: string; plan: string; quantity?: number }, void>((x) => call("customer_po_plan_set", { p_po: x.po, p_part: x.part, p_plan: x.plan, p_quantity: x.quantity ?? null }), ["customer-pos"]);
 export interface NewPo { vendor_id: string; plan_id: string | null; delivery_date: string | null; notes: string | null; is_import: boolean; currency: string; origin_country: string | null; loading_date: string | null; items: { part_id: string; quantity: number; unit_price: number }[] }
 export const useCreatePlanPos = () => useChange<NewPo[], string[]>((orders, plantId) => call("plan_create_pos", { p_plant: plantId, p_orders: orders }));
 export const useSetPoLine = () => useChange<{ id: string; plan_id?: string | null; close?: boolean }, void>((x) => call("po_line_set", { p_item: x.id, p_plan: x.plan_id ?? null, p_link: x.plan_id !== undefined, p_close: !!x.close }));
