@@ -26,6 +26,31 @@ export async function canRun(): Promise<boolean> {
 export const wasOn = () => { try { return localStorage.getItem(ON) === "1"; } catch { return false; } };
 const remember = (on: boolean) => { try { if (on) localStorage.setItem(ON, "1"); else localStorage.removeItem(ON); } catch { /* private window */ } };
 
+/* ---- the download: in pieces that are kept, so that a break costs one piece and the next try goes on from there ---- */
+const STORE = "grammy-ask-ai", PIECE = 16 * 1024 * 1024;
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function loadModel(progress: (share: number) => void): Promise<Blob> {
+  const store = await caches.open(STORE), n = Math.ceil(MODEL.bytes / PIECE), size = (i: number) => Math.min(PIECE, MODEL.bytes - i * PIECE), key = (i: number) => `${MODEL.url}?piece=${i}`;
+  const there = new Set((await store.keys()).map((k) => new URL(k.url)).filter((u) => u.pathname === MODEL.url).map((u) => Number(u.searchParams.get("piece"))));
+  const todo = Array.from({ length: n }, (_, i) => i).filter((i) => !there.has(i)); let got = [...there].reduce((a, i) => a + size(i), 0); progress(got / MODEL.bytes);
+  const need = MODEL.bytes - got, room = await navigator.storage?.estimate?.().catch(() => null);
+  if (todo.length && room?.quota && room.quota - (room.usage ?? 0) < need + 1e8) throw new Error(`There is not enough free space on this computer. Chrome can use ${((room.quota - (room.usage ?? 0)) / 1e9).toFixed(1)} GB, the AI needs ${((need + 1e8) / 1e9).toFixed(1)} GB. Free some space on the disk and try again.`);
+  const one = async (i: number) => {
+    for (let k = 0; ; k++) try {
+      const res = await fetch(MODEL.url, { headers: { Range: `bytes=${i * PIECE}-${i * PIECE + size(i) - 1}` }, cache: "no-store", signal: AbortSignal.timeout(180_000) });
+      if (res.status !== 206) throw new Error(`The website answered ${res.status}`);
+      const b = await res.blob(); if (b.size !== size(i)) throw new Error("A piece came incomplete");
+      await store.put(key(i), new Response(b)); got += b.size; progress(got / MODEL.bytes); return;
+    } catch (e) {
+      if ((e as Error).name === "QuotaExceededError") throw new Error("There is not enough free space on this computer. Free some space on the disk and try again.");
+      if (k >= 7) throw new Error("The internet connection broke. What is loaded is kept: switch the AI on again and it goes on from there."); await pause(Math.min(30_000, 1000 * 2 ** k));
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let i = todo.shift(); i !== undefined; i = todo.shift()) await one(i); }));
+  const parts: Blob[] = []; for (let i = 0; i < n; i++) { const b = await (await store.match(key(i)))?.blob(); if (b?.size !== size(i)) { await store.delete(key(i)); throw new Error("A piece of the AI is missing. Switch it on again."); } parts.push(b); }
+  return new Blob(parts);
+}
+
 export function startEngine(): Promise<void> {
   if (start) return start;
   start = (async () => {
@@ -34,8 +59,8 @@ export function startEngine(): Promise<void> {
       const { Engine, loadLiteRtLm } = await import("@litert-lm/core");
       await navigator.storage?.persist?.().catch(() => false);
       await loadLiteRtLm(new URL(RUNTIME, location.origin).href).catch((e) => { if (!/already loaded/.test(String(e))) throw e; });
-      engine = await Engine.create({ model: new URL(MODEL.url, location.origin).href, maxNumTokens: 1536, onModelLoadProgress: ({ loadedBytes, totalBytes }) => { const share = loadedBytes / (totalBytes || MODEL.bytes); set(share >= 1 ? { at: "starting" } : { at: "loading", share }); } });
-      set({ at: "starting" });
+      const model = await loadModel((share) => set({ at: "loading", share })); set({ at: "starting" });
+      engine = await Engine.create({ model, maxNumTokens: 1536 });
       // The long part that never changes is read once; every question starts from a copy of it.
       base = await engine.createConversation({ systemMessage: basePrompt(), sessionConfig: { maxOutputTokens: 48, samplerParams: { k: 1, p: 1, temperature: 0 } }, prefillPrefaceOnInit: true });
       remember(true); set({ at: "ready" });
@@ -49,7 +74,7 @@ export function startEngine(): Promise<void> {
 /** Switches the AI off on this computer and removes the file. */
 export async function removeEngine() {
   remember(false); const w = engine; engine = null; base = null; start = null; set({ at: "off" });
-  try { await w?.close(); const { getDefaultModelCache } = await import("@litert-lm/core/model-cache"); const c = getDefaultModelCache(); for (const m of (await c?.list?.()) ?? []) await c?.delete?.(m.key); } catch { /* nothing kept */ }
+  try { await w?.close(); await caches.delete(STORE); } catch { /* nothing kept */ }
 }
 
 /** The question said again in standard words. Questions wait for each other. */

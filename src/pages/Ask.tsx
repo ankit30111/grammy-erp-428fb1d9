@@ -38,7 +38,7 @@ export default function Ask() {
 
   const gb = (MODEL.bytes / 1e9).toFixed(1);
   const turnOn = async (question?: string) => { await startEngine(); if (question && state() === "ready") ask(question); };
-  const progress = ai.at === "loading" ? <div className="max-w-md space-y-2"><p className="text-sm">Loading the AI, {Math.round((ai.share ?? 0) * 100)}% of {gb} GB. This happens once.</p><Progress value={(ai.share ?? 0) * 100} aria-label="Loading the AI" /></div> : <Loading>Starting the AI</Loading>;
+  const progress = ai.at === "loading" ? <div className="max-w-md space-y-2"><p className="text-sm">Loading the AI, {Math.round((ai.share ?? 0) * 100)}% of {gb} GB. This happens once. You can go on using the ERP in this tab.</p><Progress value={(ai.share ?? 0) * 100} aria-label="Loading the AI" /></div> : <Loading>Starting the AI</Loading>;
   const switchOn = (question?: string) => ai.at === "loading" || ai.at === "starting" ? progress : (
     <div className="space-y-3">
       {able === false ? <p className="text-sm">I did not understand this. Say it in a shorter way, with the part code or the vendor's name.</p> : <>
