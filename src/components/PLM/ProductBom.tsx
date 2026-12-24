@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find } from "@/lib/find";
 import { Fragment, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -96,7 +97,7 @@ export function BaseBomPicker({ baseLines, baseCode, onSubmit, busy }: {
               const a = get(l);
               return (
                 <TableRow key={l.id} className={cn(a.action === "CHANGE" && "bg-warning/5", a.action === "REMOVE" && "opacity-50")}>
-                  <TableCell className="min-w-[220px]">{l.part ? <><span className="font-mono text-sm">{l.part.part_code}</span> {l.part.name}</> : <i>{l.description}</i>}</TableCell>
+                  <TableCell className="min-w-[220px]">{l.part ? <><PartCode code={l.part.part_code} className="text-sm" /> {l.part.name}</> : <i>{l.description}</i>}</TableCell>
                   <TableCell className="text-right tabular-nums">{l.bulk ? "bulk" : l.quantity}</TableCell>
                   <TableCell>
                     <div className="flex gap-3 text-sm">

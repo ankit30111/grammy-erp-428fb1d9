@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QtyInput } from "@/components/ui/qty-input";
@@ -43,7 +44,7 @@ const GRNItemsTable = ({ grnItems, onQuantityUpdate, onReceiveAll, onSubmit, isS
           <TableBody>
             {grnItems.map((item, index) => { const over = item.received_quantity > item.pending_quantity; return (
               <TableRow key={item.purchase_order_item_id ?? item.part_id}>
-                <TableCell><span className="font-mono text-sm font-medium">{item.part_code}</span><span className="block text-sm text-muted-foreground">{item.material_name}</span></TableCell>
+                <TableCell><PartCode code={item.part_code} className="text-sm font-medium" /><span className="block text-sm text-muted-foreground">{item.material_name}</span></TableCell>
                 <TableCell className="hidden text-right sm:table-cell">{num(item.po_quantity)}</TableCell>
                 <TableCell className="text-right font-medium">{num(item.pending_quantity)}</TableCell>
                 <TableCell className="text-right">

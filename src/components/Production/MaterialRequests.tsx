@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -392,7 +393,7 @@ const MaterialRequests = () => {
                     </TableCell>
                     <TableCell>
                       <div>
-                        <p className="font-medium">{request.parts?.part_code}</p>
+                        <PartCode code={request.parts?.part_code} className="font-medium" />
                         <p className="text-sm text-muted-foreground">{request.parts?.name}</p>
                       </div>
                     </TableCell>

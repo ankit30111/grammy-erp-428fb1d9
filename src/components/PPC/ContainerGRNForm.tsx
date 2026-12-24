@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -94,7 +95,7 @@ export function ContainerGRNForm() {
                         <div className="font-mono">{l.po_item?.purchase_order?.po_number ?? "—"}</div>
                         <div className="text-xs text-muted-foreground">{l.po_item?.purchase_order?.vendor?.name ?? ""}</div>
                       </TableCell>
-                      <TableCell className="text-sm"><span className="font-mono">{l.part?.part_code}</span> <span className="text-muted-foreground">{l.part?.name}</span></TableCell>
+                      <TableCell className="text-sm"><PartCode code={l.part?.part_code} /> <span className="text-muted-foreground">{l.part?.name}</span></TableCell>
                       <TableCell className="text-right tabular-nums">{num(l.quantity)} <span className="text-xs text-muted-foreground">{l.part?.uom ?? ""}</span></TableCell>
                       <TableCell className="text-right">
                         <Input type="number" min={0} step="any" className="h-8 text-right tabular-nums" aria-label={`Received quantity of ${l.part?.part_code}`}

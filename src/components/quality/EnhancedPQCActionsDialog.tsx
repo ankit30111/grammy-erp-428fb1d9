@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -332,7 +333,7 @@ const EnhancedPQCActionsDialog = ({ productionOrderId, isOpen, onClose }: Enhanc
                     <SelectContent>
                       {bomItems.map((item) => (
                         <SelectItem key={item.child_part_id} value={item.child_part_id}>
-                          {item.parts.part_code} - {item.parts.name}
+                          <PartCode code={item.parts.part_code} /> {item.parts.name}
                         </SelectItem>
                       ))}
                     </SelectContent>

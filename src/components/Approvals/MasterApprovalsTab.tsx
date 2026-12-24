@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -130,7 +131,7 @@ export default function MasterApprovalsTab() {
                         const p: any = partById.get(d.id);
                         return (
                           <TableRow key={d.id}>
-                            <TableCell><span className="font-mono">{p?.part_code}</span> {p?.name}</TableCell>
+                            <TableCell><PartCode code={p?.part_code} /> {p?.name}</TableCell>
                             <TableCell>{d.change}</TableCell>
                             <TableCell className="text-right tabular-nums">{d.from ?? "-"}</TableCell>
                             <TableCell className="text-right tabular-nums">{d.to ?? "-"}</TableCell>

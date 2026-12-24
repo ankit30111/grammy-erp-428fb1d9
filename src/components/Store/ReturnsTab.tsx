@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +25,7 @@ export default function ReturnsTab() {
         <div className="font-mono">{r.kit_item?.kit?.order?.voucher_number ?? "—"}</div>
         <div className="text-xs text-muted-foreground">{r.kit_item?.kit?.order?.part?.part_code ?? ""}</div>
       </TableCell>
-      <TableCell className="text-sm"><span className="font-mono">{r.kit_item?.part?.part_code}</span> <span className="text-muted-foreground">{r.kit_item?.part?.name}</span></TableCell>
+      <TableCell className="text-sm"><PartCode code={r.kit_item?.part?.part_code} /> <span className="text-muted-foreground">{r.kit_item?.part?.name}</span></TableCell>
       <TableCell><Badge variant={r.verdict === "USABLE" ? "secondary" : "destructive"}>{VERDICT[r.verdict]}</Badge><div className="mt-0.5 text-xs text-muted-foreground">to {where(r).toLowerCase()}</div></TableCell>
       <TableCell className="text-right tabular-nums">{num(r.quantity)} <span className="text-xs text-muted-foreground">{r.kit_item?.part?.uom ?? ""}</span></TableCell>
     </>

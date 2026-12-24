@@ -1,3 +1,4 @@
+import { WorkFileRows, type WorkPart } from "@/components/Parts/WorkFiles";
 import { useEffect, useState } from "react";
 import { Download, ExternalLink, FileText, ImageOff, Maximize2, Trash2, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -5,12 +6,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { useSignedStorageUrl } from "@/hooks/useSignedStorageUrl";
+import { extractStoragePath, useSignedStorageUrl } from "@/hooks/useSignedStorageUrl";
 import { cn } from "@/lib/utils";
 import { DOC_ACCEPT, DOC_FORMATS, docFileProblem, extOf, isPdfPath } from "@/lib/uploads";
 import { DOCS_FOR_TIER, PART_DOCS, type PartDocKey, type PartTier } from "@/hooks/usePartCategories";
 import type { PartInput } from "@/hooks/useParts";
 import { Loading } from "@/components/ui/meter";
+import { PartCode } from "@/components/Parts/PartMarks";
+import { countryOf, marksOfCode } from "@/hooks/usePartMarks";
+import { saveBlob } from "@/lib/zip";
 
 export type DocFiles = Partial<Record<PartDocKey, File | null>> & {
   /** Photo of the part. Optional for every kind of part. */
@@ -38,19 +42,28 @@ export const docFilesToInput = (tier: PartTier, files: DocFiles): Partial<PartIn
 
 const BUCKET = "raw-material-documents";
 
-const open = async (path: string) => {
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 3600);
-  if (error || !data) return toast.error("Could not open the document");
-  window.open(data.signedUrl, "_blank", "noopener");
+/** Whose sheet it is. The IQC checklist of a critical component, or of a part from India or China, gets a band on top. */
+export interface SheetPart { part_code: string; name?: string | null }
+/** The document itself. An IQC checklist comes marked with what its part is today: CCL, India, China. */
+export async function loadPartDoc(stored: string, part?: SheetPart | null, isIqc = /(^|\/)iqc_checklists\//.test(stored)): Promise<Blob> {
+  const path = extractStoragePath(stored, BUCKET) ?? stored;
+  const { data, error } = await supabase.storage.from(BUCKET).download(path);
+  if (error || !data) throw new Error("Could not open the document");
+  const blob = new Blob([data], { type: data.type || "application/pdf" });
+  if (!isIqc || !part) return blob;
+  const marks = await marksOfCode(part.part_code), done = await (await import("@/lib/partSheet")).markSheet(blob, path, { code: part.part_code, name: part.name, marks });
+  if (!done.marked) toast.warning(`${[marks.ccl && "Critical component (CCL)", countryOf(marks.source) && `from ${countryOf(marks.source)}`].filter(Boolean).join(", ")}. This PDF is locked, so ${part.part_code} could not be marked on it.`, { duration: 12000 });
+  return done.blob;
+}
+
+const open = async (path: string, part?: SheetPart) => {
+  const tab = window.open("", "_blank"); // opened with the click, or the browser blocks it
+  try { const url = URL.createObjectURL(await loadPartDoc(path, part)); if (tab) tab.location.href = url; else window.open(url, "_blank"); }
+  catch (e) { tab?.close(); toast.error((e as Error).message); }
 };
 
-const download = async (path: string, name: string) => {
-  const { data, error } = await supabase.storage.from(BUCKET).download(path);
-  if (error || !data) return toast.error("Could not download the document");
-  const url = URL.createObjectURL(data);
-  const a = Object.assign(document.createElement("a"), { href: url, download: name });
-  a.click();
-  URL.revokeObjectURL(url);
+const download = async (path: string, name: string, part?: SheetPart | null) => {
+  try { saveBlob(await loadPartDoc(path, part), name); } catch { toast.error("Could not download the document"); }
 };
 
 /**
@@ -71,9 +84,10 @@ export const PartDocumentInputs = ({
     <div className="divide-y rounded-md border">
       <PartPhotoInput files={files} onChange={onChange} current={part?.image_url} />
       {DOCS_FOR_TIER[tier].map((k) => (
-        <DocRow key={k} label={PART_DOCS[k].label} onFile={part ? part[PART_DOCS[k].column] : undefined} isEdit={!!part}
+        <DocRow key={k} label={PART_DOCS[k].label} part={part as SheetPart | null} onFile={part ? part[PART_DOCS[k].column] : undefined} isEdit={!!part}
                 picked={files[k] ?? null} onPick={(f) => onChange({ ...files, [k]: f })} />
       ))}
+      {tier === "FINISHED" && part && <WorkFileRows part={part as WorkPart} />}
     </div>
   </div>
 );
@@ -91,8 +105,8 @@ function PickButton({ label, accept, onPick }: { label: string; accept: string; 
   );
 }
 
-function DocRow({ label, onFile, isEdit, picked, onPick }: {
-  label: string; onFile?: string | null; isEdit: boolean; picked: File | null; onPick: (f: File | null) => void;
+function DocRow({ label, part, onFile, isEdit, picked, onPick }: {
+  label: string; part?: SheetPart | null; onFile?: string | null; isEdit: boolean; picked: File | null; onPick: (f: File | null) => void;
 }) {
   const [viewing, setViewing] = useState(false);
   return (
@@ -116,7 +130,7 @@ function DocRow({ label, onFile, isEdit, picked, onPick }: {
                         onPick={(f) => { const bad = docFileProblem(f); return bad ? toast.error(bad) : onPick(f); }} />}
       </div>
       {onFile && viewing && (
-        <PartDocViewer path={onFile} open={viewing} onOpenChange={setViewing} title={label} fileName={`${label}${extOf(onFile)}`} />
+        <PartDocViewer path={onFile} open={viewing} onOpenChange={setViewing} part={part} title={label} fileName={`${part?.part_code ?? ""} ${label}${extOf(onFile)}`.trim()} />
       )}
     </div>
   );
@@ -280,9 +294,9 @@ export const PartDocumentList = ({ tier, part }: { tier: PartTier; part: Record<
           <span className="text-sm">{PART_DOCS[k].label}</span>
           {path ? (
             <div className="flex gap-1.5">
-              <Button variant="outline" size="sm" onClick={() => open(path)}><ExternalLink /> View</Button>
+              <Button variant="outline" size="sm" onClick={() => open(path, part as SheetPart)}><ExternalLink /> View</Button>
               <Button variant="outline" size="sm"
-                      onClick={() => download(path, `${part.part_code} ${PART_DOCS[k].label}${extOf(path)}`)}>
+                      onClick={() => download(path, `${part.part_code} ${PART_DOCS[k].label}${extOf(path)}`, part as SheetPart)}>
                 <Download /> Download
               </Button>
             </div>
@@ -296,36 +310,36 @@ export const PartDocumentList = ({ tier, part }: { tier: PartTier; part: Record<
 );
 
 /** A part document (PDF, JPG or PNG) shown on this page in a dialog. Esc goes back. */
-export function PartDocViewer({ path, open, onOpenChange, title, fileName }: {
-  path?: string | null; open: boolean; onOpenChange: (o: boolean) => void; title: string; fileName: string;
+export function PartDocViewer({ path, open, onOpenChange, title, fileName, part }: {
+  path?: string | null; open: boolean; onOpenChange: (o: boolean) => void; title: string; fileName: string; part?: SheetPart | null;
 }) {
   // Loaded as a file and shown from memory, so the browser always displays it
   // in the page instead of downloading it or refusing to frame another site.
   const [url, setUrl] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
+  const code = part?.part_code, name = part?.name;
   useEffect(() => {
     if (!open || !path) return;
     let objectUrl: string | null = null; let live = true;
     setUrl(null); setIsError(false);
-    supabase.storage.from(BUCKET).download(path).then(({ data, error }) => {
+    loadPartDoc(path, code ? { part_code: code, name } : null).then((blob) => {
       if (!live) return;
-      if (error || !data) { setIsError(true); return; }
-      objectUrl = URL.createObjectURL(new Blob([data], { type: data.type || "application/pdf" }));
+      objectUrl = URL.createObjectURL(blob);
       setUrl(objectUrl);
-    });
+    }, () => { if (live) setIsError(true); });
     return () => { live = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [open, path]);
+  }, [open, path, code, name]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[90vh] w-[min(94vw,1100px)] max-w-none flex-col gap-3 p-4 sm:p-6">
         <DialogHeader className="pr-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <DialogTitle>{title}</DialogTitle>
+              <DialogTitle className="flex flex-wrap items-center gap-x-3 gap-y-1">{code && <PartCode code={code} />}{title}</DialogTitle>
               <DialogDescription>Press Esc to go back.</DialogDescription>
             </div>
             {path && (
-              <Button variant="outline" size="sm" onClick={() => download(path, fileName)}>
+              <Button variant="outline" size="sm" onClick={() => download(path, fileName, part)}>
                 <Download /> Download
               </Button>
             )}
@@ -367,7 +381,7 @@ export function PartDocButtons({ tier, part, extra }: { tier: PartTier; part: Re
       </div>
       {openKey && (
         <PartDocViewer path={part[PART_DOCS[openKey].column]} open={!!openKey} onOpenChange={(o) => !o && setOpenKey(null)}
-                       title={`${part.part_code} · ${PART_DOCS[openKey].label}`}
+                       part={part as SheetPart} title={PART_DOCS[openKey].label}
                        fileName={`${part.part_code} ${PART_DOCS[openKey].label}${extOf(part[PART_DOCS[openKey].column])}`} />
       )}
     </>

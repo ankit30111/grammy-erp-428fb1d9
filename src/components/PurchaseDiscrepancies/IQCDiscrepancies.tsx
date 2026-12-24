@@ -1,4 +1,5 @@
 
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -107,7 +108,7 @@ const IQCDiscrepancies = () => {
                 {iqcDiscrepancies.map((item) => (
                   <TableRow key={item.id}>
                     <TableCell className="font-mono">{item.grn?.grn_number}</TableCell>
-                    <TableCell className="font-mono">{item.parts?.part_code}</TableCell>
+                    <TableCell><PartCode code={item.parts?.part_code} /></TableCell>
                     <TableCell>{item.parts?.name}</TableCell>
                     <TableCell>{item.grn?.vendors?.name}</TableCell>
                     <TableCell>{(item as any).po_quantity ?? "-"}</TableCell>

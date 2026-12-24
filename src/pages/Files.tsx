@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, ClipboardCheck, Cpu, Download, ExternalLink, FileText, Files as FilesIcon, Folder, FolderOpen, Image, PackageCheck, Search, User, Wrench } from "lucide-react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
@@ -15,7 +15,7 @@ import { SortHead } from "@/components/ui/sort-head";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableEmpty } from "@/components/ui/table-state";
 import { Pick, useParam } from "@/components/Plans/fields";
-import { canShow, downloadErpFile, ErpFile, fileText, fileType, recordOf, useErpFiles } from "@/hooks/useErpFiles";
+import { canShow, downloadErpFile, ErpFile, fileText, fileType, isIqcSheet, loadErpFile, recordOf, useErpFiles } from "@/hooks/useErpFiles";
 import { useAsked } from "@/hooks/useAsked";
 import { useGrowingList } from "@/hooks/useGrowingList";
 import { dmy, num } from "@/hooks/usePlans";
@@ -25,8 +25,8 @@ import { showRow } from "@/lib/showRow";
 import { cn } from "@/lib/utils";
 
 /** The folders in the order in which they are looked for most. A new kind of file still shows, at the end. */
-const ORDER = ["Software", "PC tools", "Specification sheets", "Checklists", "Part photos", "IC datasheets", "Customer POs", "IQC reports", "RCA and CAPA", "R&D documents", "Vendor documents", "Customer documents", "Training", "Employee photos", "DASH documents", "Templates", "Old product documents", "Other files"];
-const ICONS: Record<string, typeof FileText> = { Software: Cpu, "PC tools": Wrench, Checklists: ClipboardCheck, "Part photos": Image, "Employee photos": User, "IQC reports": PackageCheck, "IC datasheets": Cpu, Training: BookOpen };
+const ORDER = ["Software", "PC tools", "Work instructions", "Specification sheets", "Checklists", "Part photos", "IC datasheets", "Customer POs", "IQC reports", "RCA and CAPA", "R&D documents", "Vendor documents", "Customer documents", "Training", "Employee photos", "DASH documents", "Templates", "Old product documents", "Other files"];
+const ICONS: Record<string, typeof FileText> = { Software: Cpu, "PC tools": Wrench, "Work instructions": BookOpen, Checklists: ClipboardCheck, "Part photos": Image, "Employee photos": User, "IQC reports": PackageCheck, "IC datasheets": Cpu, Training: BookOpen };
 const iconOf = (f: ErpFile) => ICONS[f.folder] ?? (canShow(f) === "image" ? Image : FileText);
 const size = (n: number | null) => (n === null ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const state = (f: ErpFile) => f.state && <Badge variant={f.state === "In production" ? "default" : f.state === "In testing" || f.state === "To approve" ? "warning" : "secondary"}>{f.state}</Badge>;
@@ -121,8 +121,21 @@ export default function Files() {
   );
 }
 
+/** For a file that is put together before it is shown: an IQC sheet with its CCL band. */
+function useMadeUrl(f: ErpFile, on: boolean) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!on) return;
+    let live = true, made = "";
+    loadErpFile(f).then((b) => { if (live) setUrl((made = URL.createObjectURL(b))); }, () => undefined);
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [f, on]);
+  return url;
+}
+
 function FileWindow({ f }: { f: ErpFile }) {
-  const show = canShow(f), { data: url } = useSignedStorageUrl(f.bucket, show ? f.paths[0] : null), to = recordOf(f), type = fileType(f);
+  const inPieces = f.paths.length > 1, show = inPieces ? null : canShow(f), made = isIqcSheet(f) || f.bucket === "work-files"; // made: shown from the file as it is downloaded
+  const { data: link } = useSignedStorageUrl(f.bucket, show && !made ? f.paths[0] : null), url = useMadeUrl(f, !!show && made) ?? link, to = recordOf(f), type = fileType(f);
   return (
     <>
       <DialogHeader>
@@ -138,7 +151,7 @@ function FileWindow({ f }: { f: ErpFile }) {
         </div>
         {f.folder === "Software" && f.rec_kind === "part" && f.state === "In production" && <p className="text-sm text-muted-foreground">To load it, go to {f.code}: there it comes together with its PC tool and the steps.</p>}
         {f.folder === "Software" && f.state === "Old version" && <p className="text-sm text-muted-foreground">Not for production. The version in use is on {f.code}.</p>}
-        {!show ? <p className="rounded-lg bg-sunken px-4 py-8 text-center text-sm text-muted-foreground">{type ? `A ${type} file` : "This file"} cannot be shown here. Download it to open it.</p>
+        {!show ? <p className="rounded-lg bg-sunken px-4 py-8 text-center text-sm text-muted-foreground">{inPieces ? "This file is too big to be shown here." : `${type ? `A ${type} file` : "This file"} cannot be shown here.`} Download it to open it.</p>
           : !url ? <Loading className="justify-center py-16" />
           : show === "image" ? <img src={url} alt={f.file_name} className="mx-auto max-h-[60vh] rounded-lg object-contain" />
           : show === "video" ? <video src={url} controls className="mx-auto max-h-[60vh] w-full rounded-lg" />

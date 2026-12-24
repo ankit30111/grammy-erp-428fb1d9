@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -183,7 +184,7 @@ export function GRNEditDialog({ grn, onClose }: { grn: any; onClose: () => void 
               {lines.map((l) => (
                 <TableRow key={l.key} className={cn(l.removed && "opacity-50", !l.id && "bg-primary/5")}>
                   <TableCell className={cn("text-sm", l.removed && "line-through")}>
-                    <span className="font-mono">{l.part.part_code}</span> {l.part.name}
+                    <PartCode code={l.part.part_code} /> {l.part.name}
                     {!l.id && <Badge variant="outline" className="ml-2">new</Badge>}
                   </TableCell>
                   <TableCell>

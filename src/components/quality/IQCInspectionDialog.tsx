@@ -1,4 +1,5 @@
 
+import { cclRow, PartCode } from "@/components/Parts/PartMarks";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RecordNav } from "@/components/shell/RecordNav";
@@ -13,11 +14,12 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useIQCInspection } from "@/hooks/useIQCInspection";
 import { useCAPATracking, CAPAImplementationCheck } from "@/hooks/useCAPATracking";
 import CAPAImplementationSection from "./CAPAImplementationSection";
-import { SignedStorageLink } from "@/components/ui/signed-storage-link";
-import { PartPhoto } from "@/components/Parts/PartDocuments";
+import { PartDocViewer, PartPhoto } from "@/components/Parts/PartDocuments";
+import { usePartMarks } from "@/hooks/usePartMarks";
+import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { IQC_OUTCOME, type IqcVerdict } from "@/constants/iqcOutcome";
-import { DOC_ACCEPT } from "@/lib/uploads";
+import { DOC_ACCEPT, extOf } from "@/lib/uploads";
 import { useGrnPlans } from "@/hooks/useInspectionFlags";
 import { SamplePlanBox } from "./SamplePlanBox";
 import { PcbComponentsCard } from "@/components/PLM/PcbComponents";
@@ -57,6 +59,7 @@ function Inspection({ grn, hasNext, onTyped, onDone, onCancel }: { grn: any; has
   const { fetchRelevantCAPAs, submitCAPAChecks } = useCAPATracking();
   // Level, sample size and accept / reject numbers per line, worked out in the database.
   const { data: plans } = useGrnPlans(grn?.id);
+  const [sheet, setSheet] = useState<{ path: string; title: string; part: any } | null>(null), marks = usePartMarks();
   const [capaChecks, setCAPAChecks] = useState<CAPAImplementationCheck[]>([]);
 
   // Handle file upload
@@ -185,11 +188,11 @@ function Inspection({ grn, hasNext, onTyped, onDone, onCancel }: { grn: any; has
 
               return (
                 <div key={item.id} className="border rounded-md mb-4 overflow-hidden">
-                  <div className="bg-muted p-4 border-b">
+                  <div className={cn("bg-muted p-4 border-b", cclRow(marks(item.parts?.part_code).ccl))}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-3">
                         <PartPhoto path={item.parts?.image_url} size={96} label={item.parts?.part_code} name={item.parts?.name} />
-                        <span className="min-w-0"><span className="block font-mono font-medium">{item.parts?.part_code}</span><span className="block text-sm text-muted-foreground">{item.parts?.name}</span></span>
+                        <span className="min-w-0"><PartCode code={item.parts?.part_code} className="flex w-fit font-medium" /><span className="block text-sm text-muted-foreground">{item.parts?.name}</span></span>
                       </div>
                       <div>
                         <span className="text-sm">
@@ -299,26 +302,11 @@ function Inspection({ grn, hasNext, onTyped, onDone, onCancel }: { grn: any; has
                     </div>
 
                     <div className="flex justify-end space-x-2">
-                      <SignedStorageLink
-                        bucket="raw-material-documents"
-                        path={item.parts?.specification_sheet_url}
-                        variant="outline"
-                        size="sm"
-                        className="gap-1"
-                      >
-                        <File className="h-3 w-3" />
-                        Spec Sheet
-                      </SignedStorageLink>
-                      <SignedStorageLink
-                        bucket="raw-material-documents"
-                        path={item.parts?.iqc_checklist_url}
-                        variant="outline"
-                        size="sm"
-                        className="gap-1"
-                      >
-                        <FileText className="h-3 w-3" />
-                        IQC Format
-                      </SignedStorageLink>
+                      {([["Spec Sheet", "Specification Sheet", item.parts?.specification_sheet_url, File], ["IQC Format", "IQC Checklist", item.parts?.iqc_checklist_url, FileText]] as const).map(([text, title, path, Icon]) => (
+                        <Button key={text} type="button" variant="outline" size="sm" className="gap-1" disabled={!path} onClick={() => setSheet({ path: path!, title, part: item.parts })}>
+                          <Icon className="h-3 w-3" /> {text}
+                        </Button>
+                      ))}
                     </div>
                     
                     <div>
@@ -365,6 +353,7 @@ function Inspection({ grn, hasNext, onTyped, onDone, onCancel }: { grn: any; has
           {hasNext && <Button variant="outline" onClick={() => handleSubmit(true)} disabled={blocked}>Complete and next</Button>}
           <Button onClick={() => handleSubmit(false)} disabled={blocked}>{busy ? "Saving…" : "Complete inspection"}</Button>
         </DialogFooter>
+        {sheet && <PartDocViewer open onOpenChange={(o) => !o && setSheet(null)} path={sheet.path} part={sheet.part} title={sheet.title} fileName={`${sheet.part?.part_code} ${sheet.title}${extOf(sheet.path)}`} />}
     </>
   );
 }

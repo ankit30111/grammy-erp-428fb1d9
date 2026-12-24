@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -65,7 +66,7 @@ export function ReturnToStoreDialog({ order, onClose }: {
                   return (
                     <TableRow key={l.kit_item_id}>
                       <TableCell className="text-sm">
-                        <span className="font-mono">{l.part_code}</span> <span className="text-muted-foreground">{l.part_name}</span>
+                        <PartCode code={l.part_code} /> <span className="text-muted-foreground">{l.part_name}</span>
                         {l.rejected > 0 && <div className="text-xs text-muted-foreground">{num(l.rejected)} rejected on the line</div>}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{num(l.issued)}</TableCell>

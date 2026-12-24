@@ -24,8 +24,9 @@ import { cn } from "@/lib/utils";
 import { PartDocumentInputs, docFilesToInput, type DocFiles } from "@/components/Parts/PartDocuments";
 import { useParts } from "@/hooks/useParts";
 import {
-  usePartCategories, issuePartCode, useBrands, PART_TIERS, type PartTier,
-} from "@/hooks/usePartCategories";
+  usePartCategories, issuePartCode, useBrands, PART_TIERS, type PartTier, startsAsCcl } from "@/hooks/usePartCategories";
+import { MarkFields } from "@/components/Parts/PartMarks";
+import type { PartSource } from "@/hooks/usePartMarks";
 import { useVendors } from "@/hooks/useVendors";
 
 
@@ -87,11 +88,13 @@ export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: 
   const [docs, setDocs] = useState<DocFiles>({});
 
   // Purchase-only
-  const [sourcingType, setSourcingType] = useState<"LOCAL" | "IMPORTED">("LOCAL");
+  const [sourcingType, setSourcingType] = useState<PartSource>(null);
+  // Critical component: starts as the category and name say, until somebody ticks it themselves.
+  const [ccl, setCcl] = useState<boolean | null>(null);
+  const isCcl = ccl ?? startsAsCcl(categories.find((c) => c.prefix === categoryPrefix), name);
   const [currency, setCurrency] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
   const [cbm, setCbm] = useState("");
-  const [supplierCountry, setSupplierCountry] = useState("");
   const [selectedVendors, setSelectedVendors] = useState<string[]>([]);
   const [primaryVendor, setPrimaryVendor] = useState("");
   const [vendorOpen, setVendorOpen] = useState(false);
@@ -133,8 +136,8 @@ export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: 
     setTier(null); setCategoryPrefix(""); setPartCode("");
     setName(""); setUnits(unitValueFromPart(null)); setSpecification("");
     setDocs({});
-    setSourcingType("LOCAL"); setCurrency(""); setUnitPrice(""); setCbm("");
-    setSupplierCountry(""); setSelectedVendors([]); setPrimaryVendor("");
+    setSourcingType(null); setCcl(null); setCurrency(""); setUnitPrice(""); setCbm("");
+    setSelectedVendors([]); setPrimaryVendor("");
     setAddingCategory(false); setNewPrefix(""); setNewCategoryName("");
     setBrand(""); setNewBrandLetter(""); setNewBrandName("");
   };
@@ -235,6 +238,7 @@ export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: 
         category: categoryPrefix,
         ...unitColumns(units),
         specification: specification.trim() || undefined,
+        ...(isFinished ? {} : { is_ccl: isCcl }),
         // The database reads the source type off the category, so it is not sent
         // from here at all. One writer per column.
         ...(isPurchase
@@ -244,8 +248,6 @@ export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: 
               currency: sourcingType === "IMPORTED" ? currency || undefined : undefined,
               unit_price: unitPrice ? parseFloat(unitPrice) : undefined,
               cbm_per_unit: cbm ? parseFloat(cbm) : undefined,
-              supplier_country:
-                sourcingType === "IMPORTED" ? supplierCountry || undefined : undefined,
               vendorIds: selectedVendors,
               primaryVendorId: primaryVendor,
             }
@@ -470,16 +472,9 @@ export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: 
 
               <PartUnitFields idPrefix="new-unit" value={units} onChange={setUnits} />
 
-              {isPurchase && (
-                <div className="space-y-2">
-                  <Label>Sourcing</Label>
-                  <Select value={sourcingType} onValueChange={(v) => setSourcingType(v as any)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="LOCAL">Local</SelectItem>
-                      <SelectItem value="IMPORTED">Imported</SelectItem>
-                    </SelectContent>
-                  </Select>
+              {!isFinished && (
+                <div className="sm:col-span-2">
+                  <MarkFields bought={isPurchase} source={sourcingType} onSource={setSourcingType} ccl={isCcl} onCcl={setCcl} />
                 </div>
               )}
 
@@ -514,11 +509,6 @@ export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: 
                             <SelectItem value="INR">INR</SelectItem>
                           </SelectContent>
                         </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Supplier Country</Label>
-                        <Input value={supplierCountry}
-                               onChange={(e) => setSupplierCountry(e.target.value)} />
                       </div>
                     </>
                   )}

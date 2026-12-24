@@ -24,6 +24,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | Receiving material | `/grn` | |
 | What waits for somebody | `my_tasks()` in the database | Dashboard, bell, menu numbers |
 | Any uploaded file: find, look at, download | `/files` (`Files.tsx`), from the view `erp_files` | Files are added and replaced where they belong, never here. A new file store needs its branch in `erp_files` |
+| CCL (critical component) and India / China | They belong to the part: its form, or many at once with ticks on Parts and "Mark parts" in a BOM | Every part code is printed with `<PartCode code=…>` (`Parts/PartMarks.tsx`), which shows them by colour and flag. The rule for new parts is `part_categories.ccl_words`. Violet (`ccl`) is used for nothing else |
+| Work instruction and workflow chart of a finished good | The part's window, Documents (`Parts/WorkFiles.tsx`) | The edit form opens the same window. Big files go through `src/lib/bigFile.ts` |
 | Finding anything | The search box (Ctrl K): `search_everything()`, `search_files()` and `src/components/Search/places.tsx` | |
 
 ## Screens
@@ -39,6 +41,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
   Show `<CloseNote>` above the list. `public.search_rank` holds the same rules for Ctrl K: change both, then run
   `node scripts/check-search.mjs` and `node scripts/local-db.mjs`.
 - Few steps, plain words, no jargon. Undo or a second click instead of "Are you sure?". It has to work on a phone.
+- An IQC checklist is opened and downloaded only through `loadPartDoc()`: it prints the CCL band on it (`src/lib/partSheet.ts`).
 - Never show a made-up or empty figure. If it cannot be worked out, leave it out.
 
 ## Reading a customer's PO

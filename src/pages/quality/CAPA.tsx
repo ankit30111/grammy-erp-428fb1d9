@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
@@ -496,7 +497,7 @@ const CAPA = () => {
                               <div className="flex flex-col">
                                 <span className="font-medium">{rejection.parts?.name}</span>
                                 <span className="text-sm text-muted-foreground">
-                                  {rejection.parts?.part_code}
+                                  <PartCode code={rejection.parts?.part_code} />
                                 </span>
                               </div>
                             </TableCell>

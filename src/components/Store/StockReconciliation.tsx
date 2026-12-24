@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -399,7 +400,7 @@ const StockReconciliation = () => {
                 return (
                   <TableRow key={p.id} className={cn(diff !== null && diff !== 0 && "bg-warning-wash")}>
                     <TableCell className="min-w-[12rem]">
-                      <div className="font-mono font-medium">{p.part_code}</div>
+                      <div><PartCode code={p.part_code} className="font-medium" /></div>
                       <div className="text-sm">{p.name}</div>
                       <div className="text-xs text-muted-foreground">{catName.get(p.category ?? "") ?? p.category} · {p.uom ?? "PCS"}</div>
                       {o && <div className="text-xs font-medium sm:hidden">{o.known ? `Old figure ${num(o.quantity)}` : "Old figure not known"}</div>}

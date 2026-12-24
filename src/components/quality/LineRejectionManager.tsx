@@ -1,4 +1,5 @@
 
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -317,7 +318,7 @@ const LineRejectionManager = () => {
                         {rejection.production_orders?.voucher_number}
                       </TableCell>
                       <TableCell>
-                        {rejection.parts.part_code}
+                        <PartCode code={rejection.parts.part_code} />
                       </TableCell>
                       <TableCell>
                         <Badge variant={getReasonColor(rejection.defect) as any}>

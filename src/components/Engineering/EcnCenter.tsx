@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Plus } from "lucide-react";
@@ -30,7 +31,7 @@ const todayIst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/
 
 const statusBadge = (s: Ecn["status"]) => <Badge variant={ECN_STATUS[s].tone as any}>{ECN_STATUS[s].label}</Badge>;
 const PartChip = ({ p }: { p: { part_code: string; name: string } | null }) =>
-  p ? <span className="whitespace-nowrap"><span className="font-mono font-medium">{p.part_code}</span> <span className="text-muted-foreground">{p.name}</span></span> : <span>—</span>;
+  p ? <span className="whitespace-nowrap"><PartCode code={p.part_code} className="font-medium" /> <span className="text-muted-foreground">{p.name}</span></span> : <span>—</span>;
 
 /** R&D → ECNs (all of them), and Approvals → ECNs waiting for Management (onlyWaiting). */
 export function EcnCenter({ queue }: { queue?: "management" | "rnd" }) {

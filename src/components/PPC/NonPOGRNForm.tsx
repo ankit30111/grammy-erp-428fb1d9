@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -308,7 +309,7 @@ export const NonPOGRNForm = () => {
                     const material = getMaterialInfo(item.part_id);
                     return (
                       <TableRow key={item.id}>
-                        <TableCell className="font-mono">{material?.part_code}</TableCell>
+                        <TableCell><PartCode code={material?.part_code} /></TableCell>
                         <TableCell>{material?.name}</TableCell>
                         <TableCell>
                           <Input

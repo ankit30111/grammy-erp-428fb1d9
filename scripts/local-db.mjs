@@ -170,8 +170,8 @@ await as("sam", () => q("DELETE FROM storage.objects WHERE bucket_id='customer-p
 
 // ── software, its IC and the PC tools ──
 await db.exec("SET session_replication_role = replica"); // made-up codes, not in the registry
-const MODEL = await val("INSERT INTO parts (part_code, name, category, source_type) VALUES ('JA-900','TEST SPEAKER','JA','MODEL') RETURNING id");
-const code = await val("INSERT INTO parts (part_code, name, category, source_type, model_id, brand) VALUES ('JA-900-PH','TEST SPEAKER PH','JA','FINISHED_GOOD',$1,'PH') RETURNING id", [MODEL]);
+const MODEL = await val("INSERT INTO parts (part_code, name, category, source_type, is_ccl) VALUES ('JA-900','TEST SPEAKER','JA','MODEL',false) RETURNING id");
+const code = await val("INSERT INTO parts (part_code, name, category, source_type, model_id, brand, is_ccl) VALUES ('JA-900-PH','TEST SPEAKER PH','JA','FINISHED_GOOD',$1,'PH',false) RETURNING id", [MODEL]);
 await db.exec("SET session_replication_role = origin");
 const fam = async (n) => val("SELECT id FROM chipsets WHERE name=$1", [n]), MVS = await fam("MV Silicon"), AB = await fam("AB"), tool = async (n) => val("SELECT id FROM chipset_tools WHERE tool_name=$1", [n]);
 ok(MVS && AB && (await tool("MV Assistant")) && (await tool("Downloader")), "MV Assistant and Downloader are there with their chipsets");
@@ -200,9 +200,38 @@ await db.query("INSERT INTO storage.objects (bucket_id, name) VALUES ('software-
 const find = (who, t) => as(who, () => q("SELECT * FROM search_everything($1)", [t]));
 ok((await find("buyer", "z015")).some((r) => r.code === "Z-015") && (await find("buyer", "lee")).some((r) => r.kind === "vendor") && (await find("buyer", a.po_number)).some((r) => r.kind === "po"), "search finds parts, vendors and POs");
 ok((await find("buyer", "%")).length === 0 && (await find("buyer", "a")).length === 0, "search ignores single signs");
+// ── critical components and source ──
+const mk = (cat, code, name, more = "") => val(`INSERT INTO parts (part_code, name, category${more ? ", is_ccl" : ""}) VALUES ($1,$2,$3${more}) RETURNING id`, [code, name, cat]), ccl = (id) => val("SELECT is_ccl FROM parts WHERE id = $1", [id]);
+const pcb = await mk("E", "E-900", "PCB AMPLIFIER 900"), pcbNo = await mk("E", "E-901", "PCB HOLDER", ", false"), scr = await mk("Z", "Z-900", "SCREW 3X8");
+ok(await ccl(pcb) && !(await ccl(pcbNo)) && !(await ccl(scr)), "a new PCB starts as CCL unless told otherwise, a screw does not");
+ok(await ccl(P["E-121"]), "a new part made by an older form is marked by its category");
+ok((await as("mgr", () => val("SELECT parts_set_ccl($1, true)", [[scr, pcb]]))) === 1 && await ccl(scr), "Management marks many at once; what is marked already is not counted");
+ok(/Only Management or R&D/.test(await fails("buyer", () => q("SELECT parts_set_ccl($1, false)", [[scr]]))) && await ccl(scr), "Purchase cannot change the mark");
+await db.exec("SET session_replication_role = replica"); const copy = await val("INSERT INTO parts (part_code, name, category, brand, branded_from, is_ccl) VALUES ('Z-900-PH','SCREW 3X8 PH','Z','PH',$1,false) RETURNING id", [scr]); await db.exec("SET session_replication_role = origin");
+await as("mgr", () => q("SELECT parts_set_supply($1,'IMPORTED')", [[copy]])); await as("mgr", () => q("SELECT parts_set_ccl($1,false)", [[copy]]));
+const both = await q("SELECT is_ccl, sourcing_type FROM parts WHERE id = ANY($1)", [[scr, copy]]); ok(both.every((x) => !x.is_ccl && x.sourcing_type === "IMPORTED"), "a brand version and its base part always carry the same marks");
+await as("mgr", () => q("SELECT parts_set_supply($1,'LOCAL')", [[pcb]])); const marks = await as("store", () => val("SELECT part_marks()")); ok(marks["E-900"] === "cl" && marks["Z-900"] === "i" && marks["Z-900-PH"] === "i" && marks["E-901"] === undefined, "everybody sees the marks: " + JSON.stringify([marks["E-900"], marks["Z-900"]]));
+await as("mgr", () => q("SELECT parts_set_supply($1,'NONE')", [[scr]])); ok((await val("SELECT sourcing_type FROM parts WHERE id = $1", [scr])) === null, "the source can be taken off again");
+await q("UPDATE parts SET replaced_by = $1 WHERE id = $2", [pcbNo, pcb]); ok(await ccl(pcbNo), "the part that replaces a critical one is critical");
+ok(/Choose India or China/.test(await fails("mgr", () => q("SELECT parts_set_supply($1,'JAPAN')", [[scr]]))), "only India or China");
+
+// ── new parts by the rule, work instructions ──
+await db.query("INSERT INTO part_categories (prefix, name, tier, ccl_words) VALUES ('SA','Sub-assembly','SUB_ASSEMBLED','{ADAPTER,ADAPTOR,POWER SUPPLY}') ON CONFLICT (prefix) DO NOTHING");
+const [cw, cc, ad, bx] = [await mk("C", "C-900", "WIRE SET 4 PIN"), await mk("C", "C-901", "CONNECTOR 4 PIN"), await mk("SA", "SA-900", "ADAPTER 12V 2A"), await mk("SA", "SA-901", "GIFT BOX")];
+ok((await ccl(cw)) && !(await ccl(cc)) && (await ccl(ad)) && !(await ccl(bx)), "a wire under Connector and an adapter start as CCL, a connector and a box do not");
+ok((await val("SELECT sourcing_type FROM parts WHERE id = $1", [cc])) === null, "a new part has no country until somebody chooses it");
+const wi = (role, part, name, at = "now()") => as(role, () => val(`INSERT INTO part_work_files (part_id, kind, file_name, file_size, sha256, paths, created_at) VALUES ($1,'WORK_INSTRUCTION',$2,120000000,'x',$3,${at}) RETURNING id`, [part, name, [`${part}/1_a.000`, `${part}/1_a.001`]]));
+await db.query("INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ('work-files','x/1_a.000','{\"size\": 47185920}')");
+await wi("mgr", code, "WI JA-900-PH v1.pdf", "now() - interval '2 days'"); await wi("mgr", MODEL, "WI JA-900 all brands.pptx");
+const work = await as("store", () => q("SELECT file_name, what, folder, code, state, paths, size FROM erp_files WHERE bucket = 'work-files' ORDER BY created_at"));
+ok(work.length === 2 && work[0].state === "Older copy" && work[1].state === null && work[1].what === "Work instruction" && work[0].paths.length === 2, "work instructions are on the Files page once each, the newer one for all brands is in use: " + JSON.stringify(work.map((f) => [f.code, f.state])));
+ok((await as("store", () => q("SELECT * FROM search_files('work instruction JA-900')"))).length === 2, "the search box finds them");
+ok(/row-level security/.test(await fails("buyer", () => q("INSERT INTO part_work_files (part_id, kind, file_name, file_size, sha256, paths) VALUES ($1,'WORKFLOW_CHART','a.pdf',1,'x','{a}')", [code]))) && /row-level security/.test(await fails("buyer", () => q("INSERT INTO storage.objects (bucket_id, name) VALUES ('work-files','b.pdf')"))), "Purchase can read them, not upload");
+const room = await as("store", () => val("SELECT storage_space()")); ok(Number(room.used) >= 47185920 && Number(room.limit) === 1073741824, "the room left in the storage is known: " + JSON.stringify(room));
+
 // ── forgiving search ──
 const JA = {}; await db.exec("SET session_replication_role = replica"); // the category rule wants a brand and a model for J codes
-for (const [c, n] of [["JA-006", "SWISS MILITARY J6"], ["JS-006", "SOUNDBAR 80W"], ["JA-016", "TOWER 60W"], ["JA-060", "TOWER 100W"]]) JA[c] = await val("INSERT INTO parts (part_code, name, category, source_type) VALUES ($1,$2,'B','ASSEMBLED_STOCKED') RETURNING id", [c, n]);
+for (const [c, n] of [["JA-006", "SWISS MILITARY J6"], ["JS-006", "SOUNDBAR 80W"], ["JA-016", "TOWER 60W"], ["JA-060", "TOWER 100W"]]) JA[c] = await val("INSERT INTO parts (part_code, name, category, source_type, is_ccl) VALUES ($1,$2,'B','ASSEMBLED_STOCKED',false) RETURNING id", [c, n]);
 await db.exec("SET session_replication_role = origin");
 await db.query("INSERT INTO vendors (vendor_code, name) VALUES ('', 'RECEIVER WORKS'), ('', 'PHILIPS LIGHTING'), ('', 'KIRAN AMPLIFIERS')");
 const codes = async (t) => (await find("buyer", t)).map((r) => r.code ?? r.title), names = async (t) => (await find("buyer", t)).map((r) => r.title);
@@ -221,7 +250,7 @@ const listFiles = (who) => as(who, () => q("SELECT * FROM erp_files ORDER BY fol
 ok(named("JA-006 Photo.jpg")?.code === "JA-006" && !named("JA-006 Photo.jpg").state && Number(named("JA-006 Photo.jpg").size) === 2048, "a photo without a name is called after its part");
 ok(named("E-109.pdf")?.state === "Not on any part" && named("E-109.pdf").rec_id === null, "an old checklist is listed, and not tied to today's part of that code");
 ok(named("LEE GST.pdf")?.title === "LEE PLASTICS" && named("LEE GST.pdf").what === "GST certificate", "a vendor certificate shows its vendor");
-ok(all.length === (await val("SELECT count(*)::int FROM storage.objects WHERE bucket_id <> 'software-tools'")) + (await val("SELECT count(*)::int FROM chipset_tool_files")), "every stored file is in the list once");
+ok(all.length === (await val("SELECT count(*)::int FROM storage.objects WHERE bucket_id NOT IN ('software-tools','work-files')")) + (await val("SELECT count(*)::int FROM chipset_tool_files")) + (await val("SELECT count(*)::int FROM part_work_files")), "every stored file is in the list once");
 ok(all.some((f) => f.folder === "Employee photos") && !(await listFiles("store")).some((f) => f.folder === "Employee photos"), "photos of employees only for HR and Admin");
 const soft = all.filter((f) => f.folder === "Software"), softStore = (await listFiles("store")).filter((f) => f.folder === "Software");
 console.log("     software:", soft.map((f) => `${f.file_name} [${f.state}] ${f.title}`).join(" | ")); ok(soft.length > softStore.length && softStore.length > 0 && softStore.every((f) => f.state === "In production"), "the store sees only software in production");
@@ -231,5 +260,5 @@ ok((await findFile("store", "lee gst")).length === 0, "the search box does not s
 ok(!(await listFiles("mgr")).some((f) => f.folder === "Vendor documents") && !(await listFiles("store")).some((f) => f.folder === "Vendor documents"), "vendor certificates only for administrators");
 ok(await val("SELECT NOT has_table_privilege('anon','erp_files','SELECT')"), "nobody without a login can list files");
 
-for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)", "search_files(text)", "certificate_files()", "customer_po_save(uuid,uuid,text,date,text,jsonb,text,text)", "software_set_ic(uuid,uuid)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
+for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)", "search_files(text)", "certificate_files()", "parts_set_ccl(uuid[],boolean)", "part_marks()", "starts_as_ccl(text,text)", "storage_space()", "customer_po_save(uuid,uuid,text,date,text,jsonb,text,text)", "software_set_ic(uuid,uuid)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
 console.log(bad ? `FAILED: ${bad}` : "All good"); process.exit(bad ? 1 : 0);

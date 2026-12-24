@@ -3,6 +3,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { getToolFile } from "@/hooks/useChipsets";
 import { getSoftwareFile } from "@/hooks/useSoftwareReleases";
+import { loadPartDoc } from "@/components/Parts/PartDocuments";
+import { getWorkFile, WORK_BUCKET } from "@/hooks/useWorkFiles";
 import { saveBlob } from "@/lib/zip";
 
 const db = supabase as any;
@@ -61,19 +63,24 @@ export function recordOf(f: Pick<ErpFile, "rec_kind" | "rec_id" | "code">): stri
   }
 }
 
-/** Saves the file under its readable name. Software and tools are proven to be the file that was uploaded. */
+/** The file itself. Software, tools and work instructions are proven to be the file that was uploaded; an IQC checklist gets its CCL band. */
+export async function loadErpFile(f: ErpFile): Promise<Blob> {
+  const big = { file_name: f.file_name, file_size: f.size ?? 0, sha256: f.sha256 ?? "", paths: f.paths };
+  if (f.bucket === "software-tools") return getToolFile({ ...big, id: f.id, created_at: f.created_at });
+  if (f.bucket === WORK_BUCKET) return getWorkFile(big);
+  if (f.bucket === "software-releases") return getSoftwareFile(f.paths[0], f.sha256);
+  if (isIqcSheet(f)) return loadPartDoc(f.paths[0], { part_code: f.code!, name: f.title }, true);
+  const { data, error } = await supabase.storage.from(f.bucket).download(f.paths[0]);
+  if (error || !data) throw new Error(`${f.file_name} could not be downloaded`);
+  return data;
+}
+export const isIqcSheet = (f: ErpFile) => f.what === "IQC checklist" && !!f.code;
+
+/** Saves the file under its readable name. */
 export async function downloadErpFile(f: ErpFile) {
   const note = toast.loading(`Downloading ${f.file_name}`);
   try {
-    let blob: Blob;
-    if (f.bucket === "software-tools") blob = await getToolFile({ id: f.id, file_name: f.file_name, file_size: f.size ?? 0, sha256: f.sha256 ?? "", paths: f.paths, created_at: f.created_at });
-    else if (f.bucket === "software-releases") blob = await getSoftwareFile(f.paths[0], f.sha256);
-    else {
-      const { data, error } = await supabase.storage.from(f.bucket).download(f.paths[0]);
-      if (error || !data) throw new Error(`${f.file_name} could not be downloaded`);
-      blob = data;
-    }
-    saveBlob(blob, f.file_name);
+    saveBlob(await loadErpFile(f), f.file_name);
     toast.success(`${f.file_name} is in your downloads`, { id: note });
   } catch (e) { toast.error((e as Error).message, { id: note }); }
 }

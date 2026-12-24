@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Fragment, memo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -136,9 +137,7 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
                   </TableCell>
                   <TableCell>
                     {o.parts?.name ?? "—"}
-                    <span className="block whitespace-nowrap text-xs font-mono text-muted-foreground">
-                      {o.parts?.part_code}
-                    </span>
+                    <PartCode code={o.parts?.part_code} className="flex w-fit text-xs text-muted-foreground" />
                   </TableCell>
                   <TableCell className="text-right font-mono">
                     {Number(o.quantity).toLocaleString()}

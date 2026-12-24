@@ -1,4 +1,5 @@
 
+import { PartCode } from "@/components/Parts/PartMarks";
 import { memo, useState } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -378,7 +379,7 @@ const MaterialRequestsTab = memo(() => {
                             </TableCell>
                             <TableCell>
                               <div>
-                                <p className="font-medium">{request.parts?.part_code}</p>
+                                <p><PartCode code={request.parts?.part_code} className="font-medium" /></p>
                                 <p className="text-sm text-muted-foreground">{request.parts?.name}</p>
                               </div>
                             </TableCell>

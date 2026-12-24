@@ -43,11 +43,12 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 | `customers` | Customer master. | — |
 | `document_counters` | Running counters for document numbers (PO series). | — |
 | `part_brands` | Printed part x brand it is printed for (the Branding tick). Drives sync_brand_variants. | brands, parts |
-| `part_categories` | Part-code prefix registry (P, E, SA, JA...) and the tier each belongs to. | — |
+| `part_categories` | Part-code prefix registry (P, E, SA, JA...) and the tier each belongs to. `ccl_words` says which new parts start as critical components: `{*}` all, else those with one of the words in the name. | — |
 | `part_specifications` | Versioned specification / IQC documents of a part. | parts |
 | `part_vendors` | Approved vendor for a part (one may be primary). | parts, vendors |
 | `model_versions` | A model's master BOM per version: 1.0, 1.1 by ECN (ecn_no, reason), 2.0 for a redesign. Draft until Management releases it. Lines are base parts. | parts (model) |
-| `parts` | Every part code: purchased parts, sub-assemblies, finished goods (brand codes, JA-006-PH, with model_id + model_version), models (source_type MODEL, JA-006) and brand versions (branded_from). | brands, plants, parts (model) |
+| `part_work_files` | A work instruction or workflow chart of a finished good, or of its model when it is for all brands. The newest is in use. Files over 45 MB are kept in parts in the store `work-files`. | parts |
+| `parts` | Every part code: purchased parts, sub-assemblies, finished goods (brand codes, JA-006-PH, with model_id + model_version), models (source_type MODEL, JA-006) and brand versions (branded_from). `is_ccl` = critical component; `sourcing_type` LOCAL = India, IMPORTED = China, empty = nobody chose. A brand version always has the marks of its base part. | brands, plants, parts (model) |
 | `released_part_codes` | Codes freed by deleting unused parts, handed out again by next_part_code. | — |
 | `vendor_contacts` | Extra contact people at a vendor. | vendors |
 | `vendors` | Supplier master. Bank and PAN readable only via get_vendor_finance. | — |

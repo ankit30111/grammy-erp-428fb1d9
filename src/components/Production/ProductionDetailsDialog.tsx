@@ -1,4 +1,5 @@
 
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -179,7 +180,7 @@ const ProductionDetailsDialog = ({ open, onOpenChange, productionOrder }: Produc
                     {getCategoryItems(mainCategories).map(category => 
                       bomByCategory[category].map((item, index) => (
                         <TableRow key={`${category}-${index}`}>
-                          <TableCell className="font-medium">{item.parts.part_code}</TableCell>
+                          <TableCell><PartCode code={item.parts.part_code} className="font-medium" /></TableCell>
                           <TableCell>{item.parts.name}</TableCell>
                           <TableCell>{item.parts.category}</TableCell>
                           <TableCell>{item.quantity * productionOrder.quantity}</TableCell>
@@ -217,7 +218,7 @@ const ProductionDetailsDialog = ({ open, onOpenChange, productionOrder }: Produc
                     {getCategoryItems(subAssemblyCategories).map(category => 
                       bomByCategory[category].map((item, index) => (
                         <TableRow key={`${category}-${index}`}>
-                          <TableCell className="font-medium">{item.parts.part_code}</TableCell>
+                          <TableCell><PartCode code={item.parts.part_code} className="font-medium" /></TableCell>
                           <TableCell>{item.parts.name}</TableCell>
                           <TableCell>{item.parts.category}</TableCell>
                           <TableCell>{item.quantity * productionOrder.quantity}</TableCell>
@@ -255,7 +256,7 @@ const ProductionDetailsDialog = ({ open, onOpenChange, productionOrder }: Produc
                     {getCategoryItems(accessoryCategories).map(category => 
                       bomByCategory[category].map((item, index) => (
                         <TableRow key={`${category}-${index}`}>
-                          <TableCell className="font-medium">{item.parts.part_code}</TableCell>
+                          <TableCell><PartCode code={item.parts.part_code} className="font-medium" /></TableCell>
                           <TableCell>{item.parts.name}</TableCell>
                           <TableCell>{item.parts.category}</TableCell>
                           <TableCell>{item.quantity * productionOrder.quantity}</TableCell>

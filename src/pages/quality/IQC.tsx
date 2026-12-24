@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useState } from "react";
@@ -418,7 +419,7 @@ const IQC = () => {
                             <TableCell className="p-2 whitespace-normal break-words font-medium text-primary">
                               {item.grn?.purchase_orders?.po_number || "Non-PO"}
                             </TableCell>
-                            <TableCell className="p-2 whitespace-normal break-words font-mono text-xs">{item.parts?.part_code}</TableCell>
+                            <TableCell className="p-2"><PartCode code={item.parts?.part_code} className="text-xs" /></TableCell>
                             <TableCell className="p-2 whitespace-normal break-words">
                               {item.parts?.name}
                             </TableCell>

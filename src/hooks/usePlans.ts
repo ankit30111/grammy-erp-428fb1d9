@@ -44,10 +44,10 @@ export const iqcBy = (p: Pick<Plan, "needed_on" | "iqc_days">) => shiftDate(p.ne
 export const planWork = (p: Plan) => `${(p.parts?.name ?? "").trim()}, ${num(p.quantity)} pcs`;
 export const planName = (p?: Plan | null) => (p ? `${p.plan_number}, ${planWork(p)}` : "No plan");
 
-const KEYS = ["plans", "plan-lines", "plan-progress", "old-stock", "shortages", "purchase_orders", "my-tasks", "stock-count-balances", "inventory", "part-supply"];
+export const PLAN_KEYS = ["plans", "plan-lines", "plan-progress", "old-stock", "shortages", "purchase_orders", "my-tasks", "stock-count-balances", "inventory", "part-supply"];
 export const useRefreshPlans = () => {
   const qc = useQueryClient();
-  return (more: string[] = []) => { for (const k of [...KEYS, ...more]) qc.invalidateQueries({ queryKey: [k] }); };
+  return (more: string[] = []) => { for (const k of [...PLAN_KEYS, ...more]) qc.invalidateQueries({ queryKey: [k] }); };
 };
 
 const live = { refetchInterval: 30_000, refetchOnWindowFocus: true } as const;

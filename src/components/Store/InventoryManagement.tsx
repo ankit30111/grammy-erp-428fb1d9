@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
@@ -63,7 +64,7 @@ export default function InventoryManagement() {
           {!list.length && <TableEmpty columns={5} message={rows.length ? "No part matches" : "The store is empty"} hint={rows.length ? undefined : "Parts show here once they have been received or counted."} />}
           {list.slice(0, shown).map((r) => (
             <TableRow key={r.id} data-row={r.id} className="cursor-pointer" onClick={() => (r.old ? nav(`/store?tab=stock-reconciliation&show=old&q=${encodeURIComponent(r.code)}`) : go(r.id))}>
-              <TableCell><button type="button" className="font-mono text-sm font-medium">{r.code}</button><span className="block text-sm text-muted-foreground">{r.name}</span></TableCell>
+              <TableCell><button type="button" className="text-sm font-medium"><PartCode code={r.code} /></button><span className="block text-sm text-muted-foreground">{r.name}</span></TableCell>
               <TableCell className="whitespace-nowrap text-right font-medium">{num(r.quantity)} <span className="text-xs font-normal text-muted-foreground">{r.uom.toLowerCase()}</span></TableCell>
               {anyMinimum && <TableCell className="hidden text-right text-muted-foreground sm:table-cell">{r.minimum ? num(r.minimum) : "—"}</TableCell>}
               <TableCell className="hidden whitespace-nowrap text-sm text-muted-foreground sm:table-cell">{r.moved ? dmy(r.moved) : "—"}</TableCell>
@@ -74,7 +75,7 @@ export default function InventoryManagement() {
       {opened && (
         <Dialog open onOpenChange={(o) => { if (!o) { showRow(open); setOpen(""); } }}>
           <DialogContent nav={<RecordNav ids={ids} current={open} onGo={go} noun="part" />} className="max-h-[92vh] min-h-[min(34rem,80vh)] max-w-4xl">
-            <DialogHeader><DialogTitle className="leading-snug"><span className="font-mono">{opened.code}</span> {opened.name}</DialogTitle><DialogDescription>{num(opened.quantity)} {opened.uom.toLowerCase()} in the store. Where all of it came from and went.</DialogDescription></DialogHeader>
+            <DialogHeader><DialogTitle className="leading-snug"><PartCode code={opened.code} /> {opened.name}</DialogTitle><DialogDescription>{num(opened.quantity)} {opened.uom.toLowerCase()} in the store. Where all of it came from and went.</DialogDescription></DialogHeader>
             <PartStatement key={opened.code} code={opened.code} />
           </DialogContent>
         </Dialog>

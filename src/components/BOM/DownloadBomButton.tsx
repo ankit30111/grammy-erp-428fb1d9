@@ -4,6 +4,7 @@ import { Download } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useBomTree, type BomTreeNode } from "@/hooks/useBOM";
+import { usePartMarks } from "@/hooks/usePartMarks";
 import { type BomSheetLine, buildBomSheet } from "@/lib/bomSheet";
 import { ddmmyyyy, downloadBytes } from "@/lib/xlsxLite";
 
@@ -15,7 +16,7 @@ const round = (n: number) => Math.round(n * 10000) / 10000;
  * Sub-assemblies are opened underneath their line, with quantities per product.
  */
 export function DownloadBomButton({ part }: { part: { id: string; part_code: string; name: string; model_version?: string | null } }) {
-  const { tree, isLoading } = useBomTree(part.id);
+  const { tree, isLoading } = useBomTree(part.id), marks = usePartMarks();
   const [busy, setBusy] = useState(false);
 
   const run = async () => {
@@ -41,7 +42,7 @@ export function DownloadBomButton({ part }: { part: { id: string; part_code: str
           const qps = n.bulk || perParent === null ? null : round(Number(n.quantity) * perParent);
           const sub = n.children.length > 0;
           const v = sub ? null : vendorOf.get(n.part_id);
-          lines.push({ sno, level, part_code: n.part_code, name: n.name, qps, uom: n.uom || null, subassembly: sub,
+          lines.push({ sno, level, part_code: n.part_code, name: n.name, qps, uom: n.uom || null, subassembly: sub, ccl: marks(n.part_code).ccl, source: marks(n.part_code).source,
                        vendor: v?.name ?? null, contact_person: v?.contact_person_name ?? null, contact_number: v?.contact_number ?? null });
           if (sub) add(n.children, sno, qps, level + 1);
         });

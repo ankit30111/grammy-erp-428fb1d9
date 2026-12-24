@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { getBigFile, putBigFile, sha256 } from "@/lib/bigFile";
 
 const db = supabase as any;
 const BUCKET = "software-tools";
-/** The storage takes 50 MB at a time: bigger files go up in parts and are joined again when they are downloaded. */
-const PART = 20 * 1048576;
 export const TOOL_FILE_MAX_MB = 300;
 
 export interface ToolFile { id: string; file_name: string; file_size: number; sha256: string; paths: string[]; created_at: string }
@@ -26,43 +25,15 @@ export function useChipsets() {
   });
 }
 
-export async function sha256(blob: Blob) {
-  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-const clean = (s: string) => s.replace(/[^\w.-]+/g, "_").slice(-80);
+export { sha256 };
 
 async function uploadFile(toolId: string, file: File, say: (s: string) => void) {
-  const sum = await sha256(file), store = supabase.storage.from(BUCKET), paths: string[] = [], n = Math.max(1, Math.ceil(file.size / PART)), stamp = Date.now();
-  try {
-    for (let i = 0; i < n; i++) {
-      say(`${file.name}: ${Math.round((i / n) * 100)}%`);
-      const path = `${toolId}/${stamp}_${clean(file.name)}${n > 1 ? `.${String(i).padStart(3, "0")}` : ""}`, part = file.slice(i * PART, (i + 1) * PART), send = () => store.upload(path, part, { contentType: "application/octet-stream", upsert: true });
-      let { error } = await send(); if (error) ({ error } = await send()); // a dropped line: once more
-      if (error) throw error;
-      paths.push(path);
-    }
-    const { error } = await db.from("chipset_tool_files").insert({ tool_id: toolId, file_name: file.name, file_size: file.size, sha256: sum, paths });
-    if (error) throw error;
-  } catch (e) { if (paths.length) await store.remove(paths); throw e; }
+  const up = await putBigFile(BUCKET, toolId, file, { say: (share) => say(`${file.name}: ${Math.round(share * 100)}%`) });
+  const { error } = await db.from("chipset_tool_files").insert({ tool_id: toolId, ...up });
+  if (error) { await supabase.storage.from(BUCKET).remove(up.paths); throw error; }
 }
-
 /** A tool file in one piece, proven to be the file that was uploaded. Kept in the browser, so the next product does not load it again. */
-export async function getToolFile(f: ToolFile, say?: (done: number) => void): Promise<Blob> {
-  const cache = await globalThis.caches?.open("software-tools").catch(() => null), parts: Blob[] = []; let done = 0;
-  for (const path of f.paths) {
-    const key = `/software-tools/${path}`, hit = await cache?.match(key).catch(() => undefined);
-    let part = hit ? await hit.blob() : null;
-    if (!part) {
-      const { data, error } = await supabase.storage.from(BUCKET).download(path);
-      if (error || !data) throw new Error(`${f.file_name} could not be downloaded`);
-      part = data; await cache?.put(key, new Response(part)).catch(() => undefined);
-    }
-    parts.push(part); done += part.size; say?.(done);
-  }
-  const whole = new Blob(parts, { type: "application/octet-stream" });
-  if ((await sha256(whole)) !== f.sha256) { for (const p of f.paths) await cache?.delete(`/software-tools/${p}`); throw new Error(`${f.file_name} arrived damaged. Download it again.`); }
-  return whole;
-}
+export const getToolFile = (f: ToolFile, say?: (done: number) => void) => getBigFile(BUCKET, f, say);
 
 export interface ToolDraft { id?: string; chipset_id: string; tool_name: string; tool_version: string; way: string; steps: string; files: File[] }
 

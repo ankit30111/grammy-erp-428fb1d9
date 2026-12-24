@@ -1,3 +1,4 @@
+import { WorkFileButtons } from "@/components/Parts/WorkFiles";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { Link } from "react-router-dom";
@@ -58,6 +59,8 @@ import { PartBomView, PartUsedInTables, PartWhereUsed } from "@/components/BOM/P
 import { PartBranding, BrandIssuesBanner } from "@/components/Parts/PartBranding";
 import { usePermissions } from "@/hooks/usePermissions";
 import { ApprovalBadge } from "@/components/Approvals/ApprovalBadge";
+import { cclRow, fitsMark, MarkBar, MarkFields, type MarkFilter, MarkLegend, PartCode, SourceFlag } from "@/components/Parts/PartMarks";
+import { countryOf, marksOfPart, type PartSource } from "@/hooks/usePartMarks";
 import { PartDocButtons, PartDocumentInputs, PartPhotoPanel, docFilesToInput, type DocFiles } from "@/components/Parts/PartDocuments";
 import { PartCrsButton } from "@/components/Parts/ModelCrs";
 import { ModelSoftwarePanel } from "@/components/Parts/ModelSoftware";
@@ -92,8 +95,6 @@ const RawMaterialsManagement = () => {
   const [viewMaterial, setViewMaterial] = useState<any>(null);
   const [selectedVendors, setSelectedVendors] = useState<string[]>([]);
   const [primaryVendor, setPrimaryVendor] = useState<string>("");
-  const [specificationFile, setSpecificationFile] = useState<File | null>(null);
-  const [iqcChecklistFile, setIqcChecklistFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [vendorSearchOpen, setVendorSearchOpen] = useState(false);
   const [vendorSearchValue, setVendorSearchValue] = useState("");
@@ -106,11 +107,11 @@ const RawMaterialsManagement = () => {
     source_type: "PURCHASED" as PartSourceType,
     unit_of_measure: "",
     specification: "",
-    sourcing_type: "LOCAL" as 'IMPORTED' | 'LOCAL',
+    sourcing_type: null as PartSource,
+    is_ccl: false,
     currency: "",
     unit_price: "",
     cbm_per_unit: "",
-    supplier_country: "",
     used_in: "",
     remarks: "",
     made_in_house: false,
@@ -119,8 +120,11 @@ const RawMaterialsManagement = () => {
   });
 
   // Use the existing hooks
-  const { rawMaterials, isLoading, addRawMaterial, updateRawMaterial, deleteRawMaterial, reactivatePart } = useRawMaterials();
+  const { rawMaterials, isLoading, updateRawMaterial, deleteRawMaterial, reactivatePart } = useRawMaterials();
   const [showInactive, setShowInactive] = useState(false);
+  const [onlyMark, setOnlyMark] = useState<MarkFilter>("");
+  // Ticked parts can be marked together: CCL, India, China.
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
   const { vendors = [] } = useVendors();
   const { categories } = usePartCategories();
   // parts.category holds the PREFIX ('P'), not the name ('Plastic'). All 2,290
@@ -160,7 +164,7 @@ const RawMaterialsManagement = () => {
     PART_TIERS.find((t) => t.value === partTier(prefix))?.label ?? "Purchase Part";
 
   // Filter materials based on search and category
-  const { rows: filteredMaterials, close } = find(rawMaterials.filter(material => {
+  const inList = rawMaterials.filter(material => {
     const matchesCategory = filterCategory === "all" || material.category === filterCategory;
     // Rows written before the type was on this screen have no source_type of their
     // own and are purchased by default, so they must answer to that filter too -
@@ -169,7 +173,11 @@ const RawMaterialsManagement = () => {
     // Deactivated parts are out of the way unless asked for.
     const matchesActive = showInactive ? !material.is_active : material.is_active !== false;
     return matchesCategory && matchesType && matchesActive;
-  }), searchQuery, (m) => `${m.part_code} ${m.name}`);
+  });
+  const boughtHere = (m: any) => m.source_type === "PURCHASED";
+  const counted = (f: MarkFilter) => inList.reduce((n, m: any) => n + Number(fitsMark(f, marksOfPart(m), boughtHere(m))), 0);
+  const markCounts = { ccl: counted("ccl"), LOCAL: counted("LOCAL"), IMPORTED: counted("IMPORTED"), none: counted("none") };
+  const { rows: filteredMaterials, close } = find(inList.filter((m: any) => fitsMark(onlyMark, marksOfPart(m), boughtHere(m))), searchQuery, (m) => `${m.part_code} ${m.name}`);
 
   const getVendorSortValue = (material: any) => {
     const rels = material.part_vendors || [];
@@ -198,9 +206,13 @@ const RawMaterialsManagement = () => {
     });
   }
 
-  const list = useGrowingList(sortedMaterials.length, `${activeTab}|${searchQuery}|${filterCategory}|${showInactive}|${sortConfig.key}${sortConfig.direction}`);
+  const list = useGrowingList(sortedMaterials.length, `${activeTab}|${searchQuery}|${filterCategory}|${onlyMark}|${showInactive}|${sortConfig.key}${sortConfig.direction}`);
   const partIds = sortedMaterials.map((m) => m.id);
   const editIds = sortedMaterials.filter((m: any) => !m.branded_from).map((m) => m.id);
+  // A brand version is marked on its base part, so only base parts carry a tick.
+  const canTick = canEditMasters && activeTab !== "FINISHED" && !showInactive, allTicked = editIds.length > 0 && editIds.every((id) => ticked.has(id));
+  const tick = (ids: string[], on: boolean) => setTicked((now) => { const next = new Set(now); ids.forEach((id) => (on ? next.add(id) : next.delete(id))); return next; });
+  useEffect(() => { setTicked(new Set()); setOnlyMark(""); }, [activeTab]);
   const byId = (id: string) => rawMaterials.find((m) => m.id === id);
   /** Back in the list: the part that was open last comes into view. */
   const backToList = (id?: string) => { if (!id) return; list.reach(partIds.indexOf(id)); window.setTimeout(() => showRow(id), 30); };
@@ -220,72 +232,6 @@ const RawMaterialsManagement = () => {
       : <ArrowDown className="ml-1 h-3.5 w-3.5" />;
   };
 
-  const handleAddMaterial = async () => {
-    if (!newMaterial.name.trim()) {
-      toast.error("Part Name is required");
-      return;
-    }
-
-    if (!newMaterial.part_code.trim()) {
-      toast.error("Material Code is required");
-      return;
-    }
-
-    if (!newMaterial.category.trim()) {
-      toast.error("Part Category is required");
-      return;
-    }
-
-    setIsUploading(true);
-    try {
-      await addRawMaterial.mutateAsync({
-        name: newMaterial.name,
-        part_code: newMaterial.part_code,
-        category: newMaterial.category,
-        specification: newMaterial.specification,
-        sourcing_type: newMaterial.sourcing_type,
-        currency: newMaterial.sourcing_type === 'IMPORTED' ? newMaterial.currency : undefined,
-        unit_price: newMaterial.unit_price ? parseFloat(newMaterial.unit_price) : undefined,
-        cbm_per_unit: newMaterial.cbm_per_unit ? parseFloat(newMaterial.cbm_per_unit) : undefined,
-        supplier_country: newMaterial.sourcing_type === 'IMPORTED' ? newMaterial.supplier_country : undefined,
-        vendorIds: selectedVendors,
-        primaryVendorId: primaryVendor,
-        specificationFile: specificationFile || undefined,
-        iqcChecklistFile: iqcChecklistFile || undefined,
-      });
-
-      // Reset form
-      setNewMaterial({
-        name: "",
-        part_code: "",
-        category: "",
-        source_type: "PURCHASED",
-        unit_of_measure: "",
-        specification: "",
-        sourcing_type: "LOCAL",
-        currency: "",
-        unit_price: "",
-        cbm_per_unit: "",
-        supplier_country: "",
-        used_in: "",
-        remarks: "",
-        made_in_house: false,
-        purchase_uom: "",
-        purchase_factor: "1"
-      });
-      setSelectedVendors([]);
-      setPrimaryVendor("");
-      setSpecificationFile(null);
-      setIqcChecklistFile(null);
-      setVendorSearchValue("");
-      setIsAddDialogOpen(false);
-    } catch (error) {
-      console.error("Add material error:", error);
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
   const handleEditMaterial = (material: any) => {
     setSelectedMaterial(material);
     setNewMaterial({
@@ -297,11 +243,11 @@ const RawMaterialsManagement = () => {
       // a blank unit and saved every edited part back as PCS.
       unit_of_measure: material.uom || "PCS",
       specification: material.specification || "",
-      sourcing_type: material.sourcing_type || "LOCAL",
+      sourcing_type: (material.sourcing_type ?? null) as PartSource,
+      is_ccl: Boolean(material.is_ccl),
       currency: material.currency || "",
       unit_price: material.unit_price?.toString() || "",
       cbm_per_unit: material.cbm_per_unit?.toString() || "",
-      supplier_country: material.supplier_country || "",
       used_in: material.used_in_reference || "",
       remarks: material.remarks || "",
       made_in_house: Boolean(material.made_in_house),
@@ -339,15 +285,15 @@ const RawMaterialsManagement = () => {
         ...unitColumns(editUnits),
         used_in_reference: newMaterial.used_in,
         remarks: newMaterial.remarks,
+        ...(editIsFinishedTier ? {} : { is_ccl: newMaterial.is_ccl }),
         ...(canApprove && editIsPurchaseLetter ? { made_in_house: newMaterial.made_in_house } : {}),
         specification: newMaterial.specification,
         ...(editIsPurchase
           ? {
               sourcing_type: newMaterial.sourcing_type,
-              currency: newMaterial.sourcing_type === 'IMPORTED' ? newMaterial.currency : undefined,
+              currency: newMaterial.sourcing_type === 'LOCAL' ? undefined : newMaterial.currency,
               unit_price: newMaterial.unit_price ? parseFloat(newMaterial.unit_price) : undefined,
               cbm_per_unit: newMaterial.cbm_per_unit ? parseFloat(newMaterial.cbm_per_unit) : undefined,
-              supplier_country: newMaterial.sourcing_type === 'IMPORTED' ? newMaterial.supplier_country : undefined,
               vendorIds: selectedVendors,
               primaryVendorId: primaryVendor,
             }
@@ -366,6 +312,8 @@ const RawMaterialsManagement = () => {
     }
   };
 
+  /** The open part as it is now: marks set in its window show at once. */
+  const nowOf = (m: any) => (m ? rawMaterials.find((x: any) => x.id === m.id) ?? m : m);
   const handleViewMaterial = (material: any) => {
     setViewTrail([]);
     setViewMaterial(material);
@@ -535,13 +483,15 @@ const RawMaterialsManagement = () => {
         <Card>
           <CardHeader className="flex-row items-baseline justify-between space-y-0">
             <CardTitle>{showInactive ? "Deactivated parts" : "Parts"}</CardTitle>
-            {!isLoading && <span className="text-sm text-muted-foreground">{sortedMaterials.length.toLocaleString("en-IN")} {searchQuery || filterCategory !== "all" ? "found" : "in this list"}</span>}
+            {!isLoading && <span className="text-sm text-muted-foreground">{sortedMaterials.length.toLocaleString("en-IN")} {searchQuery || filterCategory !== "all" || onlyMark ? "found" : "in this list"}</span>}
           </CardHeader>
           <CardContent>
+            {activeTab !== "FINISHED" && !isLoading && <MarkLegend counts={markCounts} value={onlyMark} onChange={setOnlyMark} className="pb-3" />}
             <CloseNote show={close} q={searchQuery} className="pb-3" />
             <Table>
               <TableHeader>
                 <TableRow>
+                  {canTick && <TableHead className="w-10 pr-0"><Checkbox aria-label="Tick all in this list" checked={allTicked} onCheckedChange={(c) => tick(editIds, !!c)} /></TableHead>}
                   <TableHead className="w-12 hidden 2xl:table-cell">S.No.</TableHead>
                   <TableHead>
                     <button
@@ -564,7 +514,7 @@ const RawMaterialsManagement = () => {
                       <SortIcon column="category" />
                     </button>
                   </TableHead>
-                  {isPurchaseTab && <TableHead className="hidden xl:table-cell">Sourcing · Price</TableHead>}
+                  {isPurchaseTab && <TableHead className="hidden xl:table-cell">Price</TableHead>}
                   {isPurchaseTab && <TableHead className="hidden xl:table-cell">
                     <button
                       type="button"
@@ -580,14 +530,17 @@ const RawMaterialsManagement = () => {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableSkeleton columns={isPurchaseTab ? 7 : 5} rows={8} />
+                  <TableSkeleton columns={(isPurchaseTab ? 7 : 5) + Number(canTick)} rows={8} />
                 ) : filteredMaterials.length === 0 ? (
-                  <TableEmpty columns={9} message="No part matches" hint="Try another word or category, or look on the other tabs." />
+                  <TableEmpty columns={10} message="No part matches" hint="Try another word or category, or look on the other tabs." />
                 ) : (
                   sortedMaterials.slice(0, list.shown).map((material, index) => (
-                    <TableRow key={material.id} data-row={material.id} className="cursor-pointer" onClick={() => handleViewMaterial(material)}>
+                    <TableRow key={material.id} data-row={material.id} className={cn("cursor-pointer", cclRow(!!(material as any).is_ccl))} onClick={() => handleViewMaterial(material)}>
+                      {canTick && <TableCell className="w-10 pr-0" onClick={(e) => e.stopPropagation()}>
+                        {!(material as any).branded_from && <Checkbox aria-label={`Tick ${material.part_code}`} checked={ticked.has(material.id)} onCheckedChange={(c) => tick([material.id], !!c)} />}
+                      </TableCell>}
                       <TableCell className="text-muted-foreground text-sm hidden 2xl:table-cell">{index + 1}</TableCell>
-                      <TableCell className="font-medium whitespace-nowrap">{material.part_code}</TableCell>
+                      <TableCell className="font-medium whitespace-nowrap"><PartCode code={material.part_code} marks={marksOfPart(material as any)} slot={isPurchaseTab} /></TableCell>
                       <TableCell>
                         {material.name}<ApprovalBadge status={(material as any).approval_status} reason={(material as any).rejection_reason} />
                         {(material as any).branded_from && (
@@ -608,17 +561,6 @@ const RawMaterialsManagement = () => {
                       </TableCell>
                       {isPurchaseTab && <TableCell className="hidden xl:table-cell">
                         <div className="flex flex-col gap-1">
-                          <Badge
-                            variant={(material as any).sourcing_type === 'IMPORTED' ? "default" : "secondary"}
-                            className="w-fit text-xs"
-                          >
-                            {(material as any).sourcing_type || 'LOCAL'}
-                          </Badge>
-                          {(material as any).sourcing_type === 'IMPORTED' && (material as any).supplier_country && (
-                            <span className="text-xs text-muted-foreground">
-                              {(material as any).supplier_country}
-                            </span>
-                          )}
                         {(material as any).unit_price ? (
                           <div className="text-sm">
                             <span className="font-medium">
@@ -688,6 +630,10 @@ const RawMaterialsManagement = () => {
               </TableBody>
             </Table>
             {list.hasMore && <div ref={list.more} className="py-4"><Loading className="justify-center">Showing more…</Loading></div>}
+            {canTick && ticked.size > 0 && (
+              <MarkBar parts={[...ticked].map(byId).filter((m: any) => !!m).map((m: any) => ({ id: m.id, marks: marksOfPart(m), bought: boughtHere(m) }))}
+                onDone={() => setTicked(new Set())} onClear={() => setTicked(new Set())} />
+            )}
           </CardContent>
         </Card>
 
@@ -721,7 +667,7 @@ const RawMaterialsManagement = () => {
               )}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <DialogTitle className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="font-mono text-[22px] font-semibold">{viewMaterial?.part_code}</span>
+                  <PartCode code={viewMaterial?.part_code} marks={marksOfPart(nowOf(viewMaterial))} className="gap-2 text-[22px] font-semibold" />
                   <span className="break-words text-lg font-medium">{viewMaterial?.name}</span>
                 </DialogTitle>
                 {canEditMasters && viewMaterial && !(viewMaterial as any).branded_from && (
@@ -798,13 +744,11 @@ const RawMaterialsManagement = () => {
                         {viewTier === "PURCHASE" ? (
                           <div className="space-y-3 p-4">
                             <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <h4 className="text-base font-semibold">
-                                {viewMaterial.sourcing_type === 'IMPORTED' ? 'Imported' : viewMaterial.sourcing_type === 'LOCAL' ? 'Local' : 'Sourcing not set'}
-                                {viewMaterial.sourcing_type === 'IMPORTED' && viewMaterial.supplier_country && (
-                                  <span className="font-normal normal-case text-muted-foreground"> · {viewMaterial.supplier_country}</span>
-                                )}
+                              <h4 className="flex items-center gap-2 text-base font-semibold">
+                                <SourceFlag source={marksOfPart(nowOf(viewMaterial)).source} />
+                                {countryOf(marksOfPart(nowOf(viewMaterial)).source) || "India or China not set"}
                               </h4>
-                              <span className="text-xs text-muted-foreground">Sourcing</span>
+                              <span className="text-xs text-muted-foreground">Comes from</span>
                             </div>
                             <div className="space-y-1.5">
                               <Label className="text-sm font-medium text-muted-foreground">Vendors</Label>
@@ -845,7 +789,7 @@ const RawMaterialsManagement = () => {
                         <ModelSoftwarePanel partId={viewMaterial.id} isModel={(viewMaterial as any).source_type === "MODEL"} canEdit={canEditMasters || canApprove} />
                         <div className="space-y-1.5">
                           <Label className="text-sm font-medium text-muted-foreground">Documents</Label>
-                          <PartDocButtons tier={viewTier} part={viewMaterial} extra={<PartCrsButton modelId={viewModelId} />} />
+                          <PartDocButtons tier={viewTier} part={viewMaterial} extra={<><WorkFileButtons part={{ id: viewMaterial.id, part_code: viewMaterial.part_code, model_id: (viewMaterial as any).model_id }} canEdit={canEditMasters} /><PartCrsButton modelId={viewModelId} /></>} />
                         </div>
                       </div>
                     ) : (
@@ -882,7 +826,7 @@ const RawMaterialsManagement = () => {
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground">Click a line to open that part: its specification, IQC checklist, vendors and other documents.</p>
-                    <PartBomView partId={viewMaterial.id} onOpenPart={openBomPart} />
+                    <PartBomView key={viewMaterial.id} partId={viewMaterial.id} onOpenPart={openBomPart} canMark={canEditMasters} />
                   </div>
                 )}
 
@@ -970,36 +914,19 @@ const RawMaterialsManagement = () => {
 
               <PartUnitFields idPrefix="edit-unit" value={editUnits} onChange={setEditUnits} />
 
+              {!editIsFinishedTier && (
+                <MarkFields bought={editIsPurchase} ccl={newMaterial.is_ccl} onCcl={(is_ccl) => setNewMaterial({ ...newMaterial, is_ccl })}
+                  source={newMaterial.sourcing_type} onSource={(sourcing_type) => setNewMaterial({ ...newMaterial, sourcing_type,
+                    // A part from India is in rupees and takes no container space.
+                    ...(sourcing_type === "LOCAL" ? { currency: "", cbm_per_unit: "" } : {}) })} />
+              )}
+
               {editIsPurchase && (
               <>
-              {/* Edit Sourcing Type */}
-              <div className="space-y-2">
-                <Label htmlFor="edit-sourcing_type">Sourcing Type *</Label>
-                <Select 
-                  value={newMaterial.sourcing_type} 
-                  onValueChange={(value: 'IMPORTED' | 'LOCAL') => setNewMaterial({
-                    ...newMaterial, 
-                    sourcing_type: value,
-                    // Reset currency fields when switching to LOCAL
-                    currency: value === 'LOCAL' ? '' : newMaterial.currency,
-                    cbm_per_unit: value === 'LOCAL' ? '' : newMaterial.cbm_per_unit,
-                    supplier_country: value === 'LOCAL' ? '' : newMaterial.supplier_country
-                  })}
-                >
-                  <SelectTrigger id="edit-sourcing_type">
-                    <SelectValue placeholder="Select sourcing type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="LOCAL">Local</SelectItem>
-                    <SelectItem value="IMPORTED">Imported</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Edit Currency - Only for imported materials */}
-              {newMaterial.sourcing_type === 'IMPORTED' && (
+              {/* Edit Currency - not for parts from India */}
+              {newMaterial.sourcing_type !== 'LOCAL' && (
                 <div className="space-y-2">
-                  <Label htmlFor="edit-currency">Currency *</Label>
+                  <Label htmlFor="edit-currency">Currency</Label>
                   <Select 
                     value={newMaterial.currency} 
                     onValueChange={(value) => setNewMaterial({...newMaterial, currency: value})}
@@ -1019,7 +946,7 @@ const RawMaterialsManagement = () => {
               {/* Edit Unit Price */}
               <div className="space-y-2">
                 <Label htmlFor="edit-unit_price">
-                  Unit Price {newMaterial.sourcing_type === 'IMPORTED' && newMaterial.currency && `(${newMaterial.currency})`}
+                  Unit Price {newMaterial.sourcing_type !== 'LOCAL' && newMaterial.currency && `(${newMaterial.currency})`}
                 </Label>
                 <Input 
                   id="edit-unit_price" 
@@ -1046,19 +973,6 @@ const RawMaterialsManagement = () => {
                   <p className="text-sm text-muted-foreground">
                     Used for container space calculation and cost allocation
                   </p>
-                </div>
-              )}
-
-              {/* Edit Supplier Country - Only for imported materials */}
-              {newMaterial.sourcing_type === 'IMPORTED' && (
-                <div className="space-y-2">
-                  <Label htmlFor="edit-supplier_country">Supplier Country</Label>
-                  <Input 
-                    id="edit-supplier_country" 
-                    value={newMaterial.supplier_country} 
-                    onChange={(e) => setNewMaterial({...newMaterial, supplier_country: e.target.value})}
-                    placeholder="Enter supplier country"
-                  />
                 </div>
               )}
 

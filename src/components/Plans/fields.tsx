@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { ReactNode, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Check, ChevronsUpDown } from "lucide-react";
@@ -66,4 +67,4 @@ export const Panel = ({ title, note, action, children, className }: { title?: Re
     {children}
   </CardContent></Card>
 );
-export const PartText = ({ code, name }: { code?: string; name?: string }) => <><span className="whitespace-nowrap font-mono font-medium">{code}</span> <span className="text-muted-foreground">{name}</span></>;
+export const PartText = ({ code, name }: { code?: string; name?: string }) => <><PartCode code={code} className="font-medium" /> <span className="text-muted-foreground">{name}</span></>;

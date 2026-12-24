@@ -63,13 +63,13 @@ const readMe = (lines: string[]): SheetSpec => ({ name: "Read me", header: ["How
 
 /* ===================================================================== PARTS */
 
-const PART_COLS = ["Part Code", "Category", "Part Name", "Specification", "Unit", "Sourcing", "Currency", "Unit Price", "Primary Vendor", "Used In", "Remarks"];
+const PART_COLS = ["Part Code", "Category", "Part Name", "Specification", "Unit", "Sourcing", "CCL", "Currency", "Unit Price", "Primary Vendor", "Used In", "Remarks"];
 const PART_INFO_COLS = ["Type", "Category Name", "Approval", "Active"];
-const PART_WIDTHS = [13, 10, 40, 40, 8, 11, 10, 11, 28, 24, 30, 14, 26, 11, 8];
+const PART_WIDTHS = [13, 10, 40, 40, 8, 11, 7, 10, 11, 28, 24, 30, 14, 26, 11, 8];
 const PART_ALIASES: Record<string, string[]> = {
   code: ["Part Code", "Code", "Part No", "Part No."], category: ["Category", "Prefix", "Category Code"],
   name: ["Part Name", "Name", "Item"], spec: ["Specification", "Spec", "Description"], unit: ["Unit", "UOM", "UoM"],
-  sourcing: ["Sourcing", "Sourcing Type"], currency: ["Currency"], price: ["Unit Price", "Price", "Rate"],
+  sourcing: ["Sourcing", "Sourcing Type", "Source", "Comes From"], ccl: ["CCL", "Critical", "Critical Component"], currency: ["Currency"], price: ["Unit Price", "Price", "Rate"],
   vendor: ["Primary Vendor", "Vendor"], usedIn: ["Used In"], remarks: ["Remarks", "Remark"],
 };
 
@@ -77,7 +77,7 @@ async function loadPartsContext() {
   const [cats, parts, vendors] = await Promise.all([
     db.from("part_categories").select("prefix, name, tier, is_active").order("prefix"),
     all<any>((f, t) => db.from("parts")
-      .select("id, part_code, name, category, specification, uom, sourcing_type, currency, unit_price, used_in_reference, remarks, approval_status, is_active, part_vendors ( vendor_id, is_primary, vendors ( name ) )")
+      .select("id, part_code, name, category, specification, uom, sourcing_type, is_ccl, currency, unit_price, used_in_reference, remarks, approval_status, is_active, part_vendors ( vendor_id, is_primary, vendors ( name ) )")
       .order("part_code").range(f, t)),
     all<any>((f, t) => db.from("vendors").select("id, name, vendor_code, is_active").order("name").range(f, t)),
   ]);
@@ -85,6 +85,7 @@ async function loadPartsContext() {
   return { cats: (cats.data ?? []) as { prefix: string; name: string; tier: string; is_active: boolean }[], parts, vendors };
 }
 
+const sourceWord = (s?: string | null) => (s === "LOCAL" ? "India" : s === "IMPORTED" ? "China" : "");
 const TIER_LABEL: Record<string, string> = { PURCHASE: "Purchase Part", SUB_ASSEMBLED: "Sub-assembly", FINISHED: "Finished Good" };
 const primaryVendor = (p: any) => (p.part_vendors ?? []).find((v: any) => v.is_primary)?.vendors?.name ?? (p.part_vendors?.length === 1 ? p.part_vendors[0].vendors?.name : null);
 
@@ -97,7 +98,7 @@ export async function partsWorkbook(withRows: boolean): Promise<Uint8Array> {
       .sort((a, b) => byCode(a.part_code, b.part_code))
       .map((p) => {
         const c = tierOf.get(p.category);
-        return [p.part_code, p.category, p.name, p.specification, p.uom, p.sourcing_type, p.currency, p.unit_price ?? null,
+        return [p.part_code, p.category, p.name, p.specification, p.uom, sourceWord(p.sourcing_type), p.is_ccl ? "Yes" : "No", p.currency, p.unit_price ?? null,
           primaryVendor(p), p.used_in_reference, p.remarks, TIER_LABEL[c?.tier ?? ""] ?? "", c?.name ?? "", p.approval_status, p.is_active ? "Yes" : "No"];
       })
     : [];
@@ -109,7 +110,8 @@ export async function partsWorkbook(withRows: boolean): Promise<Uint8Array> {
       "CHANGE A PART: keep its Part Code and change the cells. An empty cell leaves that value as it is.",
       "Category: the letter of the category (see the Categories sheet). Finished goods are not imported here: they come from R&D / Models.",
       "Unit: " + UNIT_OPTIONS.join(", ") + ". Set only for a new part; a part's unit is changed on its own page because its stock is kept in it.",
-      "Sourcing: LOCAL or IMPORTED. Currency (imported parts): USD, RMB or INR. Unit Price: a number.",
+      "Sourcing: India or China. Currency (parts from China): USD, RMB or INR. Unit Price: a number.",
+      "CCL: Yes for a critical component, No if it is not. Left empty, a new PCB or wire is marked by itself.",
       "Primary Vendor: the vendor's name exactly as in Vendors (see the Vendors sheet). Other vendors of the part stay as they are.",
       "Type, Category Name, Approval and Active are for reading only; the import does not change them.",
       "New parts from someone who is not Management are saved as pending and go to Approvals.",
@@ -151,8 +153,11 @@ export async function planParts(sheet: string[][]): Promise<PlanRow[]> {
     const unit = cell(r, "unit").toUpperCase();
     if (unit && !UNIT_OPTIONS.includes(unit)) { out.push(err(`Unit “${unit}” is not one of ${UNIT_OPTIONS.join(", ")}`)); continue; }
     let sourcing = cell(r, "sourcing").toUpperCase();
-    if (sourcing.startsWith("IMPORT")) sourcing = "IMPORTED";
-    if (sourcing && !["LOCAL", "IMPORTED"].includes(sourcing)) { out.push(err(`Sourcing must be LOCAL or IMPORTED, not “${sourcing}”`)); continue; }
+    if (sourcing.startsWith("IMPORT") || sourcing === "CHINA") sourcing = "IMPORTED"; else if (sourcing === "INDIA") sourcing = "LOCAL";
+    if (sourcing && !["LOCAL", "IMPORTED"].includes(sourcing)) { out.push(err(`Sourcing must be India or China, not “${sourcing}”`)); continue; }
+    const cclText = cell(r, "ccl").toUpperCase();
+    if (cclText && !["YES", "Y", "CCL", "NO", "N"].includes(cclText)) { out.push(err(`CCL must be Yes or No, not “${cclText}”`)); continue; }
+    const ccl = cclText ? !cclText.startsWith("N") : null;
     const currency = cell(r, "currency").toUpperCase();
     if (currency && !["USD", "RMB", "INR"].includes(currency)) { out.push(err(`Currency must be USD, RMB or INR, not “${currency}”`)); continue; }
     const priceText = cell(r, "price").replace(/[₹$,\s]/g, "");
@@ -188,8 +193,9 @@ export async function planParts(sheet: string[][]): Promise<PlanRow[]> {
       diff("specification", "Spec", spec, p.specification);
       diff("used_in_reference", "Used in", usedIn, p.used_in_reference);
       diff("remarks", "Remarks", remarks, p.remarks);
+      if (ccl !== null && ccl !== !!p.is_ccl) { changes.is_ccl = ccl; notes.push(ccl ? "Marked as CCL" : "No longer CCL"); }
       if (purchase) {
-        diff("sourcing_type", "Sourcing", sourcing, p.sourcing_type);
+        if (sourcing && sourcing !== p.sourcing_type) { changes.sourcing_type = sourcing; notes.push(`Sourcing: ${show(sourceWord(p.sourcing_type))} → ${sourceWord(sourcing)}`); }
         diff("currency", "Currency", currency, p.currency);
         if (price !== null && Number(price) !== Number(p.unit_price ?? NaN)) {
           changes.unit_price = price; changes.last_price_update = new Date().toISOString();
@@ -232,10 +238,10 @@ export async function planParts(sheet: string[][]): Promise<PlanRow[]> {
       const purchase = cat.tier === "PURCHASE";
       const insert: Record<string, any> = {
         name, category: cat.prefix, uom: unit || "PCS",
-        specification: spec || null, used_in_reference: usedIn || null, remarks: remarks || null,
+        specification: spec || null, used_in_reference: usedIn || null, remarks: remarks || null, ...(ccl === null ? {} : { is_ccl: ccl }),
         ...(purchase ? {
-          sourcing_type: sourcing || "LOCAL",
-          currency: (sourcing || "LOCAL") === "IMPORTED" ? currency || null : null,
+          sourcing_type: sourcing || null,
+          currency: sourcing === "IMPORTED" ? currency || null : null,
           unit_price: price, last_price_update: price !== null ? new Date().toISOString() : null,
         } : {}),
       };

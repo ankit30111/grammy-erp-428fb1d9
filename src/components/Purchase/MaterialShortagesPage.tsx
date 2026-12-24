@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
@@ -89,7 +90,7 @@ export const MaterialShortagesPage = ({ onPrepare }: { onPrepare: (d: Draft[]) =
                     <TableRow key={row.part_id} className={cn("cursor-pointer", ticked.has(row.part_id) && "bg-primary/5")} onClick={() => setSelected(row)}>
                       <TableCell className="pr-0" onClick={(e) => e.stopPropagation()}>{row.to_order > 0 && <Checkbox aria-label={`Tick ${row.part_code}`} checked={ticked.has(row.part_id)} onCheckedChange={(on) => tick(row.part_id, on === true)} />}</TableCell>
                       <TableCell>
-                        <span className="font-mono font-medium">{row.part_code}</span>{" "}
+                        <PartCode code={row.part_code} className="font-medium" />{" "}
                         <span className="text-muted-foreground">{row.name}</span>
                       </TableCell>
                       <TableCell className="text-sm">{row.vendor_name || <span className="text-destructive">No vendor</span>}</TableCell>

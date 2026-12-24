@@ -135,7 +135,7 @@ function buildServer(db: Db, user: { id: string; email?: string }) {
         if (e1) return text({ saved: true, created, stopped_at: r.row, error: e1.message });
         const { data: p, error: e2 } = await db.from("parts").insert({
           part_code: code, name: r.name.trim(), category: r.category, uom: (r.uom || "PCS").toUpperCase(),
-          source_type: r.kind || "PURCHASED", specification: r.specification || null, sourcing_type: r.sourcing_type || "LOCAL",
+          source_type: r.kind || "PURCHASED", specification: r.specification || null, sourcing_type: r.sourcing_type || null,
           supplier_country: r.supplier_country || null, remarks: r.remarks || null,
         }).select("part_code, name, approval_status").single();
         if (e2) return text({ saved: true, created, stopped_at: r.row, error: e2.message });

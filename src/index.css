@@ -58,6 +58,10 @@
     --success-wash: 155 40% 94%;
     --warning-wash: 36 60% 94%;
     --destructive-wash: 3 60% 96%;
+    /* Critical components (CCL). Violet is used for nothing else: red is a problem, amber is waiting. */
+    --ccl: 266 58% 42%;
+    --ccl-foreground: 0 0% 100%;
+    --ccl-wash: 266 60% 96%;
 
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 180 9% 37%;
@@ -110,6 +114,9 @@
     --success-wash: 152 30% 10%;
     --warning-wash: 37 30% 11%;
     --destructive-wash: 6 30% 12%;
+    --ccl: 263 84% 78%;
+    --ccl-foreground: 263 60% 12%;
+    --ccl-wash: 263 32% 15%;
 
     --sidebar-background: 180 22% 7%;
     --sidebar-foreground: 180 10% 65%;

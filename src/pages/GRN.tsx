@@ -1,4 +1,5 @@
 
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
@@ -203,7 +204,7 @@ const GRN = () => {
                   <TableBody>
                     {(opened.grn_items ?? []).map((item: any) => (
                       <TableRow key={item.id}>
-                        <TableCell><span className="font-mono font-medium">{item.parts?.part_code}</span> <span className="text-muted-foreground">{item.parts?.name}</span></TableCell>
+                        <TableCell><PartCode code={item.parts?.part_code} className="font-medium" /> <span className="text-muted-foreground">{item.parts?.name}</span></TableCell>
                         <TableCell className="text-right">{item.po_line ? num(item.po_line.quantity) : "—"}</TableCell>
                         <TableCell className="text-right font-medium">{num(item.received_quantity)}</TableCell>
                         <TableCell><Badge variant={item.iqc_outcome === "ACCEPTED" ? "default" : item.iqc_outcome === "REJECTED" ? "destructive" : "warning"}>{item.iqc_outcome || "PENDING"}</Badge></TableCell>

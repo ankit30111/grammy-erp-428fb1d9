@@ -1,4 +1,5 @@
 
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from "react";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -87,7 +88,7 @@ const EnhancedDispatchVerificationRow = ({
   return (
     <>
       <TableRow>
-        <TableCell className="font-mono">{rawMaterial.part_code}</TableCell>
+        <TableCell><PartCode code={rawMaterial.part_code} /></TableCell>
         <TableCell>{rawMaterial.name}</TableCell>
         <TableCell className="font-semibold">{requiredQuantity}</TableCell>
         <TableCell className="text-primary font-medium">

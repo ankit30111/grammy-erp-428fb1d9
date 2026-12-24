@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -64,7 +65,7 @@ export function ComplaintPartsIqc() {
                       <div className="font-mono text-sm">{p.complaint?.complaint_number}</div>
                       <div className="text-xs text-muted-foreground">{p.complaint?.customer?.name} · {p.complaint?.product?.part_code}</div>
                     </TableCell>
-                    <TableCell className="text-sm"><span className="font-mono">{p.part?.part_code}</span> {p.part?.name} × {p.quantity}</TableCell>
+                    <TableCell className="text-sm"><PartCode code={p.part?.part_code} /> {p.part?.name} × {p.quantity}</TableCell>
                     <TableCell className="max-w-[18rem] truncate text-sm">{p.problem}</TableCell>
                     <TableCell><Badge variant={p.status === "CLOSED" ? "outline" : p.status === "ANALYSED" ? "secondary" : "default"}>{PART_STATUS[p.status]}</Badge></TableCell>
                     <TableCell className="text-sm">{VERDICTS.find((v) => v.value === p.verdict)?.label ?? "—"}</TableCell>
@@ -147,10 +148,10 @@ function PartAnalysis({ part: p, onClose, onSaved }: { part: any; onClose: () =>
   return (
     <>
         <DialogHeader>
-          <DialogTitle><span className="font-mono">{p.part?.part_code}</span> {p.part?.name}</DialogTitle>
+          <DialogTitle><PartCode code={p.part?.part_code} /> {p.part?.name}</DialogTitle>
           <DialogDescription>
             From complaint <span className="font-mono">{p.complaint?.complaint_number}</span> · {p.complaint?.customer?.name} ·{" "}
-            <span className="font-mono">{p.complaint?.product?.part_code}</span>{p.complaint?.serial_number ? ` · S/N ${p.complaint.serial_number}` : ""} · sent {fmtDate(p.sent_at)}
+            <PartCode code={p.complaint?.product?.part_code} />{p.complaint?.serial_number ? ` · S/N ${p.complaint.serial_number}` : ""} · sent {fmtDate(p.sent_at)}
           </DialogDescription>
         </DialogHeader>
 

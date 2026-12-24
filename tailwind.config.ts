@@ -49,6 +49,11 @@ export default {
 					DEFAULT: 'hsl(var(--success))',
 					wash: 'hsl(var(--success-wash))'
 				},
+				ccl: {
+					DEFAULT: 'hsl(var(--ccl))',
+					foreground: 'hsl(var(--ccl-foreground))',
+					wash: 'hsl(var(--ccl-wash))'
+				},
 				warning: {
 					DEFAULT: 'hsl(var(--warning))',
 					wash: 'hsl(var(--warning-wash))'

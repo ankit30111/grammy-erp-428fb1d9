@@ -34,10 +34,13 @@ interface DialogContentProps extends React.ComponentPropsWithoutRef<typeof Dialo
   nav?: React.ReactNode
 }
 
+/** A click on a message (its Undo) is not a click beside the window: the window stays. */
+const onMessage = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-sonner-toaster]") || !!((e as CustomEvent).detail?.originalEvent?.target as Element | null)?.closest?.("[data-sonner-toaster]");
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, nav, ...props }, ref) => (
+>(({ className, children, nav, onPointerDownOutside, onInteractOutside, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
@@ -48,6 +51,8 @@ const DialogContent = React.forwardRef<
         "fixed left-[50%] top-[50%] z-50 [&>*]:min-w-0 w-[calc(100%-1.5rem)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border/60 bg-card p-4 sm:p-6 shadow-lg rounded-xl duration-200 ease-settle data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-xl",
         className
       )}
+      onPointerDownOutside={(e) => { if (onMessage(e)) e.preventDefault(); else onPointerDownOutside?.(e); }}
+      onInteractOutside={(e) => { if (onMessage(e)) e.preventDefault(); else onInteractOutside?.(e); }}
       {...props}
     >
       {nav && <div className="window-nav -mb-4"><div>{nav}<DialogPrimitive.Close aria-label="Close" className={closeButton}><X className="h-4 w-4" /></DialogPrimitive.Close></div></div>}

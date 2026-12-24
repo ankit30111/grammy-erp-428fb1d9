@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +30,7 @@ const MaterialShortageDetails = ({ shortage: s, isOpen, onClose }: MaterialShort
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            <span className="mr-2 font-mono">{s.part_code}</span>
+            <PartCode code={s.part_code} className="mr-2" />
             <span className="font-normal">{s.name}</span>
           </DialogTitle>
           <DialogDescription>

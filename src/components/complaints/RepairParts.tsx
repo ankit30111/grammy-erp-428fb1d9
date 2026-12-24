@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useMemo, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -47,7 +48,7 @@ export function RepairParts({ c, edit, bomParts }: { c: any; edit: boolean; bomP
             <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">Parts used in the repair</span>{used.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={copy}><Copy className="h-4 w-4" /> Copy for the customer</Button>}</div>
             {used.length > 0 ? (
               <ul className="divide-y rounded-md border">{used.map((u) => (
-                <li key={u.id} className="flex items-center gap-3 px-3 py-1.5 text-sm"><span className="min-w-0 flex-1"><span className="font-mono">{u.part?.part_code}</span> {u.part?.name}</span><b className="tabular-nums">{Number(u.quantity)}</b>
+                <li key={u.id} className="flex items-center gap-3 px-3 py-1.5 text-sm"><span className="min-w-0 flex-1"><PartCode code={u.part?.part_code} /> {u.part?.name}</span><b className="tabular-nums">{Number(u.quantity)}</b>
                   {edit && <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={`Remove ${u.part?.part_code}`} disabled={m.removeUsedPart.isPending} onClick={() => m.removeUsedPart.mutate({ id: u.id, complaintId: c.id })}><Trash2 className="h-4 w-4" /></Button>}</li>))}</ul>
             ) : c.no_parts_used ? <p className="text-sm text-muted-foreground">No part was used.</p> : <p className="text-sm text-warning">Enter every part used before closing.</p>}
             {edit && !c.no_parts_used && (

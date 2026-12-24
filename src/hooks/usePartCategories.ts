@@ -27,7 +27,13 @@ export interface PartCategory {
   kind: PartSourceType;
   next_sequence: number;
   is_active: boolean;
+  /** Which new parts start as critical components: ["*"] = all, else those with one of these words in the name. */
+  ccl_words?: string[] | null;
 }
+
+/** Samarth's rule (PCBs, wires, amplifier boards, power supplies), as the category keeps it. Same as starts_as_ccl() in the database. */
+export const startsAsCcl = (c: PartCategory | undefined, name: string) =>
+  !!c?.ccl_words?.some((w) => w === "*" || new RegExp(`\\b${w}s?\\b`, "i").test(name));
 
 /**
  * The part-code prefixes, read from the registry rather than a list in the code.
@@ -46,11 +52,11 @@ export const usePartCategories = () => {
     queryFn: async (): Promise<PartCategory[]> => {
       const { data, error } = await supabase
         .from("part_categories")
-        .select("prefix, name, tier, kind, next_sequence, is_active")
+        .select("prefix, name, tier, kind, next_sequence, is_active, ccl_words")
         .eq("is_active", true)
         .order("prefix");
       if (error) throw error;
-      return (data ?? []) as PartCategory[];
+      return (data ?? []) as unknown as PartCategory[];
     },
   });
 

@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, GitBranch, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -79,7 +80,7 @@ export function VersionTree({ rootId, canEdit, onlyOpen = false, tests = [], tes
           <TableCell className="min-w-[260px]">
             <div style={{ paddingLeft: depth * 20 }} className={cn(depth > 0 && "border-l-2 border-primary/30 pl-2")}>
               {l.part ? (
-                <div><span className="font-mono text-sm">{l.part.part_code}</span> {l.part.name}</div>
+                <div><PartCode code={l.part.part_code} className="text-sm" /> {l.part.name}</div>
               ) : (
                 <div className="italic">{l.description} <span className="not-italic text-xs text-warning">· no part code yet</span></div>
               )}
@@ -88,7 +89,6 @@ export function VersionTree({ rootId, canEdit, onlyOpen = false, tests = [], tes
                   {CHANGE_LABEL[l.change_type]}
                 </Badge>
                 {l.replaces && <span className="text-xs text-muted-foreground">replaces {l.replaces.part_code}</span>}
-                {l.is_critical && <Badge variant="destructive" className="text-[10px]">critical</Badge>}
                 {child && (
                   <button type="button" onClick={() => setOpen((o) => ({ ...o, [l.id]: !o[l.id] }))}
                           className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
@@ -351,8 +351,6 @@ function LineDetails({ line: l, tests, canEdit, m, testM, parts, productId }: an
                  onBlur={(e) => e.target.value !== (l.remarks ?? "") && m.updateLine.mutate({ id: l.id, remarks: e.target.value || null })} />
         </label>
         <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2"><Checkbox checked={l.is_critical} disabled={!canEdit}
-            onCheckedChange={(c) => m.updateLine.mutate({ id: l.id, is_critical: Boolean(c) })} /> Critical</label>
           <label className="flex items-center gap-2"><Checkbox checked={l.bulk} disabled={!canEdit}
             onCheckedChange={(c) => m.updateLine.mutate({ id: l.id, bulk: Boolean(c), ...(c ? { quantity: null } : {}) })} /> Issued in bulk</label>
           {l.part && l.part.approval_status !== "APPROVED" && <span className="text-warning">Part code waiting for approval</span>}

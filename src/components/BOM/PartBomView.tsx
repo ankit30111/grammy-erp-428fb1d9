@@ -1,60 +1,97 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import { cclRow, fitsMark, MarkBar, type MarkFilter, MarkLegend, PartCode } from "@/components/Parts/PartMarks";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableEmpty, TableSkeleton } from "@/components/ui/table-state";
 import { useBomLines, useBomTree, type BomTreeNode } from "@/hooks/useBOM";
+import { usePartMarks } from "@/hooks/usePartMarks";
+import { cn } from "@/lib/utils";
 
 /**
- * The bill of materials of one part, read-only, as saved on the Bill of
- * Materials tab. A sub-assembly inside it is opened underneath its line, so a
- * finished good shows everything down to the purchased parts.
+ * The bill of materials of one part, as saved on the Bill of Materials tab. A sub-assembly inside it is
+ * opened underneath its line, so a finished good shows everything down to the purchased parts.
+ *
+ * Critical components (CCL) and the country of every part show by colour. The legend counts them and shows
+ * only those on a click; Management and R&D mark them right here ("Mark parts").
  */
-export const PartBomView = ({ partId, onOpenPart }: { partId: string; onOpenPart?: (partId: string) => void }) => {
-  const { tree, isLoading } = useBomTree(partId);
+export const PartBomView = ({ partId, onOpenPart, canMark = false }: { partId: string; onOpenPart?: (partId: string) => void; canMark?: boolean }) => {
+  const { tree, isLoading } = useBomTree(partId), known = usePartMarks();
+  const [only, setOnly] = useState<MarkFilter>(""), [marking, setMarking] = useState(false), [ticked, setTicked] = useState<Set<string>>(new Set());
+  const bought = (n: BomTreeNode) => n.source_type === "PURCHASED", fits = (n: BomTreeNode) => fitsMark(only, known(n.part_code), bought(n));
+  const holds = (n: BomTreeNode): boolean => fits(n) || n.children.some(holds);
 
-  // With onOpenPart, a line opens that part's own page (documents, vendors, specification).
-  const open = (n: BomTreeNode) => onOpenPart && ({
-    role: "button" as const, tabIndex: 0, title: `Open ${n.part_code}`,
-    className: "cursor-pointer hover:bg-accent focus-visible:bg-accent focus-visible:outline-none",
-    onClick: () => onOpenPart(n.part_id),
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenPart(n.part_id); } },
-  });
+  // Every part of the BOM once, however often it is used.
+  const parts = new Map<string, BomTreeNode>(); const walk = (ns: BomTreeNode[]) => ns.forEach((n) => { parts.set(n.part_id, n); walk(n.children); }); walk(tree);
+  const count = (f: MarkFilter) => [...parts.values()].filter((n) => fitsMark(f, known(n.part_code), bought(n))).length;
+  const counts = { ccl: count("ccl"), LOCAL: count("LOCAL"), IMPORTED: count("IMPORTED"), none: count("none") };
+  const shownIds = [...parts.values()].filter(fits).map((n) => n.part_id), allOn = shownIds.length > 0 && shownIds.every((id) => ticked.has(id));
+  const tick = (ids: string[], on: boolean) => setTicked((now) => { const next = new Set(now); ids.forEach((id) => (on ? next.add(id) : next.delete(id))); return next; });
+  const columns = marking ? 5 : 4;
+
+  // With onOpenPart, a line opens that part's own page (documents, vendors, specification). While marking, it ticks.
+  const open = (n: BomTreeNode) => {
+    const act = marking ? () => tick([n.part_id], !ticked.has(n.part_id)) : onOpenPart && (() => onOpenPart(n.part_id));
+    return act ? {
+      role: "button" as const, tabIndex: 0, title: marking ? undefined : `Open ${n.part_code}`, onClick: act,
+      onKeyDown: (e: React.KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act(); } },
+    } : {};
+  };
 
   const rows = (nodes: BomTreeNode[]): JSX.Element[] =>
-    nodes.map((n) => (
-      <Fragment key={`${n.bom_id}-${n.level}`}>
-        <TableRow {...(open(n) || {})}>
-          <TableCell className="font-mono whitespace-nowrap" style={{ paddingLeft: `${12 + n.level * 20}px` }}>
-            {n.level > 0 && <span className="text-muted-foreground mr-1">└</span>}
-            {n.part_code}
-          </TableCell>
-          <TableCell>{n.name}</TableCell>
-          <TableCell className="text-right tabular-nums">{n.bulk ? "Bulk" : n.quantity}</TableCell>
-          <TableCell>{n.uom}</TableCell>
-        </TableRow>
-        {rows(n.children)}
-      </Fragment>
-    ));
+    nodes.filter(holds).map((n) => {
+      const m = known(n.part_code);
+      return (
+        <Fragment key={`${n.bom_id}-${n.level}`}>
+          <TableRow data-part={n.part_code} {...open(n)}
+            className={cn((marking || onOpenPart) && "cursor-pointer hover:bg-accent focus-visible:bg-accent focus-visible:outline-none", cclRow(m.ccl), !fits(n) && "opacity-55")}>
+            {marking && <TableCell className="w-10 pr-0" onClick={(e) => e.stopPropagation()}><Checkbox aria-label={`Tick ${n.part_code}`} checked={ticked.has(n.part_id)} onCheckedChange={(c) => tick([n.part_id], !!c)} /></TableCell>}
+            <TableCell className="whitespace-nowrap" style={{ paddingLeft: `${12 + n.level * 20}px` }}>
+              {n.level > 0 && <span className="mr-1 font-mono text-muted-foreground">└</span>}
+              <PartCode code={n.part_code} marks={m} slot={bought(n) || "made"} />
+            </TableCell>
+            <TableCell>{n.name}</TableCell>
+            <TableCell className="text-right tabular-nums">{n.bulk ? "Bulk" : n.quantity}</TableCell>
+            <TableCell>{n.uom}</TableCell>
+          </TableRow>
+          {rows(n.children)}
+        </Fragment>
+      );
+    });
 
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="w-36">Part Code</TableHead>
-          <TableHead>Part Name</TableHead>
-          <TableHead className="w-20 text-right">QPS</TableHead>
-          <TableHead className="w-20">Unit</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {isLoading ? (
-          <TableSkeleton columns={4} rows={3} />
-        ) : tree.length === 0 ? (
-          <TableEmpty columns={4} message="No bill of materials yet" hint="Make one on the Bill of Materials tab." />
-        ) : (
-          rows(tree)
-        )}
-      </TableBody>
-    </Table>
+    <div className="space-y-3">
+      {tree.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <MarkLegend counts={counts} value={only} onChange={setOnly} />
+          {canMark && <Button variant={marking ? "default" : "outline"} size="sm" onClick={() => { setMarking(!marking); setTicked(new Set()); }}>{marking ? "Done" : "Mark parts"}</Button>}
+        </div>
+      )}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {marking && <TableHead className="w-10 pr-0"><Checkbox aria-label="Tick all shown" checked={allOn} onCheckedChange={(c) => tick(shownIds, !!c)} /></TableHead>}
+            <TableHead className="w-44">Part Code</TableHead>
+            <TableHead>Part Name</TableHead>
+            <TableHead className="w-20 text-right">QPS</TableHead>
+            <TableHead className="w-20">Unit</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {isLoading ? (
+            <TableSkeleton columns={columns} rows={3} />
+          ) : tree.length === 0 ? (
+            <TableEmpty columns={columns} message="No bill of materials yet" hint="Make one on the Bill of Materials tab." />
+          ) : (
+            rows(tree)
+          )}
+        </TableBody>
+      </Table>
+      {marking && ticked.size > 0 && (
+        <MarkBar parts={[...ticked].map((id) => parts.get(id)).filter((n): n is BomTreeNode => !!n).map((n) => ({ id: n.part_id, marks: known(n.part_code), bought: bought(n) }))}
+          onDone={() => setTicked(new Set())} onClear={() => setTicked(new Set())} />
+      )}
+    </div>
   );
 };
 
@@ -152,7 +189,7 @@ export const PartUsedInTables = ({ partId, note }: { partId: string; note?: stri
                 : direct.length === 0 ? <TableEmpty columns={4} message="Not in any BOM yet" />
                 : direct.map((l) => (
                   <TableRow key={l.id}>
-                    <TableCell className="font-mono whitespace-nowrap">{l.parent?.part_code}</TableCell>
+                    <TableCell><PartCode code={l.parent?.part_code} /></TableCell>
                     <TableCell>{l.parent?.name}</TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{l.parent?.source_type === "FINISHED_GOOD" ? "Finished good" : "Sub-assembly"}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.issue_mode === "BULK" ? "Bulk" : num(Number(l.quantity))}</TableCell>
@@ -175,7 +212,7 @@ export const PartUsedInTables = ({ partId, note }: { partId: string; note?: stri
                 : fgRows.length === 0 ? <TableEmpty columns={4} message="No finished good uses it yet" />
                 : fgRows.map((f) => (
                   <TableRow key={f.part.id}>
-                    <TableCell className="font-mono whitespace-nowrap">{f.part.part_code}</TableCell>
+                    <TableCell><PartCode code={f.part.part_code} /></TableCell>
                     <TableCell>{f.part.name}</TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">{f.via.size ? [...f.via].join(", ") : "direct"}</TableCell>
                     <TableCell className="text-right tabular-nums">{f.qty == null ? "Bulk" : num(f.qty)}</TableCell>

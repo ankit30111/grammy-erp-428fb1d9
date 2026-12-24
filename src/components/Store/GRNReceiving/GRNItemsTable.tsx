@@ -1,4 +1,5 @@
 
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,9 +50,7 @@ export const GRNItemsTable = ({
           return (
             <TableRow key={item.id}>
               <TableCell className="font-mono">{item.grn?.grn_number}</TableCell>
-              <TableCell className="font-mono text-primary">
-                {item.parts?.part_code}
-              </TableCell>
+              <TableCell><PartCode code={item.parts?.part_code} className="text-primary" /></TableCell>
               <TableCell>{item.parts?.name}</TableCell>
               <TableCell>{item.grn?.vendors?.name}</TableCell>
               <TableCell>

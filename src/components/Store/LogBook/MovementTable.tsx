@@ -1,4 +1,5 @@
 
+import { PartCode } from "@/components/Parts/PartMarks";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { format } from "date-fns";
 import { getMovementIcon, getMovementBadge, getQuantityStyle, getQuantityPrefix } from "./MovementUtils";
@@ -42,9 +43,7 @@ export const MovementTable = ({ movements }: MovementTableProps) => {
                 </div>
               </TableCell>
               <TableCell>{getMovementBadge(movement.movement_type)}</TableCell>
-              <TableCell className="font-mono font-medium">
-                {movement.parts?.part_code}
-              </TableCell>
+              <TableCell><PartCode code={movement.parts?.part_code} className="font-medium" /></TableCell>
               <TableCell>{movement.parts?.name}</TableCell>
               <TableCell className="font-semibold">
                 <span className={getQuantityStyle(movement.qtyDelta)}>

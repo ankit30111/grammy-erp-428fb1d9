@@ -27,7 +27,10 @@ export interface PartInput {
   uom?: string;
   source_type?: PartSourceType;
   specification?: string;
-  sourcing_type?: "IMPORTED" | "LOCAL";
+  /** LOCAL = India, IMPORTED = China, null = not chosen. */
+  sourcing_type?: "IMPORTED" | "LOCAL" | null;
+  /** On the Critical Component List. Left out: a new part starts as its category says. */
+  is_ccl?: boolean;
   currency?: string;
   unit_price?: number;
   cbm_per_unit?: number;
@@ -112,6 +115,7 @@ export const useParts = () => {
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["parts"] });
+    queryClient.invalidateQueries({ queryKey: ["part-marks"] });
     queryClient.invalidateQueries({ queryKey: ["raw-materials"] });
   };
 
@@ -146,7 +150,8 @@ export const useParts = () => {
           purchase_factor: input.purchase_uom ? input.purchase_factor ?? 1 : 1,
           source_type: input.source_type || "PURCHASED",
           specification: input.specification || null,
-          sourcing_type: input.sourcing_type || "LOCAL",
+          sourcing_type: input.sourcing_type ?? null,
+          ...(input.is_ccl !== undefined ? { is_ccl: input.is_ccl } : {}),
           currency: input.currency || null,
           unit_price: input.unit_price ?? null,
           cbm_per_unit: input.cbm_per_unit ?? null,
@@ -221,12 +226,14 @@ export const useParts = () => {
         category: input.category,
         uom: input.uom || "PCS",
         specification: input.specification || null,
-        sourcing_type: input.sourcing_type || "LOCAL",
         currency: input.currency || null,
         unit_price: input.unit_price ?? null,
         cbm_per_unit: input.cbm_per_unit ?? null,
         supplier_country: input.supplier_country || null,
       };
+      // Left as it is unless the form asked: an edit used to turn "not chosen" into India by itself.
+      if (input.sourcing_type !== undefined) updateData.sourcing_type = input.sourcing_type;
+      if (input.is_ccl !== undefined) updateData.is_ccl = input.is_ccl;
       if (input.used_in_reference !== undefined) updateData.used_in_reference = input.used_in_reference.trim() || null;
       if (input.remarks !== undefined) updateData.remarks = input.remarks.trim() || null;
       if (input.made_in_house !== undefined) updateData.made_in_house = input.made_in_house;

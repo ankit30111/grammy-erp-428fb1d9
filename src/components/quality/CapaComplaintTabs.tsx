@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { Fragment, useMemo, useState } from "react";
@@ -73,10 +74,10 @@ export function PartAnalysisCapasTab() {
                       <TableCell>
                         <div className="whitespace-nowrap font-mono text-sm">{p.complaint?.complaint_number}</div>
                         <div className="text-xs text-muted-foreground">{p.complaint?.customer?.name}</div>
-                        <div className="whitespace-nowrap font-mono text-xs text-muted-foreground">{p.complaint?.product?.part_code}</div>
+                        <div><PartCode code={p.complaint?.product?.part_code} className="text-xs text-muted-foreground" /></div>
                       </TableCell>
                       <TableCell className="text-sm">
-                        <span className="whitespace-nowrap font-mono">{p.part?.part_code}</span> {p.part?.name} × {p.quantity}
+                        <PartCode code={p.part?.part_code} /> {p.part?.name} × {p.quantity}
                         {p.problem && <div className="line-clamp-2 text-xs text-muted-foreground">OQC: {p.problem}</div>}
                       </TableCell>
                       <TableCell className="text-sm">
@@ -168,7 +169,7 @@ export function RaisedInspectionTab() {
                           </button>
                         </TableCell>
                         <TableCell className="text-sm">
-                          <div><span className="whitespace-nowrap font-mono">{f.part?.part_code}</span> {f.part?.name}</div>
+                          <div><PartCode code={f.part?.part_code} /> {f.part?.name}</div>
                           <div className="text-xs text-muted-foreground">{f.vendor?.name ?? "Any vendor"}</div>
                           <div className="text-xs text-muted-foreground">Since {fmtDate(f.raised_at)}{open ? ` · ${ageDays(f.raised_at)} days` : ""}</div>
                         </TableCell>
@@ -242,7 +243,7 @@ function ReleaseDialog({ flag, onClose, onRelease }: { flag: any; onClose: () =>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Back to normal inspection</DialogTitle>
-          <DialogDescription><span className="font-mono">{flag.part?.part_code}</span> {flag.part?.name} · {flag.vendor?.name ?? "any vendor"} returns to G1.</DialogDescription>
+          <DialogDescription><PartCode code={flag.part?.part_code} /> {flag.part?.name} · {flag.vendor?.name ?? "any vendor"} returns to G1.</DialogDescription>
         </DialogHeader>
         {needsReason && <p className="flex gap-2 text-sm text-warning"><AlertTriangle className="h-4 w-4 shrink-0" /> The vendor's CAPA is not accepted yet. Say why inspection can go back to normal.</p>}
         <label className="grid gap-1.5 text-xs text-muted-foreground">{needsReason ? "Reason *" : "Note"}
@@ -287,7 +288,7 @@ function FlagPartDialog({ onClose, onFlag }: { onClose: () => void; onFlag: (arg
               <Button variant="outline" onClick={find} disabled={!code.trim()}>Find</Button>
             </div>
           </label>
-          {part && <p className="text-sm"><span className="font-mono">{part.part_code}</span> {part.name}</p>}
+          {part && <p className="text-sm"><PartCode code={part.part_code} /> {part.name}</p>}
           <label className="grid gap-1.5 text-xs text-muted-foreground">Vendor
             <select className={cn(sel, "w-full")} value={vendor} onChange={(e) => setVendor(e.target.value)} disabled={!part}>
               <option value="">Any vendor of this part</option>

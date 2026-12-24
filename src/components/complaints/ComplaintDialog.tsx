@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useMemo, useState } from "react";
 import { Send, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -81,7 +82,7 @@ function Complaint({ id, onClose }: { id: string; onClose: () => void }) {
                 )}
               </div>
               <DialogDescription>
-                {c.customer?.name} · <span className="font-mono">{c.product?.part_code}</span> {c.product?.name}
+                {c.customer?.name} · <PartCode code={c.product?.part_code} /> {c.product?.name}
               </DialogDescription>
             </DialogHeader>
 
@@ -95,7 +96,7 @@ function Complaint({ id, onClose }: { id: string; onClose: () => void }) {
                 <Field label="Received at">{c.receipt?.received_at}</Field>
                 <Field label="Received on">{fmtDate(c.received_date)}</Field>
                 <Field label="Purchase date">{fmtDate(c.purchase_date)}</Field>
-                <Field label="Faulty part received">{c.faulty ? <><span className="font-mono">{c.faulty.part_code}</span> {c.faulty.name}</> : null}</Field>
+                <Field label="Faulty part received">{c.faulty ? <><PartCode code={c.faulty.part_code} /> {c.faulty.name}</> : null}</Field>
                 <div className="sm:col-span-3 lg:col-span-7"><Field label="Customer's complaint">{c.complaint_details}</Field></div>
               </div>
             </section>
@@ -153,7 +154,7 @@ function Complaint({ id, onClose }: { id: string; onClose: () => void }) {
                     )}
                     {c.partRows.map((p: any) => (
                       <TableRow key={p.id} className="align-top">
-                        <TableCell className="text-sm"><span className="font-mono">{p.part?.part_code}</span> {p.part?.name}</TableCell>
+                        <TableCell className="text-sm"><PartCode code={p.part?.part_code} /> {p.part?.name}</TableCell>
                         <TableCell className="text-right tabular-nums">{p.quantity}</TableCell>
                         <TableCell className="text-sm">{p.problem}</TableCell>
                         <TableCell className="whitespace-nowrap text-sm">{PART_STATUS[p.status] ?? p.status}

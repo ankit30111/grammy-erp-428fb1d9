@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -51,9 +52,7 @@ export const RawMaterialDropdown = ({
         >
           {selectedMaterial ? (
             <span className="flex items-center gap-2">
-              <span className="font-mono text-xs bg-muted px-1 rounded">
-                {selectedMaterial.part_code}
-              </span>
+              <PartCode code={selectedMaterial.part_code} className="text-xs bg-muted px-1 rounded" />
               {selectedMaterial.name}
             </span>
           ) : (
@@ -84,9 +83,7 @@ export const RawMaterialDropdown = ({
                     )}
                   />
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs bg-muted px-1 rounded">
-                      {material.part_code}
-                    </span>
+                    <PartCode code={material.part_code} className="text-xs bg-muted px-1 rounded" />
                     <span>{material.name}</span>
                     <span className="text-xs text-muted-foreground">
                       ({material.category})

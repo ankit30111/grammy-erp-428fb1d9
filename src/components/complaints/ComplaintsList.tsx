@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { Fragment, useMemo, useState } from "react";
@@ -123,7 +124,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
                       </TableCell>
                       <TableCell className="text-sm">{c.customer?.name}</TableCell>
                       <TableCell className="text-sm">
-                        <span className="whitespace-nowrap font-mono">{c.product?.part_code}</span>
+                        <PartCode code={c.product?.part_code} />
                         {c.faulty && <div className="whitespace-nowrap text-xs text-muted-foreground">part {c.faulty.part_code}</div>}
                       </TableCell>
                       <TableCell className={cn("break-all font-mono text-sm", !c.serial_number && "text-muted-foreground")}>{c.serial_number ?? "—"}</TableCell>

@@ -1,3 +1,6 @@
+import { cn } from "@/lib/utils";
+import { cclRow, PartCode } from "@/components/Parts/PartMarks";
+import { marksOfPart } from "@/hooks/usePartMarks";
 import { find, textOf } from "@/lib/find";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -78,7 +81,6 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
 
   /** child part id -> quantity typed, as a string so a half-typed "0." survives */
   const [picked, setPicked] = useState<Record<string, string>>({});
-  const [critical, setCritical] = useState<Record<string, boolean>>({});
   /** Bulk lines (solder, flux): on the BOM, issued to the line from stock, no QPS. */
   const [bulk, setBulk] = useState<Record<string, boolean>>({});
   // A part has one unit (its consumed unit) and every BOM uses it.
@@ -152,7 +154,6 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
   const existingKey = useMemo(() => JSON.stringify(existing), [existing]);
   useEffect(() => {
     setPicked(Object.fromEntries(Object.entries(existing).map(([k, v]) => [k, v.quantity])));
-    setCritical(Object.fromEntries(Object.entries(existing).map(([k, v]) => [k, v.is_critical])));
     setBulk(Object.fromEntries(Object.entries(existing).map(([k, v]) => [k, v.bulk])));
     setOnlySelected(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -224,11 +225,10 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
     return Object.keys(picked).some(
       (id) =>
         stockQty(id) !== Number(existing[id]?.quantity ?? NaN) ||
-        Boolean(critical[id]) !== Boolean(existing[id]?.is_critical) ||
         Boolean(bulk[id]) !== Boolean(existing[id]?.bulk),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, critical, bulk, existing]);
+  }, [picked, bulk, existing]);
 
   const partOf = (id: string) => parts.find((p: any) => p.id === id) as any;
   const fmtLine = (id: string, q: number | null, isBulk: boolean) =>
@@ -240,11 +240,10 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
       const p = partOf(id); const code = p?.part_code ?? "?";
       const now = fmtLine(id, stockQty(id), Boolean(bulk[id]));
       const was = existing[id];
-      if (!was) { added.push(`${code} ${p?.name ?? ""} — ${now}${critical[id] ? ", critical" : ""}`); continue; }
+      if (!was) { added.push(`${code} ${p?.name ?? ""} — ${now}`); continue; }
       const wasTxt = fmtLine(id, Number(was.quantity), Boolean(was.bulk));
       const bits: string[] = [];
       if (wasTxt !== now) bits.push(`${wasTxt} → ${now}`);
-      if (Boolean(was.is_critical) !== Boolean(critical[id])) bits.push(critical[id] ? "now critical" : "no longer critical");
       if (bits.length) changed.push(`${code} ${p?.name ?? ""} — ${bits.join(", ")}`);
     }
     for (const id of Object.keys(existing)) {
@@ -252,7 +251,7 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
     }
     return { added, removed, changed };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, critical, bulk, existing, parts]);
+  }, [picked, bulk, existing, parts]);
   const printedAdded = useMemo(() => {
     if (draft || (parentPart as any)?.source_type === "FINISHED_GOOD" || (parentPart as any)?.brand_relevant) return [];
     return Object.keys(picked).filter((id) => !existing[id]).map(partOf)
@@ -283,7 +282,7 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
         child_part_id,
         quantity: bulk[child_part_id] ? null : stockQty(child_part_id),
         bulk: Boolean(bulk[child_part_id]),
-        is_critical: Boolean(critical[child_part_id]),
+        is_critical: Boolean(existing[child_part_id]?.is_critical),
       })));
       return;
     }
@@ -294,7 +293,7 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
         quantity: bulk[child_part_id] ? null : stockQty(child_part_id),
         bulk: Boolean(bulk[child_part_id]),
         uom: parts.find((p: any) => p.id === child_part_id)?.uom || "PCS",
-        is_critical: Boolean(critical[child_part_id]),
+        is_critical: Boolean(existing[child_part_id]?.is_critical),
       })),
     });
   };
@@ -418,18 +417,17 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
                 <TableHeader className="sticky top-0 bg-background z-10">
                   <TableRow>
                     <TableHead className="w-12"></TableHead>
-                    <TableHead className="w-32">Part Code</TableHead>
+                    <TableHead className="w-40">Part Code</TableHead>
                     <TableHead>Part Name</TableHead>
                     <TableHead className="w-40">Category</TableHead>
                     <TableHead className="w-44">QPS</TableHead>
                     <TableHead className="w-20" title="Issued to the line from stock, not counted per set">Bulk</TableHead>
-                    <TableHead className="w-20">Critical</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {candidates.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                      <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                         {isLoading ? "Loading parts…" : onlySelected
                           ? "Nothing selected yet."
                           : "No parts match this search or filter."}
@@ -439,7 +437,7 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
                     candidates.map((p: any) => {
                       const on = picked[p.id] !== undefined;
                       return (
-                        <TableRow key={p.id} className={on ? "bg-primary/5" : undefined}>
+                        <TableRow key={p.id} className={cn(on && "bg-primary/5", cclRow(!!p.is_ccl))}>
                           <TableCell>
                             <Checkbox
                               checked={on}
@@ -447,7 +445,7 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
                               aria-label={`Include ${p.part_code}`}
                             />
                           </TableCell>
-                          <TableCell className="font-mono text-xs">{p.part_code}</TableCell>
+                          <TableCell className="text-xs"><PartCode code={p.part_code} marks={marksOfPart(p)} slot={p.source_type === "PURCHASED" || "made"} /></TableCell>
                           <TableCell>{p.name}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {categoryName(p.category)}
@@ -476,16 +474,6 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
                               disabled={!on}
                               onCheckedChange={(v) => setBulk((prev) => ({ ...prev, [p.id]: Boolean(v) }))}
                               aria-label={`Issue ${p.part_code} in bulk`}
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <Checkbox
-                              checked={Boolean(critical[p.id])}
-                              disabled={!on}
-                              onCheckedChange={(v) =>
-                                setCritical((prev) => ({ ...prev, [p.id]: Boolean(v) }))
-                              }
-                              aria-label={`Mark ${p.part_code} critical`}
                             />
                           </TableCell>
                         </TableRow>

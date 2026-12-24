@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -130,7 +131,7 @@ export const ProductionFeedbackTab = () => {
                     {r.production_orders?.voucher_number ?? "—"}
                   </TableCell>
                   <TableCell>
-                    <span className="font-mono font-medium">{r.parts?.part_code}</span>
+                    <PartCode code={r.parts?.part_code} className="font-medium" />
                     <span className="block text-xs text-muted-foreground">{r.parts?.name}</span>
                   </TableCell>
                   <TableCell className="text-right font-mono">{r.issued_quantity}</TableCell>
@@ -193,7 +194,7 @@ export const ProductionFeedbackTab = () => {
               {acting?.mode === "accept" ? (
                 <>
                   Main store stock for{" "}
-                  <span className="font-mono">{acting?.row?.parts?.part_code}</span> will be
+                  <PartCode code={acting?.row?.parts?.part_code} /> will be
                   corrected by{" "}
                   <span className="font-semibold">
                     {Number(acting?.row?.variance) > 0 ? "" : "+"}

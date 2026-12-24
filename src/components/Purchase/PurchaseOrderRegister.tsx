@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
@@ -68,8 +69,8 @@ export function PurchaseOrderRegister() {
   const closing = (r: (typeof all)[number], className: string) => <span className={cn("whitespace-nowrap", r.closing && r.closing < today() && r.todo.length > 0 && "font-medium text-destructive", className)}>{r.closing ? dmy(r.closing) : "—"}{r.closing && !r.po.promised_delivery_date && <span className="block text-xs font-normal text-muted-foreground">from the plan</span>}</span>;
   /** What is on the PO: in short, or with a plan chosen every part and how much of it was ordered for that plan. */
   const parts = (r: (typeof all)[number]) => (made
-    ? r.items.map((i) => <span key={i.id} className="block text-xs text-muted-foreground"><span className="font-mono">{i.parts?.part_code}</span> {i.parts?.name}, <span className="whitespace-nowrap font-medium tabular-nums text-foreground">{num(i.quantity)} {(i.parts?.uom ?? "pcs").toLowerCase()}</span>{i.received_quantity > 0 && <span className="whitespace-nowrap">, {num(i.received_quantity)} received</span>}</span>)
-    : r.items[0] && <span className="block text-xs text-muted-foreground"><span className="font-mono">{r.items[0].parts?.part_code}</span> {r.items[0].parts?.name}{r.items.length > 1 && ` and ${r.items.length - 1} more`}</span>);
+    ? r.items.map((i) => <span key={i.id} className="block text-xs text-muted-foreground"><PartCode code={i.parts?.part_code} /> {i.parts?.name}, <span className="whitespace-nowrap font-medium tabular-nums text-foreground">{num(i.quantity)} {(i.parts?.uom ?? "pcs").toLowerCase()}</span>{i.received_quantity > 0 && <span className="whitespace-nowrap">, {num(i.received_quantity)} received</span>}</span>)
+    : r.items[0] && <span className="block text-xs text-muted-foreground"><PartCode code={r.items[0].parts?.part_code} /> {r.items[0].parts?.name}{r.items.length > 1 && ` and ${r.items.length - 1} more`}</span>);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1fr_1.5fr_1.2fr_1.2fr_1.2fr]">

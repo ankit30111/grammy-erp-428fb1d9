@@ -1,3 +1,4 @@
+import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -198,7 +199,7 @@ const StoreDiscrepancies = () => {
                     </TableCell>
                     <TableCell>{r.vendor_name ?? "—"}</TableCell>
                     <TableCell>
-                      <span className="font-mono font-medium">{r.part_code}</span>
+                      <PartCode code={r.part_code} className="font-medium" />
                       <span className="block text-xs text-muted-foreground">{r.part_name}</span>
                     </TableCell>
                     <TableCell className="text-right font-mono">
@@ -270,7 +271,7 @@ const StoreDiscrepancies = () => {
             <DialogDescription>
               {acting && (
                 <>
-                  <span className="font-mono">{acting.part_code}</span> on{" "}
+                  <PartCode code={acting.part_code} /> on{" "}
                   <span className="font-mono">{acting.grn_number}</span> from{" "}
                   {acting.vendor_name ?? "an unnamed vendor"}: IQC passed{" "}
                   {Number(acting.iqc_accepted_quantity ?? 0).toLocaleString()}, the store

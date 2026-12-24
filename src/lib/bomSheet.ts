@@ -12,6 +12,9 @@ import { strToU8, zipSync } from "fflate";
  *   DATE : dd-mm-yyyy | PREPARED BY: | CHECKED BY: | APPROVED BY:
  *   DOC:
  *
+ * Colours, as on the screen: the part code of a critical component (CCL) stands on violet; the S.NO. is orange for a
+ * part from India and red for one from China. A line above the sign-off block says what they mean.
+ *
  * Rows next to each other with the same vendor share one vendor / contact cell,
  * as in the offline sheets.
  */
@@ -24,6 +27,8 @@ export interface BomSheetLine {
   qps: number | null;          // per product; null = issued in bulk
   uom?: string | null;
   subassembly: boolean;
+  ccl?: boolean;
+  source?: "LOCAL" | "IMPORTED" | null;
   vendor?: string | null;
   contact_person?: string | null;
   contact_number?: string | null;
@@ -44,7 +49,7 @@ const COLS = "ABCDEFGHI";
 const LAST = COLS.length - 1;
 
 type Edge = "thin" | "medium" | null;
-interface Style { font: number; border: [Edge, Edge, Edge, Edge]; h: "left" | "center"; v?: "center" | "top"; wrap?: boolean }
+interface Style { font: number; border: [Edge, Edge, Edge, Edge]; h: "left" | "center"; v?: "center" | "top"; wrap?: boolean; fill?: number }
 
 const FONTS = [
   `<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>`,           // 0
@@ -54,7 +59,11 @@ const FONTS = [
   `<font><sz val="10"/><name val="Calibri"/><family val="2"/></font>`,           // 4 data
   `<font><b/><sz val="10"/><name val="Calibri"/><family val="2"/></font>`,       // 5 sub-assembly
   `<font><b/><sz val="12"/><name val="Calibri"/><family val="2"/></font>`,       // 6 footer
+  `<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font>`, // 7 CCL
 ];
+/** Fill 2 and up: CCL, India, China. */
+const FILL = { ccl: 2, LOCAL: 3, IMPORTED: 4 };
+const FILLS = ["FF5B2DA8", "FFFFD199", "FFEE8877"].map((c) => `<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`);
 
 export function buildBomSheet(input: BomSheetInput): Uint8Array {
   // ---- styles, made as they are needed ---------------------------------------
@@ -71,11 +80,11 @@ export function buildBomSheet(input: BomSheetInput): Uint8Array {
       borders.push(`<border>${edge("left", s.border[0])}${edge("right", s.border[1])}${edge("top", s.border[2])}${edge("bottom", s.border[3])}<diagonal/></border>`);
       borderIdx.set(bk, b);
     }
-    const key = `${s.font}|${b}|${s.h}|${s.v ?? "center"}|${s.wrap ? 1 : 0}`;
+    const key = `${s.font}|${b}|${s.h}|${s.v ?? "center"}|${s.wrap ? 1 : 0}|${s.fill ?? 0}`;
     let x = xfIdx.get(key);
     if (x === undefined) {
       x = xfs.length;
-      xfs.push(`<xf numFmtId="0" fontId="${s.font}" fillId="0" borderId="${b}" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${s.h}" vertical="${s.v ?? "center"}"${s.wrap ? ' wrapText="1"' : ""}/></xf>`);
+      xfs.push(`<xf numFmtId="0" fontId="${s.font}" fillId="${s.fill ?? 0}" borderId="${b}" xfId="0" applyFont="1"${s.fill ? ' applyFill="1"' : ""} applyBorder="1" applyAlignment="1"><alignment horizontal="${s.h}" vertical="${s.v ?? "center"}"${s.wrap ? ' wrapText="1"' : ""}/></xf>`);
       xfIdx.set(key, x);
     }
     return x;
@@ -125,7 +134,7 @@ export function buildBomSheet(input: BomSheetInput): Uint8Array {
     const r = first + i;
     const bold = l.subassembly;
     const st = (c: number, h: "left" | "center", wrap = false) =>
-      style({ font: bold && (c === 1 || c === 2) ? 5 : 4, border: [sideL(c), sideR(c), "thin", "thin"], h, wrap });
+      style({ font: l.ccl && c === 1 ? 7 : bold && (c === 1 || c === 2) ? 5 : 4, fill: c === 1 && l.ccl ? FILL.ccl : c === 0 && l.source ? FILL[l.source] : undefined, border: [sideL(c), sideR(c), "thin", "thin"], h, wrap });
     const isRunHead = runStart === i;
     const indent = l.level > 0 ? `${"   ".repeat(l.level - 1)}└ ` : "";
     rows.push(`<row r="${r}" ht="12.5" customHeight="1">${[
@@ -141,8 +150,13 @@ export function buildBomSheet(input: BomSheetInput): Uint8Array {
     ].join("")}</row>`);
   });
 
-  // ---- footer: two blank rows, then the sign-off block ------------------------
+  // ---- footer: a blank row, what the colours mean, then the sign-off block -----
   const f1 = first + lines.length + 2;
+  if (lines.some((l) => l.ccl || l.source)) {
+    const key = (font: number, fill: number) => style({ font, fill, h: "center", border: ["thin", "thin", "thin", "thin"] }), r = f1 - 1;
+    rows.push(`<row r="${r}" ht="14.25" customHeight="1">${cell(`B${r}`, key(7, FILL.ccl), "CCL")}${cell(`C${r}`, key(5, FILL.LOCAL), "FROM INDIA")}${["D", "E", "F"].map((c, i) => cell(`${c}${r}`, key(5, FILL.IMPORTED), i ? null : "FROM CHINA")).join("")}</row>`);
+    merges.push(`D${r}:F${r}`);
+  }
   const fb = (c: number, rr: number) => style({
     font: 6, h: "left", v: "top",
     border: [sideL(c), sideR(c), rr === 0 ? "medium" : "thin", rr === 2 ? "medium" : "thin"],
@@ -177,7 +191,7 @@ export function buildBomSheet(input: BomSheetInput): Uint8Array {
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <fonts count="${FONTS.length}">${FONTS.join("")}</fonts>
-<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+<fills count="${2 + FILLS.length}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${FILLS.join("")}</fills>
 <borders count="${borders.length}">${borders.join("")}</borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
 <cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs>
