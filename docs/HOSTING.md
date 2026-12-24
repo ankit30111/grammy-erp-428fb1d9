@@ -11,6 +11,8 @@
   is a new version.
 - Try it before everybody gets it: upload the new `index.html` as `next.html` and open
   `erp.grammyelectronics.com/next.html`.
+- Never open a new file's address before it is uploaded: Hostinger remembers "not found" for about 5 minutes,
+  and the page stays blank until then. If `next.html` is blank, wait and reload before looking further.
 - Pushing to GitHub does not publish. Hostinger's "Deploy from Git" can do that once the
   repository owner approves Hostinger on GitHub.
 
