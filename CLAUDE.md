@@ -14,6 +14,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | What we build next | `/plans`, `/plans/:id` | The projection cell opens the same form |
 | What is short | `/purchase?tab=material-shortages`, for plans or for projections | |
 | Making a PO | `/purchase?tab=create-po` (`CreatePo.tsx`), from shortages or by hand, imports too | |
+| All purchase orders: sort, by plan or container | `/purchase?tab=purchase-orders` (`PurchaseOrderRegister.tsx`) | Plans link to it with `plan=` |
 | One purchase order: approve, reject, change, PDF, remind, close short | `PurchaseOrderWindow.tsx` | Opened by Approvals and by Purchase |
 | A container's number and dates | `/container-tracking` | A linked plan follows by trigger |
 | Counting stock, old stock too | `/store?tab=stock-reconciliation` | |
@@ -30,7 +31,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 - `useSafeClose` warns before typed work is lost. `useAsked("open" | "new")` opens a record from a link.
   `showRow(id)` brings the list back to it (rows carry `data-row`). Long forms: `<DialogFooter sticky>`.
 - Use what is there: `Segmented`, `SearchPick`, `QtyInput` (decimals), `EmptyState`, `Loading`, `TableEmpty`, `Badge`
-  (prints a status as words), `PageHeader` (sets the browser tab), `TabBar`.
+  (prints a status as words), `PageHeader` (sets the browser tab), `TabBar`, `SortHead` (a heading that sorts).
 - Few steps, plain words, no jargon. Undo or a second click instead of "Are you sure?". It has to work on a phone.
 - Never show a made-up or empty figure. If it cannot be worked out, leave it out.
 
