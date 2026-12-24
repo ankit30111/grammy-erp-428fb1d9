@@ -31,6 +31,7 @@ const MORE: Place[] = [
   { to: "/planning?tab=scheduled", label: "Productions Scheduled", under: "PPC", module: "commerce", words: "voucher calendar" },
   { to: "/dashboard/ppc/serial-numbers", label: "Serial Numbers", under: "PPC", module: "commerce", words: "barcode label" },
   { to: "/purchase-discrepancies", label: "Purchase Discrepancies", under: "Purchase", module: "commerce", words: "short excess" },
+  { to: "/rnd/ics?tab=tools", label: "Software tools", under: "R&D", words: "download exe chipset MV Assistant Downloader firmware load flash" },
   { to: "/rnd/ics", label: "IC Library", under: "R&D", module: "rnd", words: "chip amplifier bluetooth" },
 ];
 

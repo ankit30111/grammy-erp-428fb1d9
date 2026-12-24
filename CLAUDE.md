@@ -17,6 +17,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | All purchase orders: sort, by plan or container | `/purchase?tab=purchase-orders` (`PurchaseOrderRegister.tsx`) | Plans link to it with `plan=` |
 | One purchase order: approve, reject, change, PDF, remind, close short | `PurchaseOrderWindow.tsx` | Opened by Approvals and by Purchase |
 | A container's number and dates | `/container-tracking` | A linked plan follows by trigger |
+| Software of a product, per IC | R&D, the model's Versions & brands (`PLM/Software.tsx`) | Finished goods and the production voucher show and download it (`Parts/ModelSoftware.tsx`) |
+| ICs, chipsets, and the PC tools that load software | `/rnd/ics`, tabs Components and Software tools | "ICs used" on a product picks from it |
 | Counting stock, old stock too | `/store?tab=stock-reconciliation` | |
 | Where the stock of a part went | `/store?tab=inventory`, click the part | |
 | Receiving material | `/grn` | |

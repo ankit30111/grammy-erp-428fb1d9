@@ -8,6 +8,8 @@ export const IC_BUCKET = "ic-datasheets";
 export interface Ic {
   id: string; ic_number: string; manufacturer: string | null; category: string; description: string | null;
   value_rating: string | null; datasheet_path: string | null; datasheet_name: string | null;
+  /** Chipset family; set when software is loaded into this IC. */
+  chipset_id: string | null;
 }
 export interface IcWithUse extends Ic {
   uses: { id: string; alternate_of: string | null; model: { id: string; part_code: string; name: string } | null }[];
@@ -20,6 +22,8 @@ export interface PcbComponent {
 export interface ModelIc {
   id: string; model_id: string; ic_id: string; alternate_of: string | null; function: string | null; quantity: number | null; notes: string | null;
   ic: Ic;
+  /** The ways of loading chosen for this product; none = every way of the IC's family. */
+  tools: { tool_id: string }[];
 }
 
 /** Component types (BT, DSP, amplifier… capacitor, resistor…), in their set order. is_ic marks IC types. */
@@ -58,7 +62,7 @@ export function useModelIcs(modelId?: string | null) {
     queryKey: ["model-ics", modelId],
     enabled: !!modelId,
     queryFn: async () => {
-      const { data, error } = await db.from("model_ics").select("*, ic:ics ( * )").eq("model_id", modelId).order("created_at");
+      const { data, error } = await db.from("model_ics").select("*, ic:ics ( * ), tools:model_ic_tools ( tool_id )").eq("model_id", modelId).order("created_at");
       if (error) throw error;
       return (data ?? []) as ModelIc[];
     },
@@ -99,6 +103,7 @@ export function useIcMutations() {
     qc.invalidateQueries({ queryKey: ["model-ics"] });
     qc.invalidateQueries({ queryKey: ["ic-categories"] });
     qc.invalidateQueries({ queryKey: ["pcb-components"] });
+    qc.invalidateQueries({ queryKey: ["chipsets"] });
   };
   const fail = (e: any) => toast.error(/ics_number_maker_uq|duplicate key/.test(e?.message ?? "") ? "That IC from that manufacturer is already in the library" : e?.message ?? "Could not save");
 
@@ -108,6 +113,7 @@ export function useIcMutations() {
       const row: Record<string, any> = {
         ic_number: ic.ic_number?.trim(), manufacturer: ic.manufacturer?.trim() || null, category: ic.category,
         description: ic.description?.trim() || null, value_rating: ic.value_rating?.trim() || null,
+        ...(ic.chipset_id !== undefined ? { chipset_id: ic.chipset_id || null } : {}),
       };
       if (file) Object.assign(row, await uploadDatasheet(row.ic_number, file));
       const q = id ? db.from("ics").update(row).eq("id", id) : db.from("ics").insert(row);

@@ -9,6 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { IcForm } from "@/components/PLM/ModelIcs";
+import { SoftwareTools } from "@/components/PLM/SoftwareTools";
+import { TabBar } from "@/components/shell/TabBar";
+import { useChipsets } from "@/hooks/useChipsets";
 import { type IcWithUse, openDatasheet, useIcCategories, useIcLibrary } from "@/hooks/useIcs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { Loading } from "@/components/ui/meter";
@@ -17,13 +20,15 @@ const sel = "h-10 rounded-md border border-input bg-card px-2 text-sm";
 
 /**
  * Every IC Grammy uses: number, manufacturer, category, datasheet, and the products (models) it is
- * in - main or alternate. R&D adds and edits; everyone signed in can read.
+ * in - main or alternate. The second tab holds the PC tools that load software into them, by chipset.
+ * R&D adds and edits; everyone signed in can read and download.
  */
 export default function IcLibrary() {
   const { data: ics = [], isLoading } = useIcLibrary();
   const { data: categories = [] } = useIcCategories();
   const { canEditMasters, canApprove } = usePermissions();
   const canEdit = canEditMasters || canApprove;
+  const [tab, setTab] = useState("components"), { data: families } = useChipsets(), chipset = useMemo(() => new Map((families ?? []).map((c) => [c.id, c.name])), [families]);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("all");
   const [editing, setEditing] = useState<IcWithUse | "new" | null>(null);
@@ -31,15 +36,17 @@ export default function IcLibrary() {
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return ics.filter((ic) => (cat === "all" || ic.category === cat) &&
-      (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.value_rating ?? ""} ${ic.uses.map((u) => u.model?.part_code).join(" ")} ${ic.pcbs.map((u) => u.pcb?.part_code).join(" ")}`.toLowerCase().includes(s)));
-  }, [ics, q, cat]);
+      (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.value_rating ?? ""} ${chipset.get(ic.chipset_id ?? "") ?? ""} ${ic.uses.map((u) => u.model?.part_code).join(" ")} ${ic.pcbs.map((u) => u.pcb?.part_code).join(" ")}`.toLowerCase().includes(s)));
+  }, [ics, q, cat, chipset]);
 
   return (
     <DashboardLayout>
       <PageHeader title="Component library" breadcrumb={[{ label: "R&D", to: "/rnd" }, { label: "Component library" }]}
         meta={<span>{ics.length} component{ics.length === 1 ? "" : "s"}</span>}
-        actions={canEdit && <Button onClick={() => setEditing("new")}><Plus /> New component</Button>} />
-      <Card>
+        actions={canEdit && tab === "components" && <Button onClick={() => setEditing("new")}><Plus /> New component</Button>} />
+      <TabBar tabs={[{ id: "components", label: "Components" }, { id: "tools", label: "Software tools" }]} value={tab} onChange={setTab} />
+      <div className="pt-4">
+      {tab === "tools" ? <SoftwareTools canEdit={canEdit} /> : <Card>
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap gap-2">
             <div className="relative w-full sm:w-72">
@@ -73,7 +80,7 @@ export default function IcLibrary() {
                         <TableCell><span className="font-mono font-semibold">{ic.ic_number}</span>
                           <span className="block text-xs text-muted-foreground">{[ic.value_rating, ic.manufacturer ?? "make not set"].filter(Boolean).join(" · ")}</span>
                           {ic.description && <span className="block max-w-xs whitespace-pre-wrap text-xs text-muted-foreground">{ic.description}</span>}</TableCell>
-                        <TableCell className="whitespace-nowrap">{ic.category}</TableCell>
+                        <TableCell className="whitespace-nowrap">{ic.category}{ic.chipset_id && <span className="block text-xs text-muted-foreground">{chipset.get(ic.chipset_id)}</span>}</TableCell>
                         <TableCell className="text-sm">
                           {mains.length > 0 && <span className="font-medium">{mains.length} product{mains.length === 1 ? "" : "s"}</span>}
                           {mains.length > 0 && <span className="block font-mono text-xs">{mains.map((u) => u.model!.part_code).sort().join(", ")}</span>}
@@ -94,7 +101,8 @@ export default function IcLibrary() {
           </div>
           <p className="text-xs text-muted-foreground">ICs are listed on a product in R&amp;D (Versions &amp; brands) or the <Link className="underline" to="/models">Models</Link> page; all components of a bought PCB on that PCB's part page (E- and EE- codes).</p>
         </CardContent>
-      </Card>
+      </Card>}
+      </div>
       {editing && (
         <Dialog open onOpenChange={(o) => !o && setEditing(null)}>
           <DialogContent className="max-w-lg">

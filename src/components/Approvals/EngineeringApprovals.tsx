@@ -27,7 +27,7 @@ function useSoftwareQueue() {
     queryKey: ["software-queue"],
     queryFn: async () => {
       const { data, error } = await db.from("software_release_history")
-        .select("id, kind, version, status, part_code, brand, model_id, created_at, created_by_name, rd_checked_at, rd_checked_by_name, file_path, file_name, test_report_path, test_report_name, issue_list_path, issue_list_name")
+        .select("id, kind, version, status, part_code, brand, model_id, ic_number, chipset, created_at, created_by_name, rd_checked_at, rd_checked_by_name, file_path, file_name, test_report_path, test_report_name, issue_list_path, issue_list_name")
         .in("status", ["TESTING", "RD_CHECKED"]).order("created_at");
       if (error) throw error;
       const rows = data ?? [];
@@ -111,6 +111,7 @@ export function EngineeringApprovals({ queue }: { queue: Queue }) {
                       <TableRow key={r.id}>
                         <TableCell className="text-sm">
                           <div className="font-mono font-medium">{r.kind === "BASE" ? `${r.model_code ?? ""} · base` : r.part_code}</div>
+                          {r.ic_number && <div className="text-xs text-muted-foreground">for <span className="font-mono">{r.ic_number}</span>{r.chipset ? `, ${r.chipset}` : ""}</div>}
                           {r.model_code && <Link className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
                                                  to={`/rnd/products/${encodeURIComponent(r.model_code)}?tab=versions`}>Open in R&amp;D <ExternalLink className="h-3 w-3" /></Link>}
                         </TableCell>

@@ -10,6 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type Ic, type ModelIc, openDatasheet, useIcCategories, useIcLibrary, useIcMutations, useModelIcs } from "@/hooks/useIcs";
 import { Loading } from "@/components/ui/meter";
+import { Checkbox } from "@/components/ui/checkbox";
+import { toolLabel, useChipsetMutations, useChipsets } from "@/hooks/useChipsets";
+import { FamilySelect } from "./SoftwareTools";
 
 const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 
@@ -18,9 +21,9 @@ const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
  * type, value / rating, datasheet. onlyIc offers only IC types (for a model's "ICs used").
  */
 export function IcForm({ initial, onSaved, onCancel, onlyIc }: { initial?: Partial<Ic>; onSaved: (ic: Ic) => void; onCancel?: () => void; onlyIc?: boolean }) {
-  const { data: categories = [] } = useIcCategories(onlyIc);
+  const { data: categories = [] } = useIcCategories(onlyIc), { data: icTypes = [] } = useIcCategories(true);
   const m = useIcMutations();
-  const [f, setF] = useState({ ic_number: initial?.ic_number ?? "", manufacturer: initial?.manufacturer ?? "", category: initial?.category ?? "", description: initial?.description ?? "", value_rating: initial?.value_rating ?? "" });
+  const [f, setF] = useState({ ic_number: initial?.ic_number ?? "", manufacturer: initial?.manufacturer ?? "", category: initial?.category ?? "", description: initial?.description ?? "", value_rating: initial?.value_rating ?? "", chipset_id: initial?.chipset_id ?? null });
   const [file, setFile] = useState<File | null>(null);
   const [newCat, setNewCat] = useState<string | null>(null);
   const ok = f.ic_number.trim() && f.category;
@@ -53,6 +56,7 @@ export function IcForm({ initial, onSaved, onCancel, onlyIc }: { initial?: Parti
           )}
         </div>
       </div>
+      {icTypes.includes(f.category) && <div><Label htmlFor="ic-fam">Chipset, for its software</Label><FamilySelect id="ic-fam" value={f.chipset_id} onChange={(chipset_id) => setF({ ...f, chipset_id })} /></div>}
       <div><Label htmlFor="ic-desc">Notes</Label><Textarea id="ic-desc" rows={2} value={f.description} placeholder="Package, key specs, anything R&D should know" onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
       <div>
         <Label htmlFor="ic-ds">Datasheet</Label>
@@ -73,13 +77,16 @@ export function IcForm({ initial, onSaved, onCancel, onlyIc }: { initial?: Parti
   );
 }
 
-/** Add an IC to a model, or an alternate for one of its ICs: pick from the library or add a new one. */
-function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
-  modelId: string; alternateFor?: ModelIc | null; existingIds: Set<string>; onClose: () => void;
+/**
+ * Add an IC to a model, or an alternate for one of its ICs: pick from the library or add a new one.
+ * forSoftware: choose the IC that the product's software goes into; it is put on the product if it is not there.
+ */
+export function AddIcDialog({ modelId, alternateFor, existingIds, forSoftware, onClose }: {
+  modelId: string; alternateFor?: ModelIc | null; existingIds: Set<string>; forSoftware?: boolean; onClose: () => void;
 }) {
   const { data: library = [] } = useIcLibrary();
   const { data: icTypes = [] } = useIcCategories(true);
-  const m = useIcMutations();
+  const m = useIcMutations(), chips = useChipsetMutations();
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const [picked, setPicked] = useState<Ic | null>(null);
@@ -87,20 +94,23 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
   const [qty, setQty] = useState("1");
   const found = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return library.filter((ic) => icTypes.includes(ic.category) && !existingIds.has(ic.id) && (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.category}`.toLowerCase().includes(s))).slice(0, 30);
-  }, [library, q, existingIds, icTypes]);
+    return library.filter((ic) => icTypes.includes(ic.category) && (forSoftware || !existingIds.has(ic.id)) && (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.category}`.toLowerCase().includes(s)))
+      .sort((a, b) => Number(existingIds.has(b.id)) - Number(existingIds.has(a.id))).slice(0, 30);
+  }, [library, q, existingIds, icTypes, forSoftware]);
 
-  const add = () => picked && m.addToModel.mutate(
+  // a chipset chosen here belongs to the IC, in every product
+  const family = async (chipset: string | null) => { if (!picked) return; await chips.setFamily.mutateAsync({ ic: picked.id, chipset }); setPicked({ ...picked, chipset_id: chipset }); };
+  const add = () => picked && (forSoftware ? chips.linkSoftware.mutate({ model: modelId, ic: picked.id }, { onSuccess: onClose }) : m.addToModel.mutate(
     { model_id: modelId, ic_id: picked.id, alternate_of: alternateFor?.id ?? null, function: alternateFor ? null : fn.trim() || null, quantity: alternateFor ? null : Number(qty) || 1 },
-    { onSuccess: onClose });
+    { onSuccess: onClose }));
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{alternateFor ? `Alternate for ${alternateFor.ic.ic_number}` : "Add IC to this product"}</DialogTitle>
+          <DialogTitle>{forSoftware ? "Which IC is this software for?" : alternateFor ? `Alternate for ${alternateFor.ic.ic_number}` : "Add IC to this product"}</DialogTitle>
           <DialogDescription>
-            {alternateFor ? "Used if the main IC is not available." : "Every brand of this model uses the same ICs."}
+            {forSoftware ? "The IC then offers its own tools only. It counts for every brand of this model." : alternateFor ? "Used if the main IC is not available." : "Every brand of this model uses the same ICs."}
           </DialogDescription>
         </DialogHeader>
         {creating ? (
@@ -111,7 +121,8 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
               <span className="font-mono font-semibold">{picked.ic_number}</span>
               <span className="text-muted-foreground"> · {picked.manufacturer ?? "maker not set"} · {picked.category}</span>
             </div>
-            {!alternateFor && (
+            <div><Label htmlFor="ic-family">Chipset, for its software</Label><FamilySelect id="ic-family" value={picked.chipset_id} onChange={family} none={forSoftware ? "Choose the chipset" : undefined} /></div>
+            {!alternateFor && !forSoftware && (
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6rem]">
                 <div><Label htmlFor="ic-fn">Used for</Label><Input id="ic-fn" value={fn} placeholder="e.g. Main BT, left channel amp" onChange={(e) => setFn(e.target.value)} /></div>
                 <div><Label htmlFor="ic-qty">Qty / product</Label><Input id="ic-qty" type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
@@ -119,7 +130,7 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
             )}
             <DialogFooter className="gap-2">
               <Button variant="outline" onClick={() => setPicked(null)}>Choose another</Button>
-              <Button disabled={m.addToModel.isPending} onClick={add}>{alternateFor ? "Add alternate" : "Add IC"}</Button>
+              <Button disabled={m.addToModel.isPending || chips.linkSoftware.isPending || (forSoftware && !picked.chipset_id)} onClick={add}>{forSoftware ? "This is the IC" : alternateFor ? "Add alternate" : "Add IC"}</Button>
             </DialogFooter>
           </div>
         ) : (
@@ -130,7 +141,7 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
                 <li key={ic.id}>
                   <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => setPicked(ic)}>
                     <span className="font-mono font-medium">{ic.ic_number}</span>
-                    <span className="text-muted-foreground"> · {ic.manufacturer ?? "—"} · {ic.category}</span>
+                    <span className="text-muted-foreground"> · {ic.manufacturer ?? "—"} · {ic.category}{forSoftware && existingIds.has(ic.id) ? " · on this product" : ""}</span>
                   </button>
                 </li>
               ))}
@@ -144,6 +155,34 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
   );
 }
 
+/** The chipset of an IC, and which of its ways of loading this product uses. */
+function IcSoftwareDialog({ line, onClose }: { line: ModelIc; onClose: () => void }) {
+  const { data: families = [] } = useChipsets(), m = useChipsetMutations();
+  const [family, setFamily] = useState(line.ic.chipset_id), all = families.find((c) => c.id === family)?.tools ?? [];
+  const [off, setOff] = useState<string[] | null>(null), chosen = line.tools.map((t) => t.tool_id);
+  // nothing written down means every way of the chipset
+  const left = off ?? (chosen.length && family === line.ic.chipset_id ? all.filter((t) => !chosen.includes(t.id)).map((t) => t.id) : []), on = all.filter((t) => !left.includes(t.id));
+  const save = async () => {
+    try {
+      if (family !== line.ic.chipset_id) await m.setFamily.mutateAsync({ ic: line.ic_id, chipset: family });
+      await m.setWays.mutateAsync({ line: line.id, tools: on.length === all.length ? [] : on.map((t) => t.id) });
+      onClose();
+    } catch { /* the message is already shown */ }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle>Software of {line.ic.ic_number}</DialogTitle><DialogDescription>The chipset counts for every product with this IC, the ways of loading for this product.</DialogDescription></DialogHeader>
+        <div><Label htmlFor="is-fam">Chipset</Label><FamilySelect id="is-fam" value={family} onChange={(v) => { setFamily(v); setOff(null); }} /></div>
+        {family && <div className="space-y-1.5"><Label>Loaded with</Label>
+          {all.map((t) => <label key={t.id} className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm"><Checkbox checked={!left.includes(t.id)} onCheckedChange={(c) => setOff(c ? left.filter((x) => x !== t.id) : [...left, t.id])} />{toolLabel(t)}</label>)}
+          {!all.length && <p className="text-sm text-muted-foreground">This chipset has no tool yet. Add it under <Link className="underline" to="/rnd/ics?tab=tools">Software tools</Link>.</p>}</div>}
+        <DialogFooter className="gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={m.setFamily.isPending || m.setWays.isPending || (all.length > 0 && !on.length)} onClick={save}>Save</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /**
  * The ICs used in a model (JA-006) - shared by all its brand codes - with alternates under each.
  * R&D edits here; everyone else reads it on the part page.
@@ -151,7 +190,14 @@ function AddIcDialog({ modelId, alternateFor, existingIds, onClose }: {
 export function ModelIcsCard({ modelId, canEdit, compact }: { modelId?: string | null; canEdit?: boolean; compact?: boolean }) {
   const { data: lines = [], isLoading } = useModelIcs(modelId);
   const m = useIcMutations();
-  const [adding, setAdding] = useState<{ alternateFor: ModelIc | null } | null>(null);
+  const [adding, setAdding] = useState<{ alternateFor: ModelIc | null } | null>(null), [software, setSoftware] = useState<ModelIc | null>(null);
+  const { data: families = [] } = useChipsets();
+  /** The chipset of the IC and how its software is loaded; R&D clicks it to change. */
+  const loading = (l: ModelIc) => {
+    const c = families.find((x) => x.id === l.ic.chipset_id), ways = c?.tools.filter((t) => !l.tools.length || l.tools.some((x) => x.tool_id === t.id)) ?? [];
+    const text = c ? <><span className="block font-medium">{c.name}</span><span className="block text-xs text-muted-foreground">{ways.map(toolLabel).join("; ") || "no tool yet"}</span></> : <span className="text-xs text-muted-foreground">{canEdit ? "Set chipset" : "—"}</span>;
+    return canEdit ? <button type="button" className="text-left underline-offset-2 hover:underline" aria-label={`Software of ${l.ic.ic_number}`} onClick={() => setSoftware(l)}>{text}</button> : text;
+  };
   if (!modelId) return null;
   const mains = lines.filter((l) => !l.alternate_of)
     .sort((a, b) => a.ic.category.localeCompare(b.ic.category) || a.ic.ic_number.localeCompare(b.ic.ic_number));
@@ -177,6 +223,7 @@ export function ModelIcsCard({ modelId, canEdit, compact }: { modelId?: string |
                 <TableHead>Category</TableHead>
                 <TableHead>IC</TableHead>
                 <TableHead>Used for</TableHead>
+                <TableHead>Software</TableHead>
                 <TableHead className="w-14 text-right">Qty</TableHead>
                 <TableHead className="w-24">Datasheet</TableHead>
                 {canEdit && <TableHead className="w-28" />}
@@ -190,6 +237,7 @@ export function ModelIcsCard({ modelId, canEdit, compact }: { modelId?: string |
                     <TableCell><span className="font-mono font-medium">{l.ic.ic_number}</span>
                       {l.ic.manufacturer && <span className="block text-xs text-muted-foreground">{l.ic.manufacturer}</span>}</TableCell>
                     <TableCell>{l.function ?? "—"}</TableCell>
+                    <TableCell>{loading(l)}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.quantity ?? 1}</TableCell>
                     <TableCell>{l.ic.datasheet_path
                       ? <Button variant="link" className="h-auto p-0 text-sm" onClick={() => openDatasheet(l.ic.datasheet_path!)}><FileText className="mr-1 h-3.5 w-3.5" />Open</Button>
@@ -210,6 +258,7 @@ export function ModelIcsCard({ modelId, canEdit, compact }: { modelId?: string |
                       <TableCell><span className="font-mono">{a.ic.ic_number}</span>
                         {a.ic.manufacturer && <span className="block text-xs text-muted-foreground">{a.ic.manufacturer}</span>}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">if {l.ic.ic_number} is not available</TableCell>
+                      <TableCell>{loading(a)}</TableCell>
                       <TableCell />
                       <TableCell>{a.ic.datasheet_path
                         ? <Button variant="link" className="h-auto p-0 text-sm" onClick={() => openDatasheet(a.ic.datasheet_path!)}><FileText className="mr-1 h-3.5 w-3.5" />Open</Button>
@@ -229,6 +278,7 @@ export function ModelIcsCard({ modelId, canEdit, compact }: { modelId?: string |
         </div>
       )}
       {!canEdit && mains.length > 0 && <p className="text-xs text-muted-foreground">Same for every brand of this model.</p>}
+      {software && <IcSoftwareDialog line={software} onClose={() => setSoftware(null)} />}
       {adding && <AddIcDialog modelId={modelId} alternateFor={adding.alternateFor} existingIds={existing} onClose={() => setAdding(null)} />}
       {mains.length > 0 && canEdit && <p className="text-xs text-muted-foreground">Same for every brand of this model. <Badge variant="secondary" className="ml-1">{mains.length} IC{mains.length === 1 ? "" : "s"}</Badge></p>}
     </div>

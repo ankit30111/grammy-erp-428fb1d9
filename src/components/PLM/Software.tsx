@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { ModelVersionRow } from "@/hooks/useModels";
+import { useModelIcs } from "@/hooks/useIcs";
 import {
   type BrandCode, type DocKind, type SoftwareRelease, downloadSoftwareFile, fmtDay, fmtSize, nextVersion, shortSum, showVersion,
   useModelSoftware, useSoftwareMutations,
@@ -73,22 +74,31 @@ const Swap = ({ label, onFile }: { label: string; onFile: (f: File) => void }) =
 );
 
 type Blank = { version: string; details: string; file: File | null; testReport: File | null; issueList: File | null;
-               base: string; bom: string; eq: string; bt: string; voice: string };
+               ic: string; base: string; bom: string; eq: string; bt: string; voice: string };
 const blank = (version = "", bom = "", base = ""): Blank =>
-  ({ version, details: "", file: null, testReport: null, issueList: null, base, bom, eq: "", bt: "", voice: "" });
+  ({ version, details: "", file: null, testReport: null, issueList: null, ic: "", base, bom, eq: "", bt: "", voice: "" });
+
+/** The ICs of a model that take software. A new version is for one of them. */
+function useSoftwareIcs(modelId: string) {
+  const { data = [] } = useModelIcs(modelId);
+  return data.filter((l) => l.ic.chipset_id).map((l) => ({ id: l.ic_id, ic_number: l.ic.ic_number }));
+}
+type SwIc = ReturnType<typeof useSoftwareIcs>[number];
 
 /* ───────────────────────────── Base software ───────────────────────────── */
 
 export function BaseSoftwareCard({ model, canEdit }: { model: { id: string; part_code: string }; canEdit: boolean }) {
   const { data } = useModelSoftware(model.id);
   const bases = (data?.releases ?? []).filter((r) => r.kind === "BASE");
-  const m = useSoftwareMutations(model.id);
+  const m = useSoftwareMutations(model.id), ics = useSoftwareIcs(model.id);
   const [f, setF] = useState<Blank | null>(null);
+  const start = (ic = ics.length === 1 ? ics[0].id : "") => setF({ ...blank(nextVersion(bases.filter((b) => (b.ic_id ?? "") === ic).map((b) => b.version), "BASE")), ic });
 
   const submit = () => {
     if (!f?.file) return toast.error("Choose the software file");
     if (!f.version.trim()) return toast.error("Enter the version");
-    m.create.mutate({ kind: "BASE", modelCode: model.part_code, version: f.version, file: f.file, testReport: f.testReport, issueList: f.issueList, details: f.details },
+    if (ics.length && !f.ic) return toast.error("Choose the IC this software is for");
+    m.create.mutate({ ic_id: f.ic || null, kind: "BASE", modelCode: model.part_code, version: f.version, file: f.file, testReport: f.testReport, issueList: f.issueList, details: f.details },
       { onSuccess: () => setF(null) });
   };
 
@@ -97,17 +107,18 @@ export function BaseSoftwareCard({ model, canEdit }: { model: { id: string; part
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base">Base software</CardTitle>
-          {canEdit && !f && <Button size="sm" variant="outline" onClick={() => setF(blank(nextVersion(bases.map((b) => b.version), "BASE")))}><Upload /> New base version</Button>}
+          {canEdit && !f && <Button size="sm" variant="outline" onClick={() => start()}><Upload /> New base version</Button>}
         </div>
         <p className="text-xs text-muted-foreground">No brand, internal set-up only. Numbered B0.1, B0.2 … B1.0. Each brand's software is built on one of these.</p>
       </CardHeader>
       <CardContent className="space-y-3">
         {f && (
-          <NewForm title={`New base version of ${model.part_code}`} f={f} setF={setF} prefix="B" pending={m.create.isPending}
+          <NewForm title={`New base version of ${model.part_code}`} f={f} setF={setF} prefix="B" pending={m.create.isPending} ics={ics}
+                   onIc={(ic) => setF({ ...f, ic, version: nextVersion(bases.filter((b) => (b.ic_id ?? "") === ic).map((b) => b.version), "BASE") })}
                    onSubmit={submit} onCancel={() => setF(null)} />
         )}
         {!bases.length ? <p className="text-sm text-muted-foreground">No base software yet.</p>
-          : bases.map((r) => <ReleaseCard key={r.id} r={r} modelCode={model.part_code} m={m} canEdit={canEdit} />)}
+          : bases.map((r) => <ReleaseCard key={r.id} r={r} modelCode={model.part_code} m={m} canEdit={canEdit} ics={ics} />)}
       </CardContent>
     </Card>
   );
@@ -119,12 +130,12 @@ export function BaseSoftwareCard({ model, canEdit }: { model: { id: string; part
 export function BrandSoftwareSummary({ modelId, code }: { modelId: string; code: { id: string; model_version: string | null } }) {
   const { data } = useModelSoftware(modelId);
   const mine = (data?.releases ?? []).filter((r) => r.part_id === code.id);
-  const cur = mine.find((r) => r.in_production);
+  const live = mine.filter((r) => r.in_production), cur = live[0];
   const pending = mine.filter((r) => r.status === "TESTING" || r.status === "RD_CHECKED").length;
   if (!mine.length) return <span className="text-sm text-destructive">Software needed</span>;
   return (
     <span className="text-sm">
-      {cur ? <span className="font-mono font-medium">v{cur.version}</span> : <span className="text-muted-foreground">none approved</span>}
+      {cur ? live.map((r, i) => <span key={r.id} className="font-mono font-medium">{i > 0 && ", "}v{r.version}{live.length > 1 && r.ic_number && <span className="text-xs font-normal text-muted-foreground"> {r.ic_number}</span>}</span>) : <span className="text-muted-foreground">none approved</span>}
       {cur?.bom_version && cur.bom_version !== code.model_version && (
         <Badge variant="warning" className="ml-2">made for BOM v{cur.bom_version}</Badge>
       )}
@@ -140,14 +151,15 @@ export function BrandSoftwarePanel({ model, code, versions, canEdit }: {
   const all = data?.releases ?? [];
   const releases = all.filter((r) => r.part_id === code.id);
   const bases = all.filter((r) => r.kind === "BASE");
-  const m = useSoftwareMutations(model.id);
+  const m = useSoftwareMutations(model.id), ics = useSoftwareIcs(model.id);
   const bomOf = (v?: string | null) => versions.find((x) => x.version === v)?.id ?? "";
   const [f, setF] = useState<Blank | null>(null);
-  const current = releases.find((r) => r.in_production);
-  const last = releases[0];
+  const current = releases.filter((r) => r.in_production);
 
-  const start = () => {
-    const nf = blank(nextVersion(releases.map((r) => r.version), "BRAND"), bomOf(code.model_version), (bases.find((b) => b.status === "APPROVED") ?? bases[0])?.id ?? "");
+  const start = (ic = ics.length === 1 ? ics[0].id : "") => {
+    const same = releases.filter((r) => (r.ic_id ?? "") === ic), last = same[0] ?? releases[0];
+    const nf = blank(nextVersion(same.map((r) => r.version), "BRAND"), bomOf(code.model_version), (bases.find((b) => b.status === "APPROVED" && (b.ic_id ?? "") === ic) ?? bases.find((b) => (b.ic_id ?? "") === ic))?.id ?? "");
+    nf.ic = ic;
     // a new version starts from the last one's brand settings, which R&D can change
     if (last) Object.assign(nf, { eq: last.eq_profile ?? "", bt: last.bt_name ?? "", voice: last.voice_prompt ?? "" });
     setF(nf);
@@ -155,7 +167,9 @@ export function BrandSoftwarePanel({ model, code, versions, canEdit }: {
   const submit = () => {
     if (!f?.file) return toast.error("Choose the software file");
     if (!f.version.trim()) return toast.error("Enter the version");
+    if (ics.length && !f.ic) return toast.error("Choose the IC this software is for");
     m.create.mutate({
+      ic_id: f.ic || null,
       kind: "BRAND", modelCode: model.part_code, code, version: f.version, file: f.file, testReport: f.testReport, issueList: f.issueList,
       details: f.details, base_release_id: f.base || null, bom_version_id: f.bom || null, eq_profile: f.eq, bt_name: f.bt, voice_prompt: f.voice,
     }, { onSuccess: () => setF(null) });
@@ -166,22 +180,23 @@ export function BrandSoftwarePanel({ model, code, versions, canEdit }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm">
           <span className="font-mono font-medium">{code.part_code}</span> software{" "}
-          {current
-            ? <>· in production <span className="font-mono font-medium">v{current.version}</span>, approved {fmtDay(current.approved_at)}{current.approved_by_name ? ` by ${current.approved_by_name}` : ""}</>
+          {current.length
+            ? <>· in production {current.map((c, i) => <span key={c.id}>{i > 0 && "; "}<span className="font-mono font-medium">v{c.version}</span>{c.ic_number && current.length > 1 ? ` for ${c.ic_number}` : ""}, approved {fmtDay(c.approved_at)}{c.approved_by_name ? ` by ${c.approved_by_name}` : ""}</span>)}</>
             : releases.length ? <span className="text-muted-foreground">· none approved yet</span> : null}
         </p>
-        {canEdit && !f && releases.length > 0 && <Button size="sm" variant="outline" onClick={start}><Upload /> New version</Button>}
+        {canEdit && !f && releases.length > 0 && <Button size="sm" variant="outline" onClick={() => start()}><Upload /> New version</Button>}
       </div>
 
       {!releases.length && !f && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-destructive/50 p-3">
           <p className="text-sm"><span className="font-medium text-destructive">Software needed.</span> Upload {code.part_code}'s software with its brand details (EQ, BT name, voice prompt).</p>
-          {canEdit && <Button size="sm" onClick={start}><Upload /> Upload software</Button>}
+          {canEdit && <Button size="sm" onClick={() => start()}><Upload /> Upload software</Button>}
         </div>
       )}
 
       {f && (
-        <NewForm title={`New version for ${code.part_code}`} f={f} setF={setF} prefix="v" pending={m.create.isPending}
+        <NewForm title={`New version for ${code.part_code}`} f={f} setF={setF} prefix="v" pending={m.create.isPending} ics={ics}
+                 onIc={(ic) => { const nv = nextVersion(releases.filter((r) => (r.ic_id ?? "") === ic).map((r) => r.version), "BRAND"); setF({ ...f, ic, version: nv, base: bases.find((b) => (b.ic_id ?? "") === ic)?.id ?? "" }); }}
                  onSubmit={submit} onCancel={() => setF(null)}>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="space-y-1 text-xs text-muted-foreground">Built on base
@@ -206,7 +221,7 @@ export function BrandSoftwarePanel({ model, code, versions, canEdit }: {
       )}
 
       {releases.map((r) => (
-        <ReleaseCard key={r.id} r={r} modelCode={model.part_code} m={m} canEdit={canEdit} brandOn={code.model_version} bases={bases} versions={versions} />
+        <ReleaseCard key={r.id} r={r} modelCode={model.part_code} m={m} canEdit={canEdit} ics={ics} brandOn={code.model_version} bases={bases} versions={versions} />
       ))}
     </div>
   );
@@ -214,13 +229,21 @@ export function BrandSoftwarePanel({ model, code, versions, canEdit }: {
 
 /* ───────────────────────────── shared pieces ───────────────────────────── */
 
-function NewForm({ title, f, setF, prefix, pending, onSubmit, onCancel, children }: {
-  title: string; f: Blank; setF: (f: Blank) => void; prefix: string; pending: boolean;
+function NewForm({ title, f, setF, prefix, pending, ics, onIc, onSubmit, onCancel, children }: {
+  title: string; f: Blank; setF: (f: Blank) => void; prefix: string; pending: boolean; ics: SwIc[]; onIc: (ic: string) => void;
   onSubmit: () => void; onCancel: () => void; children?: React.ReactNode;
 }) {
   return (
     <div className="space-y-2 rounded-md border bg-background p-3">
       <div className="text-sm font-medium">{title}</div>
+      {ics.length > 0 ? (
+        <label className="block max-w-sm space-y-1 text-xs text-muted-foreground">For the IC
+          <select className={sel} value={f.ic} onChange={(e) => onIc(e.target.value)}>
+            <option value="">Choose the IC</option>
+            {ics.map((i) => <option key={i.id} value={i.id}>{i.ic_number}</option>)}
+          </select>
+        </label>
+      ) : <p className="text-xs text-warning">No IC with a chipset is on this product yet. Add it under ICs used, so that everyone gets the right tool with this software.</p>}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_8rem_minmax(0,1fr)_minmax(0,1fr)]">
         <FilePick label="Software file *" file={f.file} onPick={(file) => setF({ ...f, file })} />
         <div className="flex h-9 items-center rounded-md border border-input pl-2 text-sm">
@@ -241,8 +264,8 @@ function NewForm({ title, f, setF, prefix, pending, onSubmit, onCancel, children
   );
 }
 
-function ReleaseCard({ r, modelCode, m, canEdit, brandOn, bases = [], versions = [] }: {
-  r: SoftwareRelease; modelCode: string; m: ReturnType<typeof useSoftwareMutations>; canEdit: boolean;
+function ReleaseCard({ r, modelCode, m, canEdit, ics, brandOn, bases = [], versions = [] }: {
+  r: SoftwareRelease; modelCode: string; m: ReturnType<typeof useSoftwareMutations>; canEdit: boolean; ics: SwIc[];
   brandOn?: string | null; bases?: SoftwareRelease[]; versions?: ModelVersionRow[];
 }) {
   const { canApprove } = usePermissions();
@@ -272,6 +295,13 @@ function ReleaseCard({ r, modelCode, m, canEdit, brandOn, bases = [], versions =
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-base font-semibold">{showVersion(r)}</span>
         {releaseBadge(r)}
+        {canEdit && ics.length > 0 && (ics.length > 1 || !r.ic_id) ? (
+          <select className={cn(sel, "h-7 w-auto text-xs", !r.ic_id && "border-warning")} aria-label={`IC of ${showVersion(r)}`} value={r.ic_id ?? ""} onChange={(e) => e.target.value && save({ ic_id: e.target.value })}>
+            {!r.ic_id && <option value="">For which IC?</option>}
+            {ics.map((i) => <option key={i.id} value={i.id}>for {i.ic_number}</option>)}
+            {r.ic_id && !ics.some((i) => i.id === r.ic_id) && <option value={r.ic_id}>for {r.ic_number}</option>}
+          </select>
+        ) : r.ic_number && <span className="text-xs text-muted-foreground">for <span className="font-mono">{r.ic_number}</span></span>}
         {brand && r.base_version && <span className="text-xs text-muted-foreground">on base B{r.base_version}</span>}
         {brand && r.bom_version && (
           <span className={cn("text-xs", brandOn && r.bom_version !== brandOn ? "text-warning" : "text-muted-foreground")}>

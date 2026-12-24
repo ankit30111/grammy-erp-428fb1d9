@@ -729,7 +729,7 @@ const RawMaterialsManagement = () => {
               </div>
             </DialogHeader>
             {viewMaterial && (
-              <div className="grid gap-6 py-4">
+              <div className="grid grid-cols-1 gap-6 py-4">
                 {(viewMaterial as any).approval_status === "PENDING" && (
                   <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
                     Waiting for Management approval. It cannot go on a PO, a plan or a production order until then.
@@ -740,9 +740,9 @@ const RawMaterialsManagement = () => {
                     Rejected: {(viewMaterial as any).rejection_reason}. Edit and save it to send it again.
                   </p>
                 )}
-                <div className="grid gap-6 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:items-start">
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:items-start">
                   {/* Left: what the part is, where it comes from, its branding */}
-                  <div className="grid gap-4 min-w-0">
+                  <div className="grid min-w-0 grid-cols-1 gap-4">
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-1">
                         <Label className="text-sm font-medium text-muted-foreground">Category</Label>
@@ -836,13 +836,13 @@ const RawMaterialsManagement = () => {
                   </div>
 
                   {/* Right: the photo and the documents */}
-                  <div className="grid gap-4 min-w-0">
+                  <div className="grid min-w-0 grid-cols-1 gap-4">
                     <PartPhotoPanel path={(viewMaterial as any).image_url} code={viewMaterial.part_code} name={viewMaterial.name} />
                     {viewTier === "FINISHED" ? (
-                      // Software (left) and documents with R&D's CRS (right) belong to the model.
-                      <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2 sm:divide-x">
-                        <ModelSoftwarePanel partId={viewMaterial.id} isModel={(viewMaterial as any).source_type === "MODEL"} />
-                        <div className="space-y-1.5 sm:pl-4">
+                      // Software and documents with R&D's CRS belong to the model.
+                      <div className="min-w-0 divide-y rounded-lg border [&>*]:p-4">
+                        <ModelSoftwarePanel partId={viewMaterial.id} isModel={(viewMaterial as any).source_type === "MODEL"} canEdit={canEditMasters || canApprove} />
+                        <div className="space-y-1.5">
                           <Label className="text-sm font-medium text-muted-foreground">Documents</Label>
                           <PartDocButtons tier={viewTier} part={viewMaterial} extra={<PartCrsButton modelId={viewModelId} />} />
                         </div>
@@ -864,7 +864,7 @@ const RawMaterialsManagement = () => {
                 )}
 
                 {viewTier === "FINISHED" && viewModelId && (
-                  <div className="rounded-lg border p-4"><ModelIcsCard modelId={viewModelId} compact /></div>
+                  <div className="rounded-lg border p-4"><ModelIcsCard modelId={viewModelId} canEdit={canEditMasters || canApprove} compact /></div>
                 )}
 
                 {viewTier !== "PURCHASE" && (

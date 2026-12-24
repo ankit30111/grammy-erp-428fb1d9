@@ -268,7 +268,7 @@ const ProductionVoucherDetailView = ({ production, isOpen, onClose }: Production
     return (
       <Card className="mb-6">
         <CardHeader>
-          <CardTitle className="flex items-center justify-between">
+          <CardTitle className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {sectionName}
               <Badge variant="outline">{materialEntries.length} materials</Badge>
@@ -344,14 +344,10 @@ const ProductionVoucherDetailView = ({ production, isOpen, onClose }: Production
           {/* Voucher Information */}
           <Card>
             <CardContent className="pt-6">
-              <div className="grid grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
                 <div>
                   <span className="text-sm text-muted-foreground">Product:</span>
                   <p className="font-medium">{production?.parts?.name}</p>
-                </div>
-                <div>
-                  <span className="text-sm text-muted-foreground">Software to load:</span>
-                  <VoucherSoftware partId={production?.part_id} />
                 </div>
                 <div>
                   <span className="text-sm text-muted-foreground">Production Quantity:</span>
@@ -361,6 +357,10 @@ const ProductionVoucherDetailView = ({ production, isOpen, onClose }: Production
                   <span className="text-sm text-muted-foreground">Scheduled Date:</span>
                   <p className="font-medium">{new Date(production?.planned_date).toLocaleDateString()}</p>
                 </div>
+              </div>
+              <div className="mt-4 space-y-1.5">
+                <span className="text-sm text-muted-foreground">Software to load:</span>
+                <VoucherSoftware partId={production?.part_id} />
               </div>
             </CardContent>
           </Card>

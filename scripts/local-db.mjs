@@ -164,9 +164,37 @@ await db.query("INSERT INTO storage.objects (bucket_id, name) VALUES ('customer-
 ok((await as("store", () => val("SELECT count(*)::int FROM storage.objects WHERE bucket_id='customer-pos'"))) === 0 && (await as("sam", () => val("SELECT count(*)::int FROM storage.objects WHERE bucket_id='customer-pos'"))) === 2, "only Planning and Sales see the files, which show prices");
 await as("sam", () => q("DELETE FROM storage.objects WHERE bucket_id='customer-pos'")); ok((await val("SELECT string_agg(name,',') FROM storage.objects WHERE bucket_id='customer-pos'")) === "a.pdf", "the file of a logged PO cannot be removed");
 
+// ── software, its IC and the PC tools ──
+await db.exec("SET session_replication_role = replica"); // made-up codes, not in the registry
+const MODEL = await val("INSERT INTO parts (part_code, name, category, source_type) VALUES ('JA-900','TEST SPEAKER','JA','MODEL') RETURNING id");
+const code = await val("INSERT INTO parts (part_code, name, category, source_type, model_id, brand) VALUES ('JA-900-PH','TEST SPEAKER PH','JA','FINISHED_GOOD',$1,'PH') RETURNING id", [MODEL]);
+await db.exec("SET session_replication_role = origin");
+const fam = async (n) => val("SELECT id FROM chipsets WHERE name=$1", [n]), MVS = await fam("MV Silicon"), AB = await fam("AB"), tool = async (n) => val("SELECT id FROM chipset_tools WHERE tool_name=$1", [n]);
+ok(MVS && AB && (await tool("MV Assistant")) && (await tool("Downloader")), "MV Assistant and Downloader are there with their chipsets");
+const ic = (n, c) => as("sam", () => val("INSERT INTO ics (ic_number, category, chipset_id) VALUES ($1,'MCU',$2) RETURNING id", [n, c])), rel = (v, i) => as("sam", () => val("INSERT INTO software_releases (kind, part_id, model_id, version, file_path, file_name, ic_id) VALUES ('BRAND',$1,$2,$3,$4,'a.zip',$5) RETURNING id", [code, MODEL, v, `f${v}-${i ?? ""}`, i]));
+const live = async (id) => as("sam", async () => { for (const s of ["RD_CHECKED", "APPROVED"]) await q("UPDATE software_releases SET status=$2 WHERE id=$1", [id, s]); }), inProd = () => as("store", () => q("SELECT version, ic_id, file_path FROM software_in_production WHERE part_id=$1 ORDER BY version", [code]));
+const before = await rel("1.0", null); await live(before); ok((await one("SELECT ic_id FROM software_releases WHERE id=$1", [before])).ic_id === null, "without an IC on the product, software goes in as before");
+const mv = await ic("BP-1", MVS), ab = await ic("AB-1", AB), plain0 = await ic("X-1", null);
+ok(/family/.test(await fails("sam", () => q("SELECT software_set_ic($1,$2)", [MODEL, plain0]))), "an IC without a family takes no software");
+ok(/R&D/.test(await fails("store", () => q("SELECT software_set_ic($1,$2)", [MODEL, mv]))), "the store cannot choose the IC");
+ok((await as("sam", () => val("SELECT software_set_ic($1,$2)", [MODEL, mv]))) === 1 && (await inProd())[0].ic_id === mv, "one click links the software to its IC and puts the IC on the product");
+const second = await rel("1.1", null); ok((await one("SELECT ic_id FROM software_releases WHERE id=$1", [second])).ic_id === mv, "with one such IC, new software is for it");
+const line = async (i) => as("sam", () => val("INSERT INTO model_ics (model_id, ic_id) VALUES ($1,$2) ON CONFLICT (model_id, ic_id) DO UPDATE SET quantity=1 RETURNING id", [MODEL, i])), mvLine = await line(mv), abLine = await line(ab);
+ok(/Choose the IC/.test(await fails("sam", () => rel("1.2", null))), "with two, the IC must be chosen");
+ok(/Add this IC/.test(await fails("sam", () => rel("1.2", plain0))), "software for an IC that is not on the product is refused");
+const other = await rel("1.0", ab); await live(other); await live(second);
+const now2 = await inProd(); ok(now2.length === 2 && now2.some((r) => r.ic_id === ab && r.version === "1.0") && now2.some((r) => r.ic_id === mv && r.version === "1.1"), "each IC has its own version in production");
+await as("sam", () => q("SELECT software_release_reactivate($1,'x')", [before])); const back = await inProd(); ok(back.length === 2 && back.every((r) => r.version === "1.0"), "putting one back leaves the other IC alone");
+ok((await val("SELECT software_file_in_production('f1.0-')")) === true && (await val("SELECT software_file_in_production('f1.1-')")) === false, "everyone downloads the version in production, not an older one");
+const pick = (l, t) => q("INSERT INTO model_ic_tools VALUES ($1,$2)", [l, t]), T_AB = await tool("Downloader"), T_MV = await tool("MV Assistant");
+ok(/another chipset/.test(await fails("sam", () => pick(mvLine, T_AB))), "an AB tool cannot be chosen for an MV Silicon IC");
+await as("sam", () => pick(mvLine, T_MV)); await as("sam", () => q("UPDATE ics SET chipset_id=$2 WHERE id=$1", [mv, AB])); ok((await val("SELECT count(*)::int FROM model_ic_tools")) === 0, "an IC moved to another family loses the old tools");
+ok(/row-level security/.test(await fails("store", () => q("INSERT INTO chipset_tools (chipset_id, tool_name) VALUES ($1,'x')", [AB]))) && (await as("store", () => val("SELECT count(*)::int FROM chipset_tools"))) === 2, "the store reads the tools, only R&D and Management add them");
+await db.query("INSERT INTO storage.objects (bucket_id, name) VALUES ('software-tools','t.exe')"); ok((await as("store", () => val("SELECT count(*)::int FROM storage.objects WHERE bucket_id='software-tools'"))) === 1 && /row-level security/.test(await fails("store", () => q("INSERT INTO storage.objects (bucket_id, name) VALUES ('software-tools','v.exe')"))), "everyone downloads a tool, only R&D and Management upload one");
+
 // ── search ──
 const find = (who, t) => as(who, () => q("SELECT * FROM search_everything($1)", [t]));
 ok((await find("buyer", "z015")).some((r) => r.code === "Z-015") && (await find("buyer", "lee")).some((r) => r.kind === "vendor") && (await find("buyer", a.po_number)).some((r) => r.kind === "po"), "search finds parts, vendors and POs");
 ok((await find("buyer", "%")).length === 0 && (await find("buyer", "a")).length === 0, "search ignores single signs");
-for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)", "customer_po_save(uuid,uuid,text,date,text,jsonb,text,text)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
+for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)", "customer_po_save(uuid,uuid,text,date,text,jsonb,text,text)", "software_set_ic(uuid,uuid)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
 console.log(bad ? `FAILED: ${bad}` : "All good"); process.exit(bad ? 1 : 0);

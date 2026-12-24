@@ -17,7 +17,7 @@ type SystemMap = { read_at: string; tables: MapTable[]; links: { from: string; t
 /** Which part of the business each table belongs to, in the order the data flows. */
 const AREAS: [string, string[]][] = [
   ["Masters", ["parts", "bom", "bom_brand_lines", "bom_change_requests", "brand_sync_issues", "brands", "part_brands", "part_categories", "part_specifications", "part_vendors", "released_part_codes", "document_counters", "customers", "customer_warehouses", "customer_brands", "vendors", "vendor_contacts", "plants", "production_lines"]],
-  ["R&D", ["plm_products", "plm_gates", "plm_deliverables", "plm_deliverable_template", "plm_tests", "plm_issues", "plm_crs", "plm_crs_values", "item_versions", "version_lines", "ecns", "ecn_bom_swaps", "software_releases"]],
+  ["R&D", ["plm_products", "plm_gates", "plm_deliverables", "plm_deliverable_template", "plm_tests", "plm_issues", "plm_crs", "plm_crs_values", "item_versions", "version_lines", "ecns", "ecn_bom_swaps", "software_releases", "ics", "ic_categories", "model_ics", "pcb_components", "chipsets", "chipset_tools", "chipset_tool_files", "model_ic_tools"]],
   ["Planning", ["projections", "production_plans", "customer_pos", "customer_po_lines", "production_schedules", "shortages"]],
   ["Purchase", ["purchase_orders", "purchase_order_items", "import_containers", "container_materials", "import_container_events", "grn", "grn_items", "grn_variance_resolutions"]],
   ["Stock", ["stock_ledger", "stock_balance", "stock_to_confirm", "stock_locations", "stock_holds", "kit_preparation", "kit_items", "kit_feedback", "kit_returns", "material_requests", "material_movement_log", "finished_goods_inventory"]],

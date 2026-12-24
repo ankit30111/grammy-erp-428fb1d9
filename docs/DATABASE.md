@@ -1,6 +1,6 @@
 # ERP database map
 
-Generated 28 Sep 2026 from the live database, last updated 23 Dec 2026. Every table also carries this description as a Postgres comment, so it shows in the Supabase table editor.
+Generated 28 Sep 2026 from the live database, last updated 24 Dec 2026. Every table also carries this description as a Postgres comment, so it shows in the Supabase table editor.
 
 ## How stock and production flow
 
@@ -132,6 +132,13 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 | `npd_bom_materials` | Draft BOM lines of an NPD project (before it becomes a part). | npd_projects, parts, vendors |
 | `npd_projects` | A new product development project. | customers, parts |
 | `npd_sample_tracking` | Samples sent / received for an NPD project. | npd_projects |
+| `ics` | One IC in the component library, with its chipset. | ic_categories, chipsets |
+| `model_ics` | An IC used on a model, or its alternate. | parts, ics |
+| `software_releases` | One software version of a model or of a brand code, for one IC. | parts, ics |
+| `chipsets` | A family of ICs that takes the same software tools, such as MV Silicon or AB. | — |
+| `chipset_tools` | One way to load software into a chipset: a PC tool with its version and steps, or a way without a PC. | chipsets |
+| `chipset_tool_files` | A file of a tool (the EXE, a driver). Files over 20 MB are kept in parts. | chipset_tools |
+| `model_ic_tools` | The ways a product uses for one IC. No row means every way of the chipset. | model_ics, chipset_tools |
 
 ## HR
 
