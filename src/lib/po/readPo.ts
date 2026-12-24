@@ -117,7 +117,9 @@ function findHeader(rows: Row[]): { at: number; to: number; cols: Col[] } | null
     // the rows of the heading: close to each other, without figures
     const isPart = (r?: Row) => !!r && !r.some((c) => /\d/.test(c.t)) && r.some((c) => kindOf(c.t) || rows[i].some((o) => overlap(o, c) > 0));
     let at = i, to = i;
-    while (at > 0 && i - at < 2 && isPart(rows[at - 1]) && mid(rows[at][0]) - mid(rows[at - 1][0]) < 2.2 * rows[i][0].h) at--;
+    // an address above the table is no heading
+    const isHead = (r: Row) => r.some((c) => kindOf(c.t)) || r.every((c) => c.t.length <= 14 && !/[,:]/.test(c.t));
+    while (at > 0 && i - at < 2 && isPart(rows[at - 1]) && isHead(rows[at - 1]) && mid(rows[at][0]) - mid(rows[at - 1][0]) < 2.2 * rows[i][0].h) at--;
     while (to < rows.length - 1 && to - i < 2 && isPart(rows[to + 1]) && mid(rows[to + 1][0]) - mid(rows[to][0]) < 2.2 * rows[i][0].h) to++;
     const band = rows.slice(at, to + 1), groups: Word[] = [];
     for (const c of band.flat().filter((c) => band.every((r) => r.includes(c) || r.filter((o) => overlap(o, c) > 0).length < 2)).sort((x, y) => x.y - y.y)) {
@@ -138,7 +140,11 @@ const END = /^(?:sub\s*-?\s*|grand\s*|net\s*|gross\s*)?total\b|^amount\s*(?:char
 const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, b * 0.002);
 const withTax = (a: number, b: number) => [1, 1.05, 1.12, 1.18, 1.28, 1.4].some((t) => near(a * t, b));
 
-export function readPo(pages: Word[][], scan = false): ReadPo {
+/** A vendor's invoice or delivery challan: the same table, other labels for its number and date. */
+const INVOICE_LABELS = [/\b(?:tax\s*)?inv(?:oice)?\s*(?:no|num(?:ber)?|#)\b\.?/i, /\b(?:delivery\s*)?(?:challan|dc|d\.c\.)\s*(?:no|num(?:ber)?|#)\b\.?/i, /\bbill\s*(?:no|num(?:ber)?|#)\b\.?/i, /\b(?:document|doc)\s*(?:no|num(?:ber)?)\b\.?/i, /\bvoucher\s*no\b\.?/i];
+const INVOICE_DATES = [/\b(?:inv(?:oice)?|challan|bill|document|doc)\s*(?:date|dt)\b\.?/i, /^dated?\b/i, /\bdt\b\.?/i, /\bdated\b/i];
+
+export function readPo(pages: Word[][], scan = false, kind: "po" | "invoice" = "po"): ReadPo {
   const out: ReadPo = { number: "", date: "", delivery: "", buyers: [], gstins: [], lines: [], total: null, notes: [], words: "" };
   const all = pages.map((p) => toRows(scan ? straighten(p) : p, scan)), skip = new Set<Row>(); out.words = all.flat().map(textOf).join("\n");
 
@@ -159,6 +165,8 @@ export function readPo(pages: Word[][], scan = false): ReadPo {
       }
       const v: Partial<Record<Kind, string>> = {};
       for (const c of row) { const k = columnOf(c, cols)?.kind; if (k) v[k] = v[k] ? `${v[k]} ${c.t}` : c.t; }
+      // a quantity with a name in no column: the name counts, so that no product is left out
+      if (v.qty && findNumber(v.qty) !== null && !v.text && !v.code) { const name = row.filter((c) => /[a-z]{3}/i.test(c.t) && !END.test(c.t)).sort((a, b) => b.t.length - a.t.length)[0]; if (name) v.text = name.t; }
       const qty = v.qty ? findNumber(v.qty) : null, prev = raw[raw.length - 1], starts = (qty !== null && qty > 0 && (v.text || v.code || v.sl)) || (v.sl && (v.text || v.code));
       if (starts) raw.push({ code: v.code ?? "", text: v.text ?? "", quantity: qty, rate: v.rate ? findNumber(v.rate) : null, amount: v.amount ? findNumber(v.amount) : null, due_on: "", due: v.due ? findDate(v.due) : "", warn: [] });
       else if (prev && last && mid(row[0]) - mid(last) < 2.4 * row[0].h) {
@@ -172,8 +180,8 @@ export function readPo(pages: Word[][], scan = false): ReadPo {
 
   // the head of the PO
   const pick = (labels: RegExp[], take: (s: string) => string) => { for (const l of labels) for (const p of all) { const v = valueFor(p, l, take, skip); if (v) return v; } return ""; };
-  out.number = pick(NUMBER_LABELS, takeNumber);
-  out.date = pick(DATE_LABELS, findDate);
+  out.number = pick(kind === "invoice" ? INVOICE_LABELS : NUMBER_LABELS, takeNumber);
+  out.date = pick(kind === "invoice" ? INVOICE_DATES : DATE_LABELS, findDate);
   out.delivery = pick([DELIVERY], findDate);
 
   // who sent it: everything that is not under "Supplier" or "Vendor"
@@ -196,7 +204,8 @@ export function readPo(pages: Word[][], scan = false): ReadPo {
     l.due_on = real ? due : out.delivery;
     return l;
   });
-  if (scan) out.number = out.number.toUpperCase();
+  // a scan takes the stroke after the financial year for a 1: 26-2710412 is 26-27/0412
+  if (scan) out.number = out.number.toUpperCase().replace(/(\d\d)-(\d\d)[1I|](?=\d{2,}$)/, (m, a, b) => (+b === +a + 1 ? `${a}-${b}/` : m));
   if (copied) out.notes.push("The product lines show the day of the PO as due date, so the delivery date of the PO was taken.");
   const sum = out.lines.every((l) => l.amount !== null) ? out.lines.reduce((n, l) => n + l.amount!, 0) : null;
   if (out.total !== null && sum !== null && out.lines.length && !withTax(sum, out.total)) out.notes.push("The lines do not add up to the total on the PO. A line may be missing.");
@@ -223,4 +232,43 @@ export function matchCustomer(po: ReadPo, customers: KnownCustomer[], earlier: M
   if (names.length) return "";
   const doc = company(po.words.replace(/\n/g, " ")), inside = customers.filter((c) => company(c.name).length > 5 && !/^GRAMMY/.test(company(c.name)) && doc.includes(company(c.name)));
   return inside.length === 1 ? inside[0].id : "";
+}
+
+/* ---- a vendor's invoice against our purchase orders ---- */
+export interface OpenLine { id: string; part_id: string; part_code: string; name: string; pending: number }
+export interface OpenPo { id: string; po_number: string; vendor_id: string | null; vendor: string; gst?: string | null; lines: OpenLine[] }
+export interface InvoiceLine { text: string; quantity: number | null; warn: string[] }
+/** What an invoice says about one PO: the figure for each line of the PO, and the lines of the invoice that are not on it. */
+export interface InvoiceMatch { po: OpenPo | null; how: "number" | "vendor" | null; vendor_id: string | null; found: Map<string, InvoiceLine & { sure: boolean }>; rest: InvoiceLine[] }
+const parts = (s: string) => s.toUpperCase().replace(/(\d)\s*[X×*]\s*(?=\d)/g, "$1X").split(/[^A-Z0-9.]+/).filter((w) => w.length > 1 && !/^(OF|FOR|THE|AND|WITH|PCS|NOS|PC|NO|SET|HSN)$/.test(w));
+/** How much of our name of a part stands in the line of the invoice, 0 to 1. */
+const alike = (ours: string, theirs: string) => { const a = [...new Set(parts(ours))], b = new Set(parts(theirs)); if (!a.length || !b.size) return 0; const hit = a.filter((w) => b.has(w) || (w.length > 4 && [...b].some((x) => x.startsWith(w.slice(0, -1))))).length; return (2 * hit) / (a.length + b.size); };
+export function lay(read: ReadPo, lines: OpenLine[]) {
+  const found: InvoiceMatch["found"] = new Map(), rest: InvoiceLine[] = [], left = new Set(lines);
+  const put = (l: PoLine, o: OpenLine, sure: boolean) => { left.delete(o); found.set(o.id, { text: itemKey(l), quantity: l.quantity, warn: l.warn, sure }); };
+  const open: PoLine[] = [];
+  // our own code on the invoice settles it
+  for (const l of read.lines) { const all = plain(itemKey(l)), o = [...left].filter((x) => all.includes(plain(x.part_code))).sort((a, b) => b.part_code.length - a.part_code.length)[0]; if (o) put(l, o, true); else open.push(l); }
+  // then the best names, never two parts that fit equally well
+  const pairs = open.flatMap((l) => [...left].map((o) => ({ l, o, s: alike(o.name, itemKey(l)) }))).filter((p) => p.s >= 0.4).sort((a, b) => b.s - a.s), done = new Set<PoLine>();
+  for (const p of pairs) { if (done.has(p.l) || !left.has(p.o)) continue; if (pairs.some((q) => q !== p && !done.has(q.l) && left.has(q.o) && (q.l === p.l || q.o === p.o) && p.s - q.s < 0.08)) continue; put(p.l, p.o, p.s >= 0.8); done.add(p.l); }
+  // one line there and one here: only a proposal
+  const over = open.filter((l) => !done.has(l)); if (over.length === 1 && left.size === 1 && read.lines.length === 1 && lines.length === 1) put(over[0], [...left][0], false); else rest.push(...over.map((l) => ({ text: itemKey(l), quantity: l.quantity, warn: l.warn })));
+  return { found, rest };
+}
+/** Our products for the lines of a customer's paper: by code or type number first, then by name. */
+export function matchProducts(read: ReadPo, products: KnownPart[]): (InvoiceLine & { part_id: string; sure: boolean })[] {
+  return read.lines.map((l) => { const m = matchPart(l, new Map(), [], products), o = m ? null : [...lay({ ...read, lines: [l] }, products.map((p) => ({ id: p.id, part_id: p.id, part_code: p.part_code, name: p.name, pending: 0 }))).found][0]; return { text: itemKey(l), quantity: l.quantity, warn: l.warn, part_id: m?.part_id ?? o?.[0] ?? "", sure: m?.sure ?? o?.[1].sure ?? false }; });
+}
+/** The PO an invoice belongs to: by its number on the invoice, else the vendor's PO that fits its lines best. */
+export function matchInvoice(read: ReadPo, pos: OpenPo[], vendors: { id: string; name: string; gst_number?: string | null }[]): InvoiceMatch {
+  const doc = plain(read.words), names = company(read.words.replace(/\n/g, " ")), gst = new Set(read.words.toUpperCase().replace(/[^A-Z0-9\n]/g, "").match(GSTIN) ?? []);
+  const byNumber = pos.filter((p) => p.po_number.length > 5 && doc.includes(plain(p.po_number)));
+  const own = vendors.filter((v) => !/^GRAMMY/.test(company(v.name))), byGst = own.filter((v) => v.gst_number && gst.has(plain(v.gst_number))), byName = own.filter((v) => company(v.name).length > 4 && names.includes(company(v.name)));
+  const vendor = byGst.length === 1 ? byGst[0].id : byName.length === 1 ? byName[0].id : null;
+  const pool = byNumber.length ? byNumber : vendor ? pos.filter((p) => p.vendor_id === vendor) : [];
+  const best = pool.map((po) => ({ po, ...lay(read, po.lines) })).sort((a, b) => b.found.size - a.found.size || a.rest.length - b.rest.length);
+  const top = best[0], tie = best.length > 1 && best[1].found.size === top.found.size && best[1].rest.length === top.rest.length;
+  if (!top || (!byNumber.length && (tie || (!top.found.size && best.length > 1)))) return { po: null, how: null, vendor_id: vendor, found: new Map(), rest: read.lines.map((l) => ({ text: itemKey(l), quantity: l.quantity, warn: l.warn })) };
+  return { po: top.po, how: byNumber.length ? "number" : "vendor", vendor_id: top.po.vendor_id, found: top.found, rest: top.rest };
 }

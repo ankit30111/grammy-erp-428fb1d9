@@ -9,6 +9,10 @@ import GRNFormInputs from "./GRNFormInputs";
 import GRNItemsTable from "./GRNItemsTable";
 import { EmptyState, Loading } from "@/components/ui/meter";
 import { plural, today } from "@/hooks/usePlans";
+import { Note, PaperButton, PaperPicture, usePaper } from "@/components/Paper/Paper";
+import { useVendors } from "@/hooks/useVendors";
+import { type InvoiceLine, type InvoiceMatch, matchInvoice, type OpenPo, readPo, type ReadPo } from "@/lib/po/readPo";
+import { cn } from "@/lib/utils";
 
 interface GRNItem {
   /** The PO line this receipt is against. Without it the PO's received/pending
@@ -20,6 +24,8 @@ interface GRNItem {
   po_quantity: number;
   received_quantity: number;
   pending_quantity: number;
+  /** What the invoice says for this line, when it was read from the paper. */
+  paper?: InvoiceLine & { sure: boolean };
 }
 
 const GRNForm = () => {
@@ -33,7 +39,7 @@ const GRNForm = () => {
   const { toast } = useToast();
   const createGRNMutation = useCreateGRN();
 
-  const handlePOSelection = (poId: string) => {
+  const handlePOSelection = (poId: string, paper?: InvoiceMatch["found"]) => {
     setSelectedPO(poId);
     const po = purchaseOrders?.find(p => p.id === poId);
     if (po?.purchase_order_items) {
@@ -45,7 +51,8 @@ const GRNForm = () => {
           part_code: item.parts?.part_code || '',
           material_name: item.parts?.name || '',
           po_quantity: item.quantity,
-          received_quantity: 0,
+          received_quantity: paper?.get(item.id)?.quantity ?? 0,
+          paper: paper?.get(item.id),
           pending_quantity: item.pending_quantity ?? item.quantity
         }));
       setGRNItems(items);
@@ -59,6 +66,20 @@ const GRNForm = () => {
       }
     }
   };
+
+  // From the vendor's invoice: the PO, the number and what came in. The person compares it with the paper and saves.
+  const { vendors } = useVendors(), [file, setFile] = useState<File>(), [read, setRead] = useState<ReadPo | null>(null), [match, setMatch] = useState<InvoiceMatch | null>(null);
+  const openPos = (): OpenPo[] => availablePOs.map((po: any) => ({ id: po.id, po_number: po.po_number, vendor_id: po.vendor_id, vendor: po.vendors?.name ?? "", lines: (po.purchase_order_items ?? []).map((i: any) => ({ id: i.id, part_id: i.part_id, part_code: i.parts?.part_code ?? "", name: i.parts?.name ?? "", pending: i.pending_quantity ?? i.quantity })).filter((l: any) => l.pending > 0) }));
+  const { busy, doc, problem } = usePaper(file, (d) => setRead(readPo(d.pages.map((p) => p.words), d.scan, "invoice")));
+  useEffect(() => {
+    if (!read || isLoading || !vendors.length) return;
+    const m = matchInvoice(read, openPos(), vendors as any[]); setMatch(m);
+    if (read.number) setInvoiceNumber(read.number);
+    if (m.po) handlePOSelection(m.po.id, m.found);
+  }, [read, isLoading, vendors.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choosePO = (id: string) => { const po = openPos().find((p) => p.id === id); if (read && po) { const m = matchInvoice(read, [po], vendors as any[]), one = m.po ? m : { ...m, po, ...{ found: new Map() } }; setMatch({ ...one, po, how: null }); handlePOSelection(id, one.found); } else handlePOSelection(id); };
+  const clearPaper = () => { setFile(undefined); setRead(null); setMatch(null); };
+  const empty = !!read && !read.number && !read.lines.length;
 
   // Opened from a purchase order ("Receive material"): that PO is chosen already.
   const [params] = useSearchParams();
@@ -120,6 +141,7 @@ const GRNForm = () => {
       setInvoiceNumber("");
       setGRNItems([]);
       setReceivedDate(today());
+      clearPaper();
 
       // Refresh PO data to update pending quantities
       refetchPOs();
@@ -151,10 +173,27 @@ const GRNForm = () => {
         onRefresh={() => refetchPOs()}
         isLoading={isLoading}
       />
-      <CardContent className="space-y-6">
+      <CardContent className={cn("space-y-6", file && "grid gap-4 space-y-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]")}>
+        {file && <PaperPicture file={file} doc={doc} busy={busy} problem={problem} what="invoice" />}
+        <div className="min-w-0 space-y-5">
+        {!selectedPO && !file && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3"><PaperButton size="default" label="Fill from the invoice" name="Invoice of the vendor" onFile={setFile} /><span className="text-sm text-muted-foreground">PDF or photo of the vendor's invoice or challan. It finds the PO and fills in what came. You check it and save.</span></div>}
+        {file && !busy && (
+          <div className="space-y-1.5 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+            {problem && doc && <Note>{problem}</Note>}
+            {(empty || (problem && !doc)) ? <Note>Nothing could be read on this paper. Choose the PO and type it in beside the picture.</Note> : match && <>
+              {match.po ? <p>{match.how === "number" ? "The PO number is on the invoice." : match.how === "vendor" ? <span className="text-warning">The PO number is not on the invoice. This is the PO of this vendor that fits best: check it.</span> : "Compared with the PO you chose."} {match.found.size} of {read!.lines.length} lines found on it.</p>
+                : <Note>{match.vendor_id ? `No single PO of ${(vendors as any[]).find((v) => v.id === match.vendor_id)?.name} fits. Choose the PO, or receive it under “Without a PO”.` : "The vendor could not be read. Choose the PO."}</Note>}
+              {!read!.number && <Note>The invoice number was not found. Type it in.</Note>}
+              {doc?.scan && <Note>This is a scan or photo. Compare every number with the paper before you save.</Note>}
+              {read!.notes.map((n) => <Note key={n}>{n}</Note>)}
+              {match.po && match.rest.map((l, i) => <Note key={i}>Not found on this PO: {l.text}{l.quantity !== null && `, ${l.quantity.toLocaleString("en-IN")}`}</Note>)}
+            </>}
+            <div className="flex gap-2 pt-1"><PaperButton label="Another file" name="Invoice of the vendor" onFile={(f) => { setRead(null); setMatch(null); setSelectedPO(""); setGRNItems([]); setInvoiceNumber(""); setFile(f); }} /><button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={clearPaper}>Remove the file</button></div>
+          </div>
+        )}
         <GRNFormInputs
           selectedPO={selectedPO}
-          onPOSelection={handlePOSelection}
+          onPOSelection={choosePO}
           invoiceNumber={invoiceNumber}
           onInvoiceNumberChange={setInvoiceNumber}
           receivedDate={receivedDate}
@@ -180,6 +219,7 @@ const GRNForm = () => {
         {!selectedPO && (isLoading ? <Loading className="justify-center py-12" />
           : availablePOs.length === 0 ? <EmptyState title="No PO is waiting for material" hint="A PO shows here once it is approved, until everything on it has come in." />
           : <EmptyState title="Choose the PO that came in" hint={`${plural(availablePOs.length, "approved PO")} with pending parts.`} />)}
+        </div>
       </CardContent>
     </Card>
   );

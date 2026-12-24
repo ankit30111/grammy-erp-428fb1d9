@@ -74,7 +74,8 @@ export function direct(r: Read): { sql: string; from: string } | null { if (r.fo
 export function ready(r: Read, d: Names, today = new Date()): string | null { return direct(r)?.sql ?? compose(parse(r, d, today), d)?.sql ?? null; }
 /** The answer to the question as the AI said it again. The kind of question comes from the AI, every value from the person. */
 export function again(r: Read, said: string, d: Names, today = new Date()): { sql: string; readAs: string } | null {
-  const line = said.trim().split("\n")[0].replace(/^standard:\s*/i, "").replace(/[()|]/g, " ").trim(); if (!line || /^none\b/i.test(line)) return null;
+  // a made-up name out of its own examples ("of alpha cables") says nothing
+  const line = said.trim().split("\n")[0].replace(/^standard:\s*/i, "").replace(/[()|]/g, " ").replace(new RegExp(`\\s*\\b(?:of|from|to|for|by)\\s+(?:${[...PEOPLE, ...VENDORS, ...CUSTOMERS].join("|")})\\b`, "gi"), (m) => (r.q.toLowerCase().includes(m.trim().split(/\s+/).slice(1).join(" ").toLowerCase()) ? m : "")).trim(); if (!line || /^none\b/i.test(line)) return null;
   const own = parse(r, d, today), other = read(line, d, today), heard = parse(other, d, today); if (!agrees(own, heard)) return null;
   const both = restated(own, heard), a = compose(both, d); if (!a) return null;
   const words = other.text.replace(/\b(?:of|from|to|for|by|in|at)?\s*<\w+>/g, " "), foreign = words;

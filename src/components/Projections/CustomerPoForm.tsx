@@ -1,6 +1,7 @@
-import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, FileUp, Loader2, Plus, Trash2, ZoomIn, ZoomOut } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { Note, PaperButton, PaperPicture, usePaper } from "@/components/Paper/Paper";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,22 +13,20 @@ import { today } from "@/hooks/usePlans";
 import { useFinishedGoodParts } from "@/hooks/useProducts";
 import { useSafeClose } from "@/hooks/useSafeClose";
 import { supabase } from "@/integrations/supabase/client";
-import type { PoFile } from "@/lib/po/openFile";
 import { itemKey, KnownPart, matchCustomer, matchPart, plain, ReadPo, readPo } from "@/lib/po/readPo";
-import { DOC_ACCEPT, docFileProblem } from "@/lib/uploads";
+import { docFileProblem } from "@/lib/uploads";
 import { cn } from "@/lib/utils";
 
 interface Preset { customer_id?: string; part_id?: string; quantity?: number; due_on?: string }
 interface Row { key: number; part_id: string; quantity: string; due_on: string; item?: string; code?: string; text?: string; warn?: string[]; unsure?: boolean }
 
-const Note = ({ children, className }: { children: ReactNode; className?: string }) => <p className={cn("flex gap-1.5 text-xs text-warning", className)}><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span className="min-w-0">{children}</span></p>;
 
 /** Log a confirmed PO, by hand or from its file, or change one that is logged. */
 export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: CustomerPo; preset?: Preset; file?: File; onClose: () => void }) {
   const save = useSaveCustomerPo(), { data: customers = [] } = useCustomers(), { data: products = [], isSuccess: haveProducts } = useFinishedGoodParts(), { data: logged = [], isSuccess: haveLogged } = useCustomerPos();
   const [f, setF] = useState({ customer: po?.customer_id ?? preset?.customer_id ?? "", number: po?.po_number ?? "", date: po?.po_date ?? today(), notes: po?.notes ?? "" });
   const [rows, setRows] = useState<Row[]>(() => (po ? po.lines.map((l, i) => ({ key: i, part_id: l.part_id, quantity: String(l.quantity), due_on: l.due_on, item: l.customer_item ?? undefined })) : [{ key: 0, part_id: preset?.part_id ?? "", quantity: preset?.quantity ? String(preset.quantity) : "", due_on: preset?.due_on ?? "" }]));
-  const [touched, setTouched] = useState(false), [file, setFile] = useState<File | undefined>(first), [busy, setBusy] = useState(""), [doc, setDoc] = useState<PoFile | null>(null), [read, setRead] = useState<ReadPo | null>(null), [problem, setProblem] = useState(""), [big, setBig] = useState(false);
+  const [touched, setTouched] = useState(false), [file, setFile] = useState<File | undefined>(first), [read, setRead] = useState<ReadPo | null>(null);
   const set = (v: Partial<typeof f>) => { setTouched(true); setF((o) => ({ ...o, ...v })); }, edit = (key: number, v: Partial<Row>) => { setTouched(true); setRows((r) => r.map((x) => (x.key === key ? { ...x, ...v } : x))); };
   const close = useSafeClose((touched || !!read) && !save.isPending, onClose), isNew = !po;
 
@@ -36,23 +35,12 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
   const addCustomer = () => add.mutate({ name: fresh!, gst: read?.gstins.length === 1 ? read.gstins[0] : undefined }, { onSuccess: (id) => { set({ customer: id }); setFresh(null); toast.success("Customer added"); }, onError: (e: any) => toast.error(e?.message ?? "That could not be saved") });
 
   // read the file, here in the browser
-  useEffect(() => {
-    if (!file) return;
-    let live = true, pictures: string[] = [];
-    setDoc(null); setRead(null); setProblem(""); setBusy("Opening the file");
-    (async () => {
-      try {
-        const { openPoFile } = await import("@/lib/po/openFile"), d = await openPoFile(file, (s) => live && setBusy(s));
-        pictures = d.pages.map((p) => p.picture); if (!live) return pictures.forEach((u) => URL.revokeObjectURL(u));
-        setDoc(d); setProblem(d.problem ?? "");
-        if (!isNew) return;
-        const r = readPo(d.pages.map((p) => p.words), d.scan); setRead(r);
-        setF((o) => ({ ...o, number: r.number || o.number, date: r.date || o.date }));
-        if (r.lines.length) setRows(r.lines.map((l, i) => ({ key: Date.now() + i, part_id: "", quantity: l.quantity === null ? "" : String(l.quantity), due_on: l.due_on, item: itemKey(l), code: l.code, text: l.text, warn: l.warn })));
-      } catch (e: any) { if (live) setProblem(e?.message ?? "The file could not be read"); } finally { if (live) setBusy(""); }
-    })();
-    return () => { live = false; pictures.forEach((u) => URL.revokeObjectURL(u)); };
-  }, [file, isNew]);
+  const { busy, doc, problem } = usePaper(file, (d) => {
+    if (!isNew) return;
+    const r = readPo(d.pages.map((p) => p.words), d.scan); setRead(r);
+    setF((o) => ({ ...o, number: r.number || o.number, date: r.date || o.date }));
+    if (r.lines.length) setRows(r.lines.map((l, i) => ({ key: Date.now() + i, part_id: "", quantity: l.quantity === null ? "" : String(l.quantity), due_on: l.due_on, item: itemKey(l), code: l.code, text: l.text, warn: l.warn })));
+  });
 
   // the customer, once
   const known = useRef<ReadPo | null>(null);
@@ -79,7 +67,7 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
   const twin = logged.find((p) => p.id !== po?.id && p.customer_id === f.customer && f.number.trim() && p.po_number.toUpperCase() === f.number.trim().toUpperCase());
   const filled = rows.filter((r) => r.part_id || r.quantity || r.item), ok = !!f.customer && !!f.number.trim() && !!f.date && !twin && !busy && filled.length > 0 && filled.every((r) => r.part_id && +r.quantity > 0 && r.due_on);
   const submit = () => save.mutate({ id: po?.id, customer_id: f.customer, po_number: f.number, po_date: f.date, notes: f.notes, file, gstin: read?.gstins.length === 1 ? read.gstins[0] : undefined, lines: filled.map((r) => ({ part_id: r.part_id, quantity: +r.quantity, due_on: r.due_on, customer_item: r.item })) }, { onSuccess: onClose });
-  const choose = (x?: File | null) => { if (!x) return; const p = docFileProblem(x); if (p) toast.error(p); else setFile(x); };
+  const choose = (x?: File | null) => { if (!x) return; const p = docFileProblem(x); if (p) toast.error(p); else { setRead(null); setFile(x); } };
   const empty = !!read && !read.number && !read.lines.length;
 
   return (
@@ -87,16 +75,7 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); choose(e.dataTransfer.files[0]); } }}>
       <DialogHeader><DialogTitle>{po ? `Change PO ${po.po_number}` : "Log a customer PO"}</DialogTitle><DialogDescription>{read && !empty ? "Filled from the file. Compare it with the PO, then save." : "A confirmed order. It is shown next to the projection for the same product and month."}</DialogDescription></DialogHeader>
       <div className={cn("grid gap-4", file && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]")}>
-        {file && (
-          <div className="min-w-0 space-y-2 lg:sticky lg:top-0 lg:self-start">
-            <div className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate text-muted-foreground" title={file.name}>{file.name}</span>
-              {doc && <Button type="button" size="sm" variant="ghost" onClick={() => setBig(!big)}>{big ? <><ZoomOut className="h-4 w-4" /> Smaller</> : <><ZoomIn className="h-4 w-4" /> Larger</>}</Button>}</div>
-            <div className="h-[34vh] overflow-auto rounded-md border bg-muted/40 lg:h-[58vh]" data-po-picture>
-              {doc ? doc.pages.map((p, i) => <img key={p.picture} src={p.picture} alt={`Page ${i + 1} of the PO`} className={cn("block", big ? "w-[190%] max-w-none" : "w-full", i > 0 && "border-t")} />)
-                : <p className="flex h-full items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground" role="status">{busy ? <><Loader2 className="h-4 w-4 animate-spin" /> {busy}</> : problem}</p>}
-            </div>
-          </div>
-        )}
+        {file && <PaperPicture file={file} doc={doc} busy={busy} problem={problem} what="PO" />}
         <form className="min-w-0 space-y-4" onSubmit={(e) => { e.preventDefault(); if (ok && !save.isPending) submit(); }}>
           {file && busy && doc === null && <p className="text-sm text-muted-foreground">The form fills itself when the file is read.</p>}
           {(problem && doc || empty || !!read?.notes.length || (doc?.scan && read && !empty)) && (
@@ -140,7 +119,7 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
             {read && !empty && !read.lines.length && <Note>The products could not be read. Type them in beside the PO.</Note>}
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" onClick={() => setRows([...rows, { key: Date.now(), part_id: "", quantity: "", due_on: rows[rows.length - 1]?.due_on ?? "" }])}><Plus className="h-4 w-4" /> Add product</Button>
-              <Button asChild size="sm" variant="outline" className="cursor-pointer"><label><FileUp className="h-4 w-4" /> {file || po?.file_path ? "Another file" : isNew ? "Fill from the PO file" : "Attach the PO"}<input type="file" className="sr-only" accept={DOC_ACCEPT} aria-label="PO file" onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ""; choose(x); }} /></label></Button>
+              <PaperButton label={file || po?.file_path ? "Another file" : isNew ? "Fill from the PO file" : "Attach the PO"} name="PO file" onFile={(x) => { setRead(null); setFile(x); }} />
             </div>
           </div>
           <Field label="Note" value={f.notes} onChange={(e) => set({ notes: e.target.value })} />

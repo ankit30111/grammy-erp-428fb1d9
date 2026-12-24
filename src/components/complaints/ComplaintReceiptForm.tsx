@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
@@ -12,12 +12,14 @@ import { useBomTree, type BomTreeNode } from "@/hooks/useBOM";
 import { RECEIPT_TYPES, RECEIVED_AT, type ReceiptType, useComplaintMutations } from "@/hooks/useComplaints";
 import { usePlantId } from "@/hooks/usePlantId";
 import { cn } from "@/lib/utils";
+import { Note, PaperButton, PaperPicture, usePaper } from "@/components/Paper/Paper";
+import { matchCustomer, matchProducts, readPo, type ReadPo } from "@/lib/po/readPo";
 
 const db = supabase as any;
 const sel = "h-9 w-full rounded-md border border-input bg-card px-2 text-sm";
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-interface Line { key: number; part_id: string; faulty_part_id: string; quantity: string; symptom: string; serial_numbers: string }
+interface Line { key: number; part_id: string; faulty_part_id: string; quantity: string; symptom: string; serial_numbers: string; /** what the customer's paper says for this line */ paper?: string; sure?: boolean }
 const blank = (key: number): Line => ({ key, part_id: "", faulty_part_id: "", quantity: "1", symptom: "", serial_numbers: "" });
 
 /** The plant chosen last time on this computer: people mostly enter for the same one. */
@@ -77,6 +79,17 @@ export function ComplaintReceiptForm() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [products, head.customer_id, customers]);
 
+  // From the customer's return challan: customer, its number and the products with their quantities.
+  const [file, setFile] = useState<File>(), [read, setRead] = useState<ReadPo | null>(null);
+  const { busy, doc, problem } = usePaper(file, (d) => setRead(readPo(d.pages.map((p) => p.words), d.scan, "invoice")));
+  useEffect(() => {
+    if (!read || !customers.length || !products.length) return;
+    const customer_id = matchCustomer(read, customers as any[], new Map());
+    setHead((h) => ({ ...h, customer_id: customer_id || h.customer_id, customer_reference: read.number || h.customer_reference }));
+    const found = matchProducts(read, (products as any[]).filter((p) => p.source_type === "FINISHED_GOOD"));
+    if (found.length) setLines(found.map((l, i) => ({ ...blank(Date.now() + i), part_id: l.part_id, quantity: l.quantity ? String(l.quantity) : "", paper: l.text, sure: l.sure })));
+  }, [read, customers.length, products.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const total = lines.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
   const partsOnly = head.receipt_type === "FAULTY_PARTS_ONLY";
@@ -99,7 +112,7 @@ export function ComplaintReceiptForm() {
         receipt: { ...head, plant_id: plantId ?? "" },
         items: lines.map((l) => ({ part_id: l.part_id, faulty_part_id: partsOnly ? l.faulty_part_id : "", quantity: Number(l.quantity), symptom: l.symptom, serial_numbers: l.serial_numbers })),
       },
-      { onSuccess: () => { setLines([blank(Date.now())]); setHead((h) => ({ ...h, customer_reference: "", purchase_date: "", notes: "" })); } },
+      { onSuccess: () => { setFile(undefined); setRead(null); setLines([blank(Date.now())]); setHead((h) => ({ ...h, customer_reference: "", purchase_date: "", notes: "" })); } },
     );
   };
 
@@ -107,6 +120,11 @@ export function ComplaintReceiptForm() {
     <Card>
       <CardHeader className="pb-3"><CardTitle>Receive complaint</CardTitle></CardHeader>
       <CardContent className="space-y-5">
+        <div className="space-y-1.5 rounded-lg border border-dashed p-3">
+          <div className="flex flex-wrap items-center gap-3"><PaperButton size="default" label={file ? "Another file" : "Fill from the challan"} name="Challan of the customer" onFile={(f) => { setRead(null); setFile(f); }} />{file ? <button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => { setFile(undefined); setRead(null); }}>Remove the file</button> : <span className="text-sm text-muted-foreground">PDF or photo of the customer's return challan. You check it and save.</span>}</div>
+          {read && !busy && <>{!read.lines.length ? <Note>No products could be read on this paper. Type them in, the picture is below.</Note> : doc?.scan && <Note>This is a scan or photo. Compare every number with the paper before you save.</Note>}{!head.customer_id && <Note>The customer could not be read. Choose the customer.</Note>}{!read.number && <Note>The number of the paper was not found. Type it in.</Note>}</>}
+          {file && <PaperPicture file={file} doc={doc} busy={busy} problem={problem} what="challan" />}
+        </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-1 lg:col-span-2">
             <Label>Customer *</Label>
@@ -164,10 +182,10 @@ export function ComplaintReceiptForm() {
           {lines.map((l) => (
             <div key={l.key} className="grid gap-2 rounded-md border p-2 lg:items-start lg:rounded-none lg:border-0 lg:p-0 lg:grid-cols-[minmax(0,1.3fr)_5rem_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem]"
                  style={partsOnly ? { gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1.1fr) 5rem minmax(0,1.2fr) minmax(0,1fr) 2.25rem" } : undefined}>
-              <select className={sel} value={l.part_id} onChange={(e) => setLine(l.key, { part_id: e.target.value, faulty_part_id: "" })}>
+              <div className="min-w-0 space-y-1"><select aria-label="Product" className={sel} value={l.part_id} onChange={(e) => setLine(l.key, { part_id: e.target.value, faulty_part_id: "", sure: true })}>
                 <option value="">Product…</option>
                 {ordered.map((p: any) => <option key={p.id} value={p.id}>{p.part_code} · {p.name}</option>)}
-              </select>
+              </select>{l.paper && <p className="text-xs text-muted-foreground">On the paper: <span className="text-foreground">{l.paper}</span></p>}{l.paper && l.part_id && !l.sure && <Note>Best match by name. Check that it is this product.</Note>}</div>
               {partsOnly && <FaultyPartPicker productId={l.part_id} value={l.faulty_part_id} onChange={(v) => setLine(l.key, { faulty_part_id: v })} />}
               <Input type="number" min={1} max={1000} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} />
               <Input value={l.symptom} onChange={(e) => setLine(l.key, { symptom: e.target.value })} placeholder="No sound, BT not pairing…" />

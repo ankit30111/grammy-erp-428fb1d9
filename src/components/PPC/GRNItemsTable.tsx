@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { QtyInput } from "@/components/ui/qty-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { num } from "@/hooks/usePlans";
+import { Note } from "@/components/Paper/Paper";
+import type { InvoiceLine } from "@/lib/po/readPo";
 
 interface GRNItem {
   purchase_order_item_id?: string;
@@ -13,6 +15,7 @@ interface GRNItem {
   po_quantity: number;
   received_quantity: number;
   pending_quantity: number;
+  paper?: InvoiceLine & { sure: boolean };
 }
 
 interface GRNItemsTableProps {
@@ -44,7 +47,8 @@ const GRNItemsTable = ({ grnItems, onQuantityUpdate, onReceiveAll, onSubmit, isS
           <TableBody>
             {grnItems.map((item, index) => { const over = item.received_quantity > item.pending_quantity; return (
               <TableRow key={item.purchase_order_item_id ?? item.part_id}>
-                <TableCell><PartCode code={item.part_code} className="text-sm font-medium" /><span className="block text-sm text-muted-foreground">{item.material_name}</span></TableCell>
+                <TableCell><PartCode code={item.part_code} className="text-sm font-medium" /><span className="block text-sm text-muted-foreground">{item.material_name}</span>
+                  {item.paper && <span className="mt-1 block space-y-0.5 text-xs text-muted-foreground"><span className="block">On the invoice: <span className="text-foreground">{item.paper.text}</span></span>{!item.paper.sure && <Note>Best match by name. Check that it is this part.</Note>}{item.paper.quantity === null && <Note>The quantity could not be read</Note>}{item.paper.warn.map((w) => <Note key={w}>{w.replace("on the PO", "on the invoice")}</Note>)}</span>}</TableCell>
                 <TableCell className="hidden text-right sm:table-cell">{num(item.po_quantity)}</TableCell>
                 <TableCell className="text-right font-medium">{num(item.pending_quantity)}</TableCell>
                 <TableCell className="text-right">

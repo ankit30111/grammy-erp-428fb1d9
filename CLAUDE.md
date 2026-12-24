@@ -29,6 +29,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | Work instruction and workflow chart of a finished good | The part's window, Documents (`Parts/WorkFiles.tsx`) | The edit form opens the same window. Big files go through `src/lib/bigFile.ts` |
 | CRS of a product | R&D, the product's CRS tab (`PLM/CrsTab.tsx`) | The Claude connector fills the same fields (`get_crs`, `fill_crs`). After a change to `crsFields.json` copy it to `supabase/functions/erp-mcp` and run `node scripts/check-connector.mjs` |
 | A new customer or vendor | Their own page (Customers, Vendors) | Only administrators may also add one from inside another form (the customer PO has it). Everybody else is sent to the page |
+| Filling a form from a printed sheet (PDF or photo) | `components/Paper/Paper.tsx` with `readPo.ts` | Used by the customer PO, both GRN forms (vendor's invoice) and Receive complaint (return challan). A form that is typed from paper gets the same: read, show beside the picture, the person saves |
 | Finding anything | The search box (Ctrl K): `search_everything()`, `search_files()` and `src/components/Search/places.tsx` | |
 
 ## Screens

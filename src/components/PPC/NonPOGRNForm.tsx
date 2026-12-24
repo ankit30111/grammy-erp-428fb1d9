@@ -11,6 +11,10 @@ import { RawMaterialDropdown } from './RawMaterialDropdown';
 import { useCreateGRN } from '@/hooks/useGRN';
 import { useToast } from '@/hooks/use-toast';
 import { useRawMaterials } from '@/hooks/useRawMaterials';
+import { Note, PaperButton, PaperPicture, usePaper } from '@/components/Paper/Paper';
+import { useVendors } from '@/hooks/useVendors';
+import { type InvoiceLine, lay, matchInvoice, readPo, type ReadPo } from '@/lib/po/readPo';
+import { useEffect } from 'react';
 import { entryUnitsFor, fmtQty, toStockQty } from '@/lib/units';
 
 interface NonPOGRNItem {
@@ -37,6 +41,17 @@ export const NonPOGRNForm = () => {
   const { mutate: createGRN, isPending } = useCreateGRN();
   const { toast } = useToast();
   const { rawMaterials } = useRawMaterials();
+
+  // From the vendor's invoice or challan: vendor, number and every line whose part is recognised.
+  const { vendors } = useVendors(), [file, setFile] = useState<File>(), [read, setRead] = useState<ReadPo | null>(null), [rest, setRest] = useState<InvoiceLine[]>([]), [said, setSaid] = useState<Record<string, InvoiceLine & { sure: boolean }>>({});
+  const { busy, doc, problem } = usePaper(file, (d) => setRead(readPo(d.pages.map((p) => p.words), d.scan, 'invoice')));
+  useEffect(() => {
+    if (!read || !rawMaterials.length || !vendors.length) return;
+    if (read.number) setInvoiceNumber(read.number);
+    const v = matchInvoice(read, [], vendors as any[]).vendor_id; if (v) setVendorId(v);
+    const { found, rest } = lay(read, rawMaterials.map((m: any) => ({ id: m.id, part_id: m.id, part_code: m.part_code, name: m.name, pending: 0 }))); setRest(rest); setSaid(Object.fromEntries(found));
+    setItems([...found].filter(([, l]) => l.quantity).map(([id, l]) => ({ id: `p${id}`, part_id: id, expected_quantity: l.quantity!, received_quantity: l.quantity!, unit: defaultUnit(id) })));
+  }, [read, rawMaterials.length, vendors.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addItem = () => {
     if (!newItem.part_id || newItem.expected_quantity <= 0) {
@@ -150,7 +165,7 @@ export const NonPOGRNForm = () => {
         setVendorId('');
         setInvoiceNumber('');
         setReceivedDate(new Date().toISOString().split('T')[0]);
-        setItems([]);
+        setItems([]); setFile(undefined); setRead(null); setRest([]); setSaid({});
         setNewItem({
           part_id: '',
           expected_quantity: 0,
@@ -199,7 +214,13 @@ export const NonPOGRNForm = () => {
       <CardHeader>
         <CardTitle>Create GRN Without Purchase Order</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-6">
+      <CardContent className={file ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]" : undefined}>
+        {file && <PaperPicture file={file} doc={doc} busy={busy} problem={problem} what="invoice" />}
+        <div className="min-w-0 space-y-6">
+        <div className="space-y-1.5 rounded-lg border border-dashed p-3">
+          <div className="flex flex-wrap items-center gap-3"><PaperButton size="default" label={file ? "Another file" : "Fill from the invoice"} name="Invoice of the vendor" onFile={(f) => { setRead(null); setItems([]); setRest([]); setSaid({}); setFile(f); }} />{!file && <span className="text-sm text-muted-foreground">PDF or photo of the vendor's invoice or challan. You check it and save.</span>}</div>
+          {read && !busy && <>{!read.lines.length && <Note>No lines could be read on this paper. Type them in beside the picture.</Note>}{doc?.scan && read.lines.length > 0 && <Note>This is a scan or photo. Compare every number with the paper before you save.</Note>}{!vendorId && <Note>The vendor could not be read. Choose the vendor.</Note>}{!read.number && <Note>The invoice number was not found. Type it in.</Note>}{rest.map((l, i) => <Note key={i}>Choose the part for: {l.text}{l.quantity !== null && `, ${l.quantity.toLocaleString("en-IN")}`}</Note>)}</>}
+        </div>
         {/* Basic Information */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-2">
@@ -310,7 +331,7 @@ export const NonPOGRNForm = () => {
                     return (
                       <TableRow key={item.id}>
                         <TableCell><PartCode code={material?.part_code} /></TableCell>
-                        <TableCell>{material?.name}</TableCell>
+                        <TableCell>{material?.name}{said[item.part_id] && <span className="block space-y-0.5 text-xs text-muted-foreground">On the invoice: {said[item.part_id].text}{!said[item.part_id].sure && <Note>Best match by name. Check that it is this part.</Note>}{said[item.part_id].warn.map((w) => <Note key={w}>{w.replace("on the PO", "on the invoice")}</Note>)}</span>}</TableCell>
                         <TableCell>
                           <Input
                             type="number"
@@ -371,6 +392,7 @@ export const NonPOGRNForm = () => {
             <p className="text-sm">Add materials above to create the GRN</p>
           </div>
         )}
+        </div>
       </CardContent>
     </Card>
   );
