@@ -1,4 +1,6 @@
 
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { TabBar } from "@/components/shell/TabBar";
@@ -76,11 +78,7 @@ const GRN = () => {
   };
 
   // Filter GRNs based on search query
-  const filteredGRNs = existingGRNs?.filter(grn => 
-    grn.grn_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    grn.vendors?.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    grn.purchase_orders?.po_number?.toLowerCase().includes(searchQuery.toLowerCase())
-  ) || [];
+  const { rows: filteredGRNs, close } = find(existingGRNs ?? [], searchQuery, (g) => textOf(g.grn_number, g.vendors?.name, g.purchase_orders?.po_number));
 
   const opened = existingGRNs?.find((g) => g.id === selectedGRN) as any;
   useAsked("open", setSelectedGRN, !grnLoading);
@@ -137,6 +135,7 @@ const GRN = () => {
                 </div>
               </CardHeader>
               <CardContent>
+                <CloseNote show={close} q={searchQuery} className="pb-3" />
                 {grnLoading ? (
                   <Loading className="justify-center py-8">Loading GRNs…</Loading>
                 ) : filteredGRNs && filteredGRNs.length > 0 ? (

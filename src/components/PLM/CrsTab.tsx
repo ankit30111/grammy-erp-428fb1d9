@@ -1,3 +1,5 @@
+import { find } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -72,15 +74,11 @@ export function CrsTab({ data, canEdit }: { data: any; canEdit: boolean }) {
   const mandatoryDone = mandatory.filter((f) => filled(effective(f.id))).length;
   const done = fields.filter((f) => filled(effective(f.id))).length;
 
-  const shown = fields.filter((f) => {
+  const { rows: shown, close } = find(fields.filter((f) => {
     if (filter === "mandatory" && !f.mandatory) return false;
     if (filter === "empty" && filled(effective(f.id))) return false;
-    if (q.trim()) {
-      const s = q.trim().toLowerCase();
-      return f.parameter.toLowerCase().includes(s) || f.id.toLowerCase().includes(s) || f.section.toLowerCase().includes(s);
-    }
     return true;
-  });
+  }), q, (f) => `${f.id} ${f.parameter} ${f.section}`);
   const sections = [...new Set(shown.map((f) => f.section))];
 
   const exportCrs = async () => {
@@ -140,6 +138,7 @@ export function CrsTab({ data, canEdit }: { data: any; canEdit: boolean }) {
           </p>
         )}
 
+        <CloseNote show={close} q={q} />
         {type && sections.length === 0 && <p className="text-sm text-muted-foreground">No fields match.</p>}
 
         {type && sections.map((s) => {

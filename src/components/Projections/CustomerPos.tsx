@@ -1,3 +1,5 @@
+import { find } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import { ChevronDown, FileText, FileUp, Plus } from "lucide-react";
@@ -26,8 +28,8 @@ export function CustomerPos() {
   const closeForm = () => { setForm(null); setFile(undefined); };
   useAsked("open", (id) => { setShow("all"); setOpen(id); showRow(id); }, !isLoading);
   useAsked("new", () => setForm("new"), canEdit);
-  const t = q.trim().toLowerCase(), customers = [...new Map(pos.map((p) => [p.customer_id, p.customers?.name ?? ""])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const rows = pos.filter((p) => (!customer || p.customer_id === customer) && (show === "all" || p.status === show) && (!t || `${p.po_number} ${p.customers?.name} ${p.lines.map((l) => `${l.parts?.part_code} ${l.parts?.name}`).join(" ")}`.toLowerCase().includes(t)));
+  const customers = [...new Map(pos.map((p) => [p.customer_id, p.customers?.name ?? ""])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const { rows, close } = find(pos.filter((p) => (!customer || p.customer_id === customer) && (show === "all" || p.status === show)), q, (p) => `${p.po_number} ${p.customers?.name} ${p.lines.map((l) => `${l.parts?.part_code} ${l.parts?.name}`).join(" ")}`);
   const total = (p: CustomerPo) => p.lines.reduce((n, l) => n + Number(l.quantity), 0), due = (p: CustomerPo) => p.lines.map((l) => l.due_on).sort()[0];
   return (
     <div className={cn("space-y-4 rounded-lg", over && "outline-dashed outline-2 outline-offset-8 outline-primary")}
@@ -42,6 +44,7 @@ export function CustomerPos() {
         </div>}
       </div>
       <p className="text-sm text-muted-foreground">{plural(rows.length, "PO")}, {num(rows.reduce((n, p) => n + total(p), 0))} pcs</p>
+      <CloseNote show={close} q={q} />
       <Card><CardContent className="p-0"><Table>
         <TableHeader><TableRow><TableHead className="w-8 pr-0" /><TableHead>PO</TableHead><TableHead className="hidden sm:table-cell">Customer</TableHead><TableHead className="hidden sm:table-cell">First delivery</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
         <TableBody>

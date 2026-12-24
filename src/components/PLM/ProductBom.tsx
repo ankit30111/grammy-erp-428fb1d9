@@ -1,3 +1,4 @@
+import { find } from "@/lib/find";
 import { Fragment, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Plus, Trash2, Upload } from "lucide-react";
@@ -49,7 +50,7 @@ export function PartPicker({ parts, value, onPick, placeholder, id }: {
                onPick(parts.find((p) => p.part_code === code) ?? null, e.target.value);
              }} />
       <datalist id={`${id}-list`}>
-        {text.length >= 1 && parts.filter((p) => `${p.part_code} ${p.name}`.toLowerCase().includes(text.toLowerCase().split(" — ")[0]))
+        {text.length >= 1 && find(parts, text.split(" — ")[0], (p) => `${p.part_code} ${p.name}`).rows
           .slice(0, 60).map((p) => <option key={p.id} value={`${p.part_code} — ${p.name}`} label={p.source_type?.startsWith("ASSEMBLED") ? "sub-assembly" : undefined} />)}
       </datalist>
     </>

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
+import { fuzzystrmatch } from "@electric-sql/pglite/contrib/fuzzystrmatch";
 
 const MIGRATIONS = fileURLToPath(new URL("../supabase/migrations/", import.meta.url));
 /** Everything before this one was replaced by it. */
@@ -35,7 +36,10 @@ CREATE FUNCTION storage.filename(name text) RETURNS text LANGUAGE sql IMMUTABLE 
 CREATE SCHEMA cron; CREATE TABLE cron.job (jobid bigserial, schedule text, command text, jobname text); CREATE FUNCTION cron.schedule(a text, b text, c text) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$; CREATE FUNCTION cron.unschedule(a text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 CREATE FUNCTION cron.unschedule(a bigint) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 CREATE PUBLICATION supabase_realtime;
-CREATE FUNCTION public.auth_user_can_access_module(_module text) RETURNS boolean LANGUAGE plpgsql STABLE AS $$ BEGIN RETURN public.has_role(_module); END $$;
+CREATE FUNCTION public.auth_user_can_access_module(_module text) RETURNS boolean LANGUAGE plpgsql STABLE AS $$ BEGIN RETURN public.has_role(CASE WHEN _module <> 'core' THEN _module END); END $$;
+CREATE POLICY storage_bucket_module_select ON storage.objects FOR SELECT TO authenticated USING (
+  (bucket_id IN ('vendor-documents', 'customer-documents', 'product-documents', 'raw-material-documents') AND public.auth_user_can_access_module('core'))
+  OR (bucket_id IN ('iqc-reports', 'capa-documents') AND public.auth_user_can_access_module('quality')) OR (bucket_id = 'npd-specifications' AND public.auth_user_can_access_module('rnd')));
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
 `;
 /** The HR tables are older than FIRST. */
@@ -49,7 +53,7 @@ CREATE TABLE public.attendance (break_hours numeric, check_in_time text, check_o
 CREATE TABLE public.payroll (allowances numeric, basic_salary numeric, deductions numeric, employee_id uuid, gross_salary numeric, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), month numeric, net_salary numeric, overtime_amount numeric, overtime_hours numeric, present_days numeric, processed_date date, status text, total_working_days numeric, year numeric);
 CREATE TABLE public.performance_reviews (action_plan text, areas_for_improvement text, communication_rating text, created_at timestamptz DEFAULT now(), employee_id uuid, feedback text, goals_achieved text, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), next_review_date date, overall_rating text, punctuality_rating text, review_period_end date, review_period_start date, reviewer_id uuid, teamwork_rating text, technical_skills_rating text);`;
 
-const db = new PGlite({ extensions: { pgcrypto, uuid_ossp } });
+const db = new PGlite({ extensions: { pgcrypto, uuid_ossp, fuzzystrmatch } });
 await db.exec(SUPABASE + HR + "SET search_path = public, extensions;");
 for (const f of fs.readdirSync(MIGRATIONS).filter((x) => x.endsWith(".sql") && x >= FIRST).sort()) {
   const sql = fs.readFileSync(MIGRATIONS + f, "utf8").replace(/CREATE EXTENSION IF NOT EXISTS pg_cron[^;]*;/gi, "");
@@ -196,5 +200,36 @@ await db.query("INSERT INTO storage.objects (bucket_id, name) VALUES ('software-
 const find = (who, t) => as(who, () => q("SELECT * FROM search_everything($1)", [t]));
 ok((await find("buyer", "z015")).some((r) => r.code === "Z-015") && (await find("buyer", "lee")).some((r) => r.kind === "vendor") && (await find("buyer", a.po_number)).some((r) => r.kind === "po"), "search finds parts, vendors and POs");
 ok((await find("buyer", "%")).length === 0 && (await find("buyer", "a")).length === 0, "search ignores single signs");
-for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)", "customer_po_save(uuid,uuid,text,date,text,jsonb,text,text)", "software_set_ic(uuid,uuid)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
+// ── forgiving search ──
+const JA = {}; await db.exec("SET session_replication_role = replica"); // the category rule wants a brand and a model for J codes
+for (const [c, n] of [["JA-006", "SWISS MILITARY J6"], ["JS-006", "SOUNDBAR 80W"], ["JA-016", "TOWER 60W"], ["JA-060", "TOWER 100W"]]) JA[c] = await val("INSERT INTO parts (part_code, name, category, source_type) VALUES ($1,$2,'B','ASSEMBLED_STOCKED') RETURNING id", [c, n]);
+await db.exec("SET session_replication_role = origin");
+await db.query("INSERT INTO vendors (vendor_code, name) VALUES ('', 'RECEIVER WORKS'), ('', 'PHILIPS LIGHTING'), ('', 'KIRAN AMPLIFIERS')");
+const codes = async (t) => (await find("buyer", t)).map((r) => r.code ?? r.title), names = async (t) => (await find("buyer", t)).map((r) => r.title);
+const j6 = await codes("J6"); ok(j6.includes("JA-006") && j6.includes("JS-006") && !j6.includes("JA-016") && !j6.includes("JA-060"), "J6 finds JA-006 and JS-006, not JA-016 or JA-060");
+ok((await codes("ja06")).includes("JA-006") && (await codes("ja 6"))[0] === "JA-006" && (await codes("aj6")).includes("JA-006"), "JA06, JA 6 and AJ6 find JA-006");
+for (const [t, w] of [["reciever", "RECEIVER WORKS"], ["reciv", "RECEIVER WORKS"], ["filips", "PHILIPS LIGHTING"], ["phillps", "PHILIPS LIGHTING"], ["amplifer", "KIRAN AMPLIFIERS"], ["battrey", "BATTERY PACK"], ["phlips", "PHILIPS LIGHTING"], ["frnt gril", "FRONT GRILL"]]) ok((await names(t)).includes(w), `"${t}" finds ${w}`);
+ok((await find("buyer", "reciever")).every((r) => r.place >= 500) && (await find("buyer", "receiver")).some((r) => r.place < 500), "close matches are marked as close");
+ok((await find("buyer", "xqzwvv")).length === 0, "nonsense finds nothing");
+
+// ── all files ──
+await db.query("INSERT INTO storage.objects (bucket_id, name) SELECT DISTINCT 'software-releases', file_path FROM software_releases WHERE file_path IS NOT NULL");
+await db.query("INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ('raw-material-documents', $1, '{\"size\":\"2048\"}'), ('raw-material-documents', 'iqc_checklists/fe13e330-8475-4be8-b9d5-5da81ff66eaf_1750220566974_E-109.pdf', '{\"size\":\"10\"}'), ('vendor-documents', 'gst_1790235272847_LEE GST.pdf', '{\"size\":\"10\"}'), ('employee-photos', 'GA-001/e0928176-d064-4390-b5cd-c9d31a9ba8be_1792661895247.jpg', '{\"size\":\"10\"}')", [`images/${JA["JA-006"]}_1792926995683_17929269764802102390723105384298.jpg`]);
+await db.query("UPDATE parts SET image_url = $1 WHERE id = $2", [`images/${JA["JA-006"]}_1792926995683_17929269764802102390723105384298.jpg`, JA["JA-006"]]);
+await db.query("UPDATE vendors SET gst_certificate_url = 'gst_1790235272847_LEE GST.pdf' WHERE id = $1", [V["LEE PLASTICS"]]);
+const listFiles = (who) => as(who, () => q("SELECT * FROM erp_files ORDER BY folder, file_name")), all = await listFiles("sam"), named = (n) => all.find((f) => f.file_name === n);
+ok(named("JA-006 Photo.jpg")?.code === "JA-006" && !named("JA-006 Photo.jpg").state && Number(named("JA-006 Photo.jpg").size) === 2048, "a photo without a name is called after its part");
+ok(named("E-109.pdf")?.state === "Not on any part" && named("E-109.pdf").rec_id === null, "an old checklist is listed, and not tied to today's part of that code");
+ok(named("LEE GST.pdf")?.title === "LEE PLASTICS" && named("LEE GST.pdf").what === "GST certificate", "a vendor certificate shows its vendor");
+ok(all.length === (await val("SELECT count(*)::int FROM storage.objects WHERE bucket_id <> 'software-tools'")) + (await val("SELECT count(*)::int FROM chipset_tool_files")), "every stored file is in the list once");
+ok(all.some((f) => f.folder === "Employee photos") && !(await listFiles("store")).some((f) => f.folder === "Employee photos"), "photos of employees only for HR and Admin");
+const soft = all.filter((f) => f.folder === "Software"), softStore = (await listFiles("store")).filter((f) => f.folder === "Software");
+console.log("     software:", soft.map((f) => `${f.file_name} [${f.state}] ${f.title}`).join(" | ")); ok(soft.length > softStore.length && softStore.length > 0 && softStore.every((f) => f.state === "In production"), "the store sees only software in production");
+const findFile = (who, t) => as(who, () => q("SELECT * FROM search_files($1)", [t]));
+ok((await findFile("sam", "lee gst")).length === 1 && (await findFile("sam", "certificate")).length === 1 && (await findFile("sam", "certficate")).some((r) => r.place >= 500) && (await findFile("sam", "j6")).some((r) => r.title === "JA-006 Photo.jpg"), "the search box finds files by name, by kind, misspelt, and by the short code of the part");
+ok((await findFile("store", "lee gst")).length === 0, "the search box does not show the store a vendor certificate");
+ok(!(await listFiles("mgr")).some((f) => f.folder === "Vendor documents") && !(await listFiles("store")).some((f) => f.folder === "Vendor documents"), "vendor certificates only for administrators");
+ok(await val("SELECT NOT has_table_privilege('anon','erp_files','SELECT')"), "nobody without a login can list files");
+
+for (const f of ["change_purchase_order(uuid,uuid,date,text,jsonb)", "reject_purchase_order(uuid,text)", "approve_purchase_orders(uuid[])", "search_everything(text)", "search_files(text)", "certificate_files()", "customer_po_save(uuid,uuid,text,date,text,jsonb,text,text)", "software_set_ic(uuid,uuid)"]) ok(!(await val("SELECT has_function_privilege('anon', $1, 'execute')", ["public." + f])), "nobody without a login can call " + f.split("(")[0]);
 console.log(bad ? `FAILED: ${bad}` : "All good"); process.exit(bad ? 1 : 0);

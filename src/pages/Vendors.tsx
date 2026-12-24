@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useState, type ReactNode } from "react";
 import { Edit, FileText, Plus, Search, Trash2 } from "lucide-react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
@@ -125,7 +127,7 @@ const Vendors = () => {
   const [removing, setRemoving] = useState<any>(null);
 
   const q = searchQuery.trim().toLowerCase();
-  const shown = vendors.filter((v) => !q || [v.vendor_code, v.name, v.email, v.supplies, v.gst_number, v.contact_person_name, v.location].some((x) => String(x ?? "").toLowerCase().includes(q)));
+  const { rows: shown, close } = find(vendors, q, (v) => textOf(v.vendor_code, v.name, v.email, v.supplies, v.gst_number, v.contact_person_name, v.location));
   const ids = shown.map((v) => v.id), vendor = (id: string | null) => vendors.find((v) => v.id === id);
   const viewed = vendor(viewId), edited = vendor(editId), nextId = editId ? ids[ids.indexOf(editId) + 1] : undefined;
   const edit = (id: string) => { setTyped(false); setViewId(null); setEditId(id); };
@@ -146,6 +148,7 @@ const Vendors = () => {
             </div>
             <span className="text-sm text-muted-foreground">{!isLoading && `${shown.length} vendor${shown.length === 1 ? "" : "s"}${q ? " found" : ""}`}</span>
           </div>
+          <CloseNote show={close} q={searchQuery} />
           <div className="overflow-x-auto rounded-md border">
             <Table>
               <TableHeader>

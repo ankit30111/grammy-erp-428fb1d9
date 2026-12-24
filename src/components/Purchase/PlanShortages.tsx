@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Search } from "lucide-react";
@@ -27,10 +29,9 @@ export function PlanShortages({ onPrepare }: { onPrepare: (d: Draft[]) => void }
   const supply = useSetSupply(), { canEditMasters } = usePermissions();
   const [plan, setPlan] = useParam("plan"), [src, setSrc] = useParam("source"), [show, setShow] = useParam("show", "short");
   const [q, setQ] = useState(""), [ticked, setTicked] = useState<Set<string>>(new Set());
-  const open = plans.filter((p) => p.status === "OPEN"), byPlan = new Map(plans.map((p) => [p.id, p])), t = q.trim().toLowerCase();
-  const rows = lines.filter((l) => (!plan || l.plan_id === plan) && (!src || (src === "unset" ? !l.source : l.source === src))
-    && (show === "all" || (show === "count" ? l.count_first : l.to_order > 0 || l.to_make > 0 || l.in_kit > 0))
-    && (!t || `${l.part_code} ${l.name} ${l.vendor_name ?? ""}`.toLowerCase().includes(t)));
+  const open = plans.filter((p) => p.status === "OPEN"), byPlan = new Map(plans.map((p) => [p.id, p]));
+  const { rows, close } = find(lines.filter((l) => (!plan || l.plan_id === plan) && (!src || (src === "unset" ? !l.source : l.source === src))
+    && (show === "all" || (show === "count" ? l.count_first : l.to_order > 0 || l.to_make > 0 || l.in_kit > 0))), q, (l) => textOf(l.part_code, l.name, l.vendor_name));
   const picked = rows.filter((l) => ticked.has(key(l))), use = picked.length ? picked : rows, ready = use.filter(canOrder), toCount = rows.filter((l) => l.count_first).length;
   const ids = [...new Set(picked.filter((l) => l.source !== "MADE").map((l) => l.part_id))];
   const tick = (l: PlanLine, on: boolean) => { const n = new Set(ticked); if (on) n.add(key(l)); else n.delete(key(l)); setTicked(n); };
@@ -63,6 +64,7 @@ export function PlanShortages({ onPrepare }: { onPrepare: (d: Draft[]) => void }
         {canEditMasters && ids.length > 0 && <div className="w-52"><SearchPick small label="Set vendor of ticked parts" placeholder="Set vendor" value="" onChange={(v) => save(ids, { vendor: v })} options={vendorOptions} /></div>}
       </PrepareBar>
 
+      <CloseNote show={close} q={q} />
       {/* Phones: one card per part */}
       <ul className="space-y-3 lg:hidden">
         {rows.map((l) => (

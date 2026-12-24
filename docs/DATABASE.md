@@ -124,6 +124,13 @@ When a screen looks wrong, open **Management → System Check** (`system_health_
 | `spare_order_items` | One part on a spare order. | parts, spare_orders |
 | `spare_orders` | An order for spare parts. | customers, plants |
 
+## Files
+
+Files lie in the storage buckets; a record keeps the path. The view `erp_files` lists all of them with their readable
+name, folder and record, and runs with the access of the signed-in person. `certificate_files()` gives administrators the
+owner of a vendor's or customer's certificate. `search_files()` and `search_everything()` answer the box in the top bar; both
+compare with `search_rank()`.
+
 ## R&D
 
 | Table | What one row is | Links to |

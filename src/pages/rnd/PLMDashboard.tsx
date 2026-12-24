@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
@@ -45,10 +47,7 @@ const PLMDashboard = () => {
     return m;
   }, [openIssues]);
 
-  const shown = products.filter((p) =>
-    (status === "ALL" || p.status === status) &&
-    (stage === null || p.stage === stage) &&
-    (!q || `${p.product_code} ${p.name} ${p.client ?? ""}`.toLowerCase().includes(q.toLowerCase())));
+  const { rows: shown, close } = find(products.filter((p) => (status === "ALL" || p.status === status) && (stage === null || p.stage === stage)), q, (p) => textOf(p.product_code, p.name, p.client));
   const active = products.filter((p) => p.status === "ACTIVE");
 
   return (
@@ -98,6 +97,7 @@ const PLMDashboard = () => {
                 </select>
                 {stage !== null && <Button variant="outline" size="sm" className="h-9" onClick={() => setStage(null)}>All stages</Button>}
               </div>
+              <CloseNote show={close} q={q} />
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>

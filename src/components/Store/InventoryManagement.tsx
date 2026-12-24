@@ -1,3 +1,5 @@
+import { find } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
@@ -37,7 +39,7 @@ export default function InventoryManagement() {
   }, [inventory, oldStock]);
   const is = (r: Row, s: Show) => (s === "all" ? true : s === "old" ? r.old : r.old ? false : s === "none" ? r.quantity === 0 : r.quantity > 0 && r.quantity <= r.minimum);
   const count = (s: Show) => rows.filter((r) => is(r, s)).length, anyMinimum = rows.some((r) => r.minimum > 0);
-  const t = q.trim().toLowerCase(), list = rows.filter((r) => is(r, show) && (!t || `${r.code} ${r.code.replace(/-/g, "")} ${r.name}`.toLowerCase().includes(t)));
+  const t = q.trim().toLowerCase(), { rows: list, close } = find(rows.filter((r) => is(r, show)), q, (r) => `${r.code} ${r.name}`);
   const { shown, hasMore, more, reach } = useGrowingList(list.length, `${t}|${show}`);
   const ids = list.filter((r) => !r.old).map((r) => r.id), opened = rows.find((r) => r.id === open);
   const go = (id: string) => { reach(list.findIndex((r) => r.id === id)); setOpen(id); };
@@ -54,6 +56,7 @@ export default function InventoryManagement() {
           options={[["all", `All ${num(count("all"))}`], ...(anyMinimum ? [["low", `Low ${num(count("low"))}`] as const] : []), ["none", `Nothing left ${num(count("none"))}`], ...(oldStock.length ? [["old", `Not counted ${num(count("old"))}`] as const] : [])]} />
         <span className="ml-auto text-sm text-muted-foreground">{plural(list.length, "part")}</span>
       </div>
+      <CloseNote show={close} q={q} />
       <Card><CardContent className="p-0"><Table>
         <TableHeader><TableRow><TableHead>Part</TableHead><TableHead className="text-right">In the store</TableHead>{anyMinimum && <TableHead className="hidden text-right sm:table-cell">Minimum</TableHead>}<TableHead className="hidden sm:table-cell">Last movement</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
         <TableBody>

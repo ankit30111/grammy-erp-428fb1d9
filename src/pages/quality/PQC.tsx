@@ -1,4 +1,6 @@
 
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useState } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -34,7 +36,7 @@ const PQC = () => {
         .from("production_orders")
         .select(`
           *,
-          parts!inner(name),
+          parts!inner(part_code, name),
           kit_preparation (
             status
           ),
@@ -70,12 +72,14 @@ const PQC = () => {
         `)
         .eq("status", "COMPLETED")
         .order("updated_at", { ascending: false })
-        .limit(10);
+        .limit(300);
 
       if (error) throw error;
       return data || [];
     },
   });
+  // The latest ten; the search looks through more.
+  const [q, setQ] = useState(""), { rows: found, close } = find(completedProduction as any[], q, (p) => textOf(p.voucher_number, p.parts?.part_code, p.parts?.name, p.production_schedules?.projections?.customers?.name));
 
   const handleActionsClick = (productionId: string) => {
     setSelectedProduction(productionId);
@@ -152,11 +156,12 @@ const PQC = () => {
                 <CardTitle>Completed Production</CardTitle>
                 <div className="relative w-full sm:w-64">
                   <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input placeholder="Search by voucher or product" className="pl-8" />
+                  <Input placeholder="Search by voucher or product" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
                 </div>
               </CardHeader>
               <CardContent>
-                {completedProduction.length === 0 ? (
+                <CloseNote show={close} q={q} className="pb-3" />
+                {found.length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground">
                     No completed production orders found
                   </div>
@@ -173,7 +178,7 @@ const PQC = () => {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {completedProduction.map((prod) => (
+                      {(q.trim() ? found : found.slice(0, 10)).map((prod: any) => (
                         <TableRow key={prod.id}>
                           <TableCell className="font-medium">{prod.voucher_number}</TableCell>
                           <TableCell>{prod.parts?.name}</TableCell>

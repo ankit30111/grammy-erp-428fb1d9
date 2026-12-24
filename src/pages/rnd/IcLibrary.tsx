@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { FileText, Pencil, Plus, Search } from "lucide-react";
@@ -33,11 +35,8 @@ export default function IcLibrary() {
   const [cat, setCat] = useState("all");
   const [editing, setEditing] = useState<IcWithUse | "new" | null>(null);
 
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return ics.filter((ic) => (cat === "all" || ic.category === cat) &&
-      (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.value_rating ?? ""} ${chipset.get(ic.chipset_id ?? "") ?? ""} ${ic.uses.map((u) => u.model?.part_code).join(" ")} ${ic.pcbs.map((u) => u.pcb?.part_code).join(" ")}`.toLowerCase().includes(s)));
-  }, [ics, q, cat, chipset]);
+  const { rows: shown, close } = useMemo(() => find(ics.filter((ic) => cat === "all" || ic.category === cat), q,
+    (ic) => textOf(ic.ic_number, ic.manufacturer, ic.value_rating, chipset.get(ic.chipset_id ?? ""), ...ic.uses.map((u) => u.model?.part_code), ...ic.pcbs.map((u) => u.pcb?.part_code))), [ics, q, cat, chipset]);
 
   return (
     <DashboardLayout>
@@ -58,6 +57,7 @@ export default function IcLibrary() {
               {categories.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
+          <CloseNote show={close} q={q} />
           <div className="overflow-x-auto rounded-md border">
             <Table className="min-w-[44rem]">
               <TableHeader>

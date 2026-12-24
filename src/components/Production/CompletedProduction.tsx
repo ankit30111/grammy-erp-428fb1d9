@@ -1,4 +1,6 @@
 
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -44,14 +46,7 @@ const CompletedProduction = () => {
     },
   });
 
-  const filteredProduction = completedProduction.filter(order => {
-    const searchLower = searchTerm.toLowerCase();
-    return (
-      order.voucher_number.toLowerCase().includes(searchLower) ||
-      order.parts?.name?.toLowerCase().includes(searchLower) ||
-      order.production_schedules?.projections?.customers?.name?.toLowerCase().includes(searchLower)
-    );
-  });
+  const { rows: filteredProduction, close } = find(completedProduction, searchTerm, (o) => textOf(o.voucher_number, o.parts?.part_code, o.parts?.name, o.production_schedules?.projections?.customers?.name));
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -89,6 +84,7 @@ const CompletedProduction = () => {
         </div>
       </CardHeader>
       <CardContent>
+        <CloseNote show={close} q={searchTerm} className="pb-3" />
         {filteredProduction.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             <p>No completed production orders found</p>

@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -384,11 +386,9 @@ export function EmployeeManagement() {
     setIsDialogOpen(true);
   };
 
-  const q = search.trim().toLowerCase();
-  const shown = (employees ?? [])
+  const { rows: shown, close } = find((employees ?? [])
     .filter((e: any) => view === 'all' || (view === 'left') === !!(e.leaving_date && e.status !== 'active' && e.status !== 'on_leave' && e.leaving_date <= todayIso()))
-    .filter((e: any) => !q || [e.employee_code, e.first_name, e.last_name, e.position, e.department, e.email, e.city]
-      .some((v) => String(v ?? '').toLowerCase().includes(q)));
+    , search, (e: any) => textOf(e.employee_code, e.first_name, e.last_name, e.position, e.department, e.email, e.city));
 
   const ids = shown.map((e: any) => e.id as string);
   const viewing = (employees ?? []).find((e: any) => e.id === viewingId);
@@ -712,6 +712,7 @@ export function EmployeeManagement() {
             ) : <span className="text-xs text-muted-foreground">Tick employees to print several ID cards at once</span>}
           </div>
 
+          <CloseNote show={close} q={search} />
           {isLoading ? (
             <Loading className="justify-center py-10">Loading employees…</Loading>
           ) : !shown.length ? (

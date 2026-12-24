@@ -1,3 +1,4 @@
+import { find, textOf } from "@/lib/find";
 import { useMemo, useState } from "react";
 import { Archive, ArchiveRestore, ExternalLink, FileText, Film, Pencil, Plus, Printer, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -366,9 +367,7 @@ function AddEmployeesDialog({ p, session, already, onClose }: { p: Program; sess
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const list = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return employees.filter((e) => (e.status ?? "active") === "active" && !already.has(e.id) &&
-      (!s || `${e.employee_code} ${e.first_name} ${e.last_name ?? ""} ${e.department ?? ""}`.toLowerCase().includes(s)));
+    return find(employees.filter((e) => (e.status ?? "active") === "active" && !already.has(e.id)), q, (e) => textOf(e.employee_code, e.first_name, e.last_name, e.department)).rows;
   }, [employees, q, already]);
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   return (

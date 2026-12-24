@@ -46,6 +46,7 @@ import HRDashboard from "@/pages/dashboards/HRDashboard";
 import GRN from "./pages/GRN";
 import Approvals from "./pages/Approvals";
 import MyTasksPage from "./pages/MyTasksPage";
+import Files from "./pages/Files";
 import PurchaseDiscrepancies from "./pages/PurchaseDiscrepancies";
 import { AuthGuard } from "@/components/Auth/AuthGuard";
 import { ModuleGuard } from "@/components/Auth/ModuleGuard";
@@ -77,6 +78,7 @@ function App() {
               <Route element={<AuthGuard><AppShell /></AuthGuard>}>
                 <Route path="/dashboard" element={<Index />} />
                 <Route path="/my-tasks" element={<MyTasksPage />} />
+                <Route path="/files" element={<Files />} />
                 <Route path="/dashboard/ppc" element={<PPCDashboard />} />
                 <Route path="/dashboard/ppc/serial-numbers" element={<SerialNumberManagement />} />
                 <Route path="/quality" element={<Quality />} />

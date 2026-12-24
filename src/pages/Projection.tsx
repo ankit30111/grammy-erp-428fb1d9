@@ -1,4 +1,5 @@
 
+import { find, textOf } from "@/lib/find";
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
@@ -67,14 +68,12 @@ const Projection = () => {
 
   // Earliest month first (the list arrives in that order); within a month, by finished good code.
   const shown = useMemo(() => {
-    const q = filters.search.trim().toLowerCase();
-    return ((projections ?? []) as any[])
+    return [...find(((projections ?? []) as any[])
       .filter((r) =>
         (filters.brand === ALL || r.parts?.brand === filters.brand) &&
         (filters.category === ALL || r.parts?.category === filters.category) &&
         (filters.month === ALL || String(r.month ?? "").startsWith(filters.month)) &&
-        (filters.customer === ALL || r.customers?.id === filters.customer) &&
-        (!q || `${r.parts?.part_code ?? ""} ${r.parts?.name ?? ""}`.toLowerCase().includes(q)))
+        (filters.customer === ALL || r.customers?.id === filters.customer)), filters.search, (r) => textOf(r.parts?.part_code, r.parts?.name)).rows]
       .sort((a, b) => String(a.month).localeCompare(String(b.month)) || String(a.parts?.part_code ?? "").localeCompare(String(b.parts?.part_code ?? "")));
   }, [projections, filters]);
   // A cancelled projection stays in the list and counts for nothing.
@@ -83,12 +82,12 @@ const Projection = () => {
   // What customers have confirmed, and what is already in a production plan, for the same filters.
   const { data: customerPos = [] } = useCustomerPos(), { data: plans = [] } = usePlans();
   const confirmed = useMemo<Confirmed[]>(() => {
-    const q = filters.search.trim().toLowerCase();
-    return customerPos.filter((po) => po.status === "OPEN" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
+    const lines = customerPos.filter((po) => po.status === "OPEN" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
       // boards and other parts sold on their own have no projection
       .filter((l) => l.parts && (l.parts.source_type ?? "FINISHED_GOOD") === "FINISHED_GOOD" && (filters.brand === ALL || l.parts.brand === filters.brand) && (filters.category === ALL || l.parts.category === filters.category)
-        && (filters.month === ALL || l.due_on.startsWith(filters.month)) && (!q || `${l.parts.part_code} ${l.parts.name}`.toLowerCase().includes(q)))
+        && (filters.month === ALL || l.due_on.startsWith(filters.month)))
       .map((l) => ({ part: { ...l.parts!, id: l.part_id }, month: l.due_on.slice(0, 7), quantity: Number(l.quantity), customer: { id: po.customer_id, name: po.customers?.name ?? "" } })));
+    return find(lines, filters.search, (l) => `${l.part.part_code} ${l.part.name}`).rows;
   }, [customerPos, filters]);
   const inPlans = useMemo(() => {
     const by = new Map<string, number>();

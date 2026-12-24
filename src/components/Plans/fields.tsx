@@ -36,7 +36,7 @@ export function SearchPick({ label, value, onChange, options, className, small, 
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[min(26rem,calc(100vw-2rem))] p-0" align="start">
-        <Command filter={(v, s) => (v.toLowerCase().includes(s.trim().toLowerCase()) ? 1 : 0)}>
+        <Command>
           <CommandInput placeholder="Type to search" />
           <CommandList><CommandEmpty>{empty}</CommandEmpty><CommandGroup>
             {options.map(([v, l]) => <CommandItem key={v || "_"} value={`${l} ${v}`} onSelect={() => { onChange(v); setOpen(false); }}><Check className={cn("mr-2 h-4 w-4 shrink-0", v === value ? "opacity-100" : "opacity-0")} /><span className="min-w-0">{l}</span></CommandItem>)}

@@ -1,3 +1,4 @@
+import { find, textOf } from "@/lib/find";
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CircuitBoard, FileText, Plus, Trash2 } from "lucide-react";
@@ -24,10 +25,7 @@ function AddComponentDialog({ pcbId, alternateFor, existingIds, onClose }: {
   const [qty, setQty] = useState("1");
   const [positions, setPositions] = useState("");
   const found = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return library
-      .filter((c) => !existingIds.has(c.id) && (!alternateFor || c.category === alternateFor.ic.category))
-      .filter((c) => !s || `${c.ic_number} ${c.manufacturer ?? ""} ${c.value_rating ?? ""} ${c.category}`.toLowerCase().includes(s))
+    return find(library.filter((c) => !existingIds.has(c.id) && (!alternateFor || c.category === alternateFor.ic.category)), q, (c) => textOf(c.ic_number, c.manufacturer, c.value_rating, c.category)).rows
       .slice(0, 40);
   }, [library, q, existingIds, alternateFor]);
 

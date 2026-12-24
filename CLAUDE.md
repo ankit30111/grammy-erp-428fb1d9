@@ -23,7 +23,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | Where the stock of a part went | `/store?tab=inventory`, click the part | |
 | Receiving material | `/grn` | |
 | What waits for somebody | `my_tasks()` in the database | Dashboard, bell, menu numbers |
-| Finding anything | The search box (Ctrl K): `search_everything()` and `src/components/Search/places.tsx` | |
+| Any uploaded file: find, look at, download | `/files` (`Files.tsx`), from the view `erp_files` | Files are added and replaced where they belong, never here. A new file store needs its branch in `erp_files` |
+| Finding anything | The search box (Ctrl K): `search_everything()`, `search_files()` and `src/components/Search/places.tsx` | |
 
 ## Screens
 
@@ -34,6 +35,9 @@ and extend that one. Links from other pages may lead to it; a second screen for 
   `showRow(id)` brings the list back to it (rows carry `data-row`). Long forms: `<DialogFooter sticky>`.
 - Use what is there: `Segmented`, `SearchPick`, `QtyInput` (decimals), `EmptyState`, `Loading`, `TableEmpty`, `Badge`
   (prints a status as words), `PageHeader` (sets the browser tab), `TabBar`, `SortHead` (a heading that sorts).
+- Every search box compares with `find()` from `src/lib/find.ts` (J6 finds JA-006, recieve finds receive), never with `includes()`.
+  Show `<CloseNote>` above the list. `public.search_rank` holds the same rules for Ctrl K: change both, then run
+  `node scripts/check-search.mjs` and `node scripts/local-db.mjs`.
 - Few steps, plain words, no jargon. Undo or a second click instead of "Are you sure?". It has to work on a phone.
 - Never show a made-up or empty figure. If it cannot be worked out, leave it out.
 

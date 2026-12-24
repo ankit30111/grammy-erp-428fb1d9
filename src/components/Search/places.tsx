@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Boxes, Building2, ClipboardList, Container, FileCheck2, FileText, Layers, ListTodo, MessageSquare, PackageCheck, User, UserPlus } from "lucide-react";
+import { Boxes, Building2, ClipboardList, Container, File, FileCheck2, FileText, Layers, ListTodo, MessageSquare, PackageCheck, User, UserPlus } from "lucide-react";
 import { managementItems, navigationItems } from "@/components/Navigation/navigationConfig";
 
 /** A page, or one tab of a page, that the search box can open. */
@@ -35,8 +35,11 @@ const MORE: Place[] = [
   { to: "/rnd/ics", label: "IC Library", under: "R&D", module: "rnd", words: "chip amplifier bluetooth" },
 ];
 
+/** Other words for a page of the menu. */
+const ALSO: Record<string, string> = { "/files": "file manager folder documents download software drawings photos upload" };
+
 export const PLACES: Place[] = [
-  ...pages,
+  ...pages.map((p) => ({ ...p, words: ALSO[p.to] })),
   ...Object.entries(TABS).flatMap(([path, tabs]) => {
     const page = pages.find((p) => path === p.to || path.startsWith(`${p.to}/`));
     return tabs.map(([tab, label, words]): Place => ({ to: `${path}?tab=${tab}`, label, words, under: page?.label, icon: page?.icon, module: page?.module, adminOnly: page?.adminOnly }));
@@ -68,7 +71,10 @@ export function rankPlace(p: Place, q: string) {
   return name.startsWith(t) ? 1 : typed.every((w) => starts(name, w)) ? 2 : 3;
 }
 
-/** One found record, as public.search_everything returns it. */
+/** What a page is found by when nothing is written like the typed words. */
+export const placeText = (p: Place) => [p.label, p.under, p.words].filter(Boolean).join(" ");
+
+/** One found record or file, as public.search_everything and public.search_files return it. place 500 and more: only spelt almost like it. */
 export interface Hit { kind: string; id: string; code: string | null; title: string | null; note: string | null; place: number }
 
 /** What each kind of record is called and where it opens. */
@@ -84,5 +90,6 @@ export const KINDS: Record<string, { name: string; icon: ReactElement; to: (h: H
   grn: { name: "Goods receipts", icon: <PackageCheck size={17} />, to: (h) => `/grn?tab=tracking&open=${h.id}` },
   container: { name: "Containers", icon: <Container size={17} />, to: (h) => `/container-tracking?tab=containers&open=${h.id}` },
   employee: { name: "Employees", icon: <User size={17} />, to: (h) => `/management/hr?tab=employees&open=${h.id}` },
+  file: { name: "Files", icon: <File size={17} />, to: (h) => `/files?open=${h.id}` },
   task: { name: "Tasks", icon: <ListTodo size={17} />, to: (h) => `/my-tasks?open=${h.id}` },
 };

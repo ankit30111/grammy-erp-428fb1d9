@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { TableSkeleton, TableEmpty } from "@/components/ui/table-state";
@@ -28,16 +30,7 @@ export const MaterialShortagesPage = ({ onPrepare }: { onPrepare: (d: Draft[]) =
   const [selected, setSelected] = useState<ShortageRow | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
 
-  const rows = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return shortages;
-    return shortages.filter(
-      (row) =>
-        row.part_code.toLowerCase().includes(term) ||
-        row.name.toLowerCase().includes(term) ||
-        (row.vendor_name || "").toLowerCase().includes(term),
-    );
-  }, [shortages, search]);
+  const { rows, close } = useMemo(() => find(shortages, search, (row) => textOf(row.part_code, row.name, row.vendor_name)), [shortages, search]);
 
   const orderable = rows.filter((row) => row.to_order > 0), picked = orderable.filter((row) => ticked.has(row.part_id));
   const onOrder = rows.filter((row) => row.status === "ON_ORDER").length;
@@ -64,6 +57,7 @@ export const MaterialShortagesPage = ({ onPrepare }: { onPrepare: (d: Draft[]) =
 
       <Card>
         <CardContent className="p-0">
+          <CloseNote show={close} q={search} className="px-4 pb-3 pt-1" />
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>

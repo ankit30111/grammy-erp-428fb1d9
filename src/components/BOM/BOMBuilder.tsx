@@ -1,3 +1,4 @@
+import { find, textOf } from "@/lib/find";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useMemo, useState } from "react";
@@ -184,7 +185,7 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
 
   const candidates = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return parts
+    return find(parts
       .filter((p: any) => {
         // A part cannot be inside itself, and the database refuses it anyway -
         // better to not offer it than to explain the refusal afterwards.
@@ -198,12 +199,8 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
         if (onlySelected && picked[p.id] === undefined) return false;
         if (filterCategory !== "all" && p.category !== filterCategory) return false;
         if (filterType !== "all" && tierOf(p.category) !== filterType) return false;
-        if (!q) return true;
-        return (
-          (p.part_code || "").toLowerCase().includes(q) ||
-          (p.name || "").toLowerCase().includes(q)
-        );
-      })
+        return true;
+      }), q, (p: any) => textOf(p.part_code, p.name)).rows
       .sort((a: any, b: any) => (a.part_code || "").localeCompare(b.part_code || ""));
   }, [parts, parentId, search, filterCategory, filterType, onlySelected, picked, categories, containsParent]);
 

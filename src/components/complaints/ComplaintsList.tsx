@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { Fragment, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -44,21 +46,16 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
   const partsOf = (c: any) => [c.faulty, ...(c.parts ?? []).map((p: any) => p.part)].filter(Boolean);
   const parts = useMemo(() => [...new Map(data.flatMap((c: any) => partsOf(c).map((p: any) => [p.id, p]))).values()].sort(byCode), [data]);
 
-  const rows = data.filter((c: any) => {
+  const { rows, close } = find(data.filter((c: any) => {
     if (receiptId && c.receipt_id !== receiptId) return false;
     if (status === "OPEN_ALL" ? c.status === "CLOSED" : status && c.status !== status) return false;
     if (at && c.receipt?.received_at !== at) return false;
     if (customer && c.customer?.id !== customer) return false;
     if (product && c.product?.id !== product) return false;
     if (part && !partsOf(c).some((p: any) => p.id === part)) return false;
-    if (q.trim()) {
-      const s = q.trim().toLowerCase();
-      return [c.complaint_number, c.serial_number, c.product?.part_code, c.product?.name, c.customer?.name, c.receipt?.receipt_number, c.receipt?.customer_reference, c.complaint_details,
-        c.analysis, ...partsOf(c).flatMap((p: any) => [p.part_code, p.name])]
-        .some((x) => String(x ?? "").toLowerCase().includes(s));
-    }
     return true;
-  });
+  }), q, (c: any) => textOf(c.complaint_number, c.serial_number, c.product?.part_code, c.product?.name, c.customer?.name, c.receipt?.receipt_number, c.receipt?.customer_reference, c.complaint_details,
+    c.analysis, ...partsOf(c).flatMap((p: any) => [p.part_code, p.name])));
   const counts = data.reduce((m: Record<string, number>, c: any) => ({ ...m, [c.status]: (m[c.status] ?? 0) + 1 }), {});
   const filtered = !!(q.trim() || at || customer || product || part || (status && status !== "OPEN_ALL"));
 
@@ -92,6 +89,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">{rows.length} complaint{rows.length === 1 ? "" : "s"}</span>
           <Button variant="outline" size="sm" disabled={!rows.length} onClick={() => downloadComplaintSheet(rows)}><Download className="h-4 w-4" /> Download sheet</Button>
         </div>
+        <CloseNote show={close} q={q} />
         <div className="overflow-x-auto rounded-md border">
           {/* Fixed column shares: the table fits the page, so Status is never pushed off the right edge. */}
           <Table className="min-w-[60rem] table-fixed">

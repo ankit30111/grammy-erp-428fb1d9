@@ -1,3 +1,4 @@
+import { find, textOf } from "@/lib/find";
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Cpu, FileText, Plus, Trash2, Upload } from "lucide-react";
@@ -93,8 +94,7 @@ export function AddIcDialog({ modelId, alternateFor, existingIds, forSoftware, o
   const [fn, setFn] = useState("");
   const [qty, setQty] = useState("1");
   const found = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return library.filter((ic) => icTypes.includes(ic.category) && (forSoftware || !existingIds.has(ic.id)) && (!s || `${ic.ic_number} ${ic.manufacturer ?? ""} ${ic.category}`.toLowerCase().includes(s)))
+    return [...find(library.filter((ic) => icTypes.includes(ic.category) && (forSoftware || !existingIds.has(ic.id))), q, (ic) => textOf(ic.ic_number, ic.manufacturer, ic.category)).rows]
       .sort((a, b) => Number(existingIds.has(b.id)) - Number(existingIds.has(a.id))).slice(0, 30);
   }, [library, q, existingIds, icTypes, forSoftware]);
 

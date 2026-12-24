@@ -1,3 +1,5 @@
+import { find } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -43,8 +45,8 @@ export function PurchaseOrderRegister() {
     }).filter((r) => !made || r.items.length > 0);
   }, [orders, plans, boxes, made]);
 
-  const found = all.filter((r) => (!vendor || r.po.vendor_id === vendor)
-    && (!t || `${r.po.po_number} ${r.po.vendors?.name} ${r.plans.map((p) => p.plan_number).join(" ")} ${r.items.map((i) => `${i.parts?.part_code} ${i.parts?.name}`).join(" ")}`.toLowerCase().includes(t)));
+  const { rows: found, close } = find(all.filter((r) => !vendor || r.po.vendor_id === vendor), t,
+    (r) => `${r.po.po_number} ${r.po.vendors?.name} ${r.plans.map((p) => p.plan_number).join(" ")} ${r.items.map((i) => `${i.parts?.part_code} ${i.parts?.name}`).join(" ")}`);
   const shown = useMemo(() => {
     const key = sort.replace("-", ""), way = sort.startsWith("-") ? -1 : 1, number = (r: (typeof all)[number]) => String(r.po.po_number);
     const value = (r: (typeof all)[number]): string | number => (key === "closing" ? r.closing : key === "vendor" ? r.po.vendors?.name ?? "" : key === "pending" ? r.todo.length : String(r.po.po_date ?? ""));
@@ -79,6 +81,7 @@ export function PurchaseOrderRegister() {
       </div>
       <p className="text-sm text-muted-foreground">{plural(shown.length, "PO")}, {plural(shown.reduce((n, r) => n + r.todo.length, 0), "line")} pending
         {made && hidden > 0 && <>. {num(hidden)} more for this choice. <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setShow("all")}>Show all {num(found.length)}</button></>}</p>
+      <CloseNote show={close} q={q} />
       <Card><CardContent className="p-0"><Table>
         <TableHeader><TableRow><SortHead name="date" down sort={sort} onSort={setSort}>PO</SortHead><SortHead name="vendor" sort={sort} onSort={setSort} className="hidden md:table-cell">Vendor</SortHead><TableHead className="hidden lg:table-cell">Plan</TableHead><SortHead name="closing" sort={sort} onSort={setSort} title={CLOSING} className="hidden sm:table-cell">Closing date</SortHead><SortHead name="pending" down sort={sort} onSort={setSort} className="text-right">Lines pending</SortHead><TableHead>Status</TableHead></TableRow></TableHeader>
         <TableBody>

@@ -1,5 +1,5 @@
 
-import { Home, Wrench, Calendar, Package, BarChart2, Layers, ClipboardCheck, DollarSign, Users, FileText, UserPlus, Building2, MessageSquare, CheckSquare, Lightbulb, Container, ShieldCheck, Boxes, FileSpreadsheet, ListTodo, CalendarRange, ClipboardList, PackageCheck, FileCheck2 } from "lucide-react";
+import { FolderOpen, Home, Wrench, Calendar, Package, BarChart2, Layers, ClipboardCheck, DollarSign, Users, FileText, UserPlus, Building2, MessageSquare, CheckSquare, Lightbulb, Container, ShieldCheck, Boxes, FileSpreadsheet, ListTodo, CalendarRange, ClipboardList, PackageCheck, FileCheck2 } from "lucide-react";
 
 export interface NavigationItem {
   to: string;
@@ -16,6 +16,7 @@ export const navigationItems: NavigationItem[] = [
   { to: "/dashboard", icon: <Home size={18} />, label: "Dashboard", group: "Overview" },
   { to: "/my-tasks", icon: <ListTodo size={18} />, label: "My Tasks", group: "Overview" },
   { to: "/approvals", icon: <CheckSquare size={18} />, label: "Approvals", group: "Overview", module: "approvals" },
+  { to: "/files", icon: <FolderOpen size={18} />, label: "Files", group: "Overview" },
   // Commerce bundle: purchase + planning + sales + imports
   { to: "/projection", icon: <CalendarRange size={18} />, label: "Projections", group: "Commerce", module: "commerce" },
   { to: "/customer-pos", icon: <FileCheck2 size={18} />, label: "Customer POs", group: "Commerce", module: "commerce" },

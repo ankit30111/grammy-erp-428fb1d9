@@ -1,3 +1,5 @@
+import { find } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
@@ -32,10 +34,8 @@ const Models = () => {
   const [open, setOpen] = useState(false);
   const finished = categories.filter((c) => c.tier === "FINISHED");
 
-  const rows = useMemo(() => (data?.models ?? []).filter((m) =>
-    (!cat || m.category === cat) &&
-    (!q || `${m.part_code} ${m.name} ${(data?.brands ?? []).filter((b) => b.model_id === m.id).map((b) => `${b.part_code} ${b.name}`).join(" ")}`
-      .toLowerCase().includes(q.toLowerCase()))), [data, q, cat]);
+  const { rows, close } = useMemo(() => find((data?.models ?? []).filter((m) => !cat || m.category === cat), q,
+    (m) => `${m.part_code} ${m.name} ${(data?.brands ?? []).filter((b) => b.model_id === m.id).map((b) => `${b.part_code} ${b.name}`).join(" ")}`), [data, q, cat]);
 
   return (
     <DashboardLayout>
@@ -60,6 +60,7 @@ const Models = () => {
               {finished.map((c) => <option key={c.prefix} value={c.prefix}>{c.name} ({c.prefix})</option>)}
             </select>
           </div>
+          <CloseNote show={close} q={q} />
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>

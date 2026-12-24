@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { TabBar } from "@/components/shell/TabBar";
@@ -69,6 +71,7 @@ const CAPA = () => {
       return data || [];
     },
   });
+  const { rows: foundCapas, close } = find(vendorCapas, searchTerm, (c) => textOf(c.grn_items?.grn?.grn_number, c.grn_items?.parts?.part_code, c.grn_items?.parts?.name, c.vendors?.name, c.vendors?.vendor_code));
 
   // Fetch Line Rejection CAPAs
   const { data: lineRejectionCapas = [] } = useQuery({
@@ -357,7 +360,8 @@ const CAPA = () => {
                 </div>
               </CardHeader>
               <CardContent>
-                {vendorCapas.length === 0 ? (
+                <CloseNote show={close} q={searchTerm} className="pb-3" />
+                {foundCapas.length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground">
                     No vendor CAPAs found
                   </div>
@@ -376,7 +380,7 @@ const CAPA = () => {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {vendorCapas.map((capa) => (
+                      {foundCapas.map((capa) => (
                         <TableRow key={capa.id}>
                           <TableCell className="font-medium">
                             {capa.grn_items?.grn?.grn_number}

@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useState } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -211,16 +213,7 @@ const IQC = () => {
   };
 
   // Filter completed items based on search term
-  const filteredCompletedItems = completedIQCItems.filter(item => {
-    if (!searchTerm) return true;
-    const searchLower = searchTerm.toLowerCase();
-    return (
-      item.grn?.grn_number?.toLowerCase().includes(searchLower) ||
-      item.parts?.name?.toLowerCase().includes(searchLower) ||
-      item.parts?.part_code?.toLowerCase().includes(searchLower) ||
-      item.grn?.vendors?.name?.toLowerCase().includes(searchLower)
-    );
-  });
+  const { rows: filteredCompletedItems, close } = find(completedIQCItems, searchTerm, (i) => textOf(i.grn?.grn_number, i.parts?.part_code, i.parts?.name, i.grn?.vendors?.name));
 
   // Generate year options (current year and 2 years back)
   const yearOptions = Array.from({ length: 3 }, (_, i) => new Date().getFullYear() - i);
@@ -388,6 +381,7 @@ const IQC = () => {
                 </div>
               </CardHeader>
               <CardContent>
+                <CloseNote show={close} q={searchTerm} className="pb-3" />
                 {filteredCompletedItems.length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground">
                     {completedIQCItems.length === 0 ? "No completed IQC items found" : "No items match your search criteria"}

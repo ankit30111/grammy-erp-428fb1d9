@@ -1,3 +1,5 @@
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { Fragment, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, ChevronDown, ChevronRight, Paperclip } from "lucide-react";
@@ -34,13 +36,8 @@ export function PartAnalysisCapasTab() {
   const [openId, setOpenId] = useState<string | null>(null);
   const flagFor = (p: any) => flags.find((f: any) => f.status === "OPEN" && f.part_id === p.part?.id && (f.vendor_id === p.vendor_id || !f.vendor_id));
 
-  const rows = data.filter((p: any) => {
-    if (show === "open" && p.status === "CLOSED") return false;
-    if (!q.trim()) return true;
-    const s = q.trim().toLowerCase();
-    return [p.complaint?.complaint_number, p.complaint?.customer?.name, p.complaint?.product?.part_code, p.part?.part_code, p.part?.name, p.vendor?.name, p.root_cause]
-      .some((x) => String(x ?? "").toLowerCase().includes(s));
-  });
+  const { rows, close } = find(data.filter((p: any) => show !== "open" || p.status !== "CLOSED"), q,
+    (p: any) => textOf(p.complaint?.complaint_number, p.complaint?.customer?.name, p.complaint?.product?.part_code, p.part?.part_code, p.part?.name, p.vendor?.name, p.root_cause));
   const current = data.find((p: any) => p.id === openId);
   const Doc = ({ path, label }: { path?: string | null; label: string }) => path
     ? <Button variant="outline" size="sm" className="h-7 px-2" onClick={(e) => { e.stopPropagation(); openComplaintDoc(path); }}>{label}</Button>
@@ -56,6 +53,7 @@ export function PartAnalysisCapasTab() {
           </select>
           <span className="ml-auto text-sm text-muted-foreground tabular-nums">{rows.length} part{rows.length === 1 ? "" : "s"}</span>
         </div>
+        <CloseNote show={close} q={q} />
         <div className="overflow-x-auto rounded-md border">
           <Table className="min-w-[62rem] table-fixed">
             <colgroup><col className="w-[15%]" /><col className="w-[17%]" /><col /><col className="w-[7rem]" /><col className="w-[10rem]" /><col className="w-[8.5rem]" /><col className="w-[7.5rem]" /></colgroup>

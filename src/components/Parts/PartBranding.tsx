@@ -200,7 +200,7 @@ export const PartBranding = ({ part: given, allParts, editable = false }: {
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-              <Command filter={(value, search) => (value.toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)}>
+              <Command>
                 <CommandInput placeholder="Search brand or code…" />
                 <CommandList>
                   <CommandEmpty>No brand found.</CommandEmpty>

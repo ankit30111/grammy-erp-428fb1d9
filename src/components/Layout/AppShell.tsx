@@ -96,7 +96,7 @@ export function AppShell() {
           <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search the ERP"
             className="group hidden h-9 min-w-0 max-w-md flex-1 items-center gap-2.5 rounded-lg border border-transparent bg-sunken px-3 text-left text-[14.5px] text-muted-foreground transition-[border-color,background-color,box-shadow] duration-150 hover:border-primary/30 hover:bg-card hover:shadow-xs focus-visible:border-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/15 sm:flex">
             <Search className="h-4 w-4 shrink-0 transition-colors group-hover:text-primary" />
-            <span className="flex-1 truncate">Search a part, PO, person or page</span>
+            <span className="flex-1 truncate">Search a part, PO, file, person or page</span>
             <kbd className="rounded-[5px] border bg-card px-1.5 py-0.5 font-sans text-[12px] font-medium">Ctrl K</kbd>
           </button>
           <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground sm:hidden" aria-label="Search the ERP" onClick={() => setSearchOpen(true)}>

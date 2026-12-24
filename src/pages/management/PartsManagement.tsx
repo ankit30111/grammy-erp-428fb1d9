@@ -1,3 +1,5 @@
+import { find } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { Link } from "react-router-dom";
 import { useEffect, useState, useRef } from "react";
 import { PartUnitFields, unitColumns, unitProblem, unitValueFromPart, type UnitValue } from "@/components/Parts/PartUnitFields";
@@ -158,9 +160,7 @@ const RawMaterialsManagement = () => {
     PART_TIERS.find((t) => t.value === partTier(prefix))?.label ?? "Purchase Part";
 
   // Filter materials based on search and category
-  const filteredMaterials = rawMaterials.filter(material => {
-    const matchesSearch = material.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                         material.part_code.toLowerCase().includes(searchQuery.toLowerCase());
+  const { rows: filteredMaterials, close } = find(rawMaterials.filter(material => {
     const matchesCategory = filterCategory === "all" || material.category === filterCategory;
     // Rows written before the type was on this screen have no source_type of their
     // own and are purchased by default, so they must answer to that filter too -
@@ -168,8 +168,8 @@ const RawMaterialsManagement = () => {
     const matchesType = filterSourceType === "all" || tierOfPart(material) === filterSourceType;
     // Deactivated parts are out of the way unless asked for.
     const matchesActive = showInactive ? !material.is_active : material.is_active !== false;
-    return matchesSearch && matchesCategory && matchesType && matchesActive;
-  });
+    return matchesCategory && matchesType && matchesActive;
+  }), searchQuery, (m) => `${m.part_code} ${m.name}`);
 
   const getVendorSortValue = (material: any) => {
     const rels = material.part_vendors || [];
@@ -538,6 +538,7 @@ const RawMaterialsManagement = () => {
             {!isLoading && <span className="text-sm text-muted-foreground">{sortedMaterials.length.toLocaleString("en-IN")} {searchQuery || filterCategory !== "all" ? "found" : "in this list"}</span>}
           </CardHeader>
           <CardContent>
+            <CloseNote show={close} q={searchQuery} className="pb-3" />
             <Table>
               <TableHeader>
                 <TableRow>
@@ -1087,11 +1088,7 @@ const RawMaterialsManagement = () => {
                       <CommandList>
                         <CommandEmpty>No vendors found.</CommandEmpty>
                         <CommandGroup>
-                          {vendors
-                            .filter(vendor => 
-                              vendor.name.toLowerCase().includes(vendorSearchValue.toLowerCase()) ||
-                              vendor.vendor_code.toLowerCase().includes(vendorSearchValue.toLowerCase())
-                            )
+                          {find(vendors, vendorSearchValue, (v) => `${v.vendor_code} ${v.name}`).rows
                             .map((vendor) => (
                             <CommandItem
                               key={vendor.id}

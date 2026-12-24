@@ -225,8 +225,7 @@ export const ScheduleProductionForm = ({ projections, preset }: Props) => {
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-[min(34rem,calc(100vw-2rem))] p-0" align="start">
-                {/* Plain "contains" search: typing a code or a word finds exactly those. */}
-                <Command filter={(value, search) => (value.toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)}>
+                <Command>
                   <CommandInput placeholder={kind === "FG" ? "Search customer, code or product…" : "Search code or name…"} />
                   <CommandList>
                     <CommandEmpty>{kind === "FG" ? "No plan or projection left to schedule." : "No sub-assembly found."}</CommandEmpty>

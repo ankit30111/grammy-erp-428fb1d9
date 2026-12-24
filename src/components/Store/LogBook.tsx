@@ -1,4 +1,6 @@
 
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useState, memo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MovementFilters } from "./LogBook/MovementFilters";
@@ -14,19 +16,7 @@ const LogBook = memo(() => {
   const { movements, isLoading, refetch } = useMovementData(filterType);
 
   // Client-side filtering for search functionality
-  const filteredMovements = movements.filter(movement => {
-    if (searchTerm.trim()) {
-      const search = searchTerm.toLowerCase();
-      return (
-        movement.parts?.part_code?.toLowerCase().includes(search) ||
-        movement.parts?.name?.toLowerCase().includes(search) ||
-        movement.reference_number?.toLowerCase().includes(search) ||
-        movement.notes?.toLowerCase().includes(search) ||
-        movement.movement_type?.toLowerCase().includes(search)
-      );
-    }
-    return true;
-  });
+  const { rows: filteredMovements, close } = find(movements, searchTerm, (m) => textOf(m.parts?.part_code, m.parts?.name, m.reference_number, m.notes, m.movement_type));
 
   if (isLoading) {
     return <LoadingState />;
@@ -41,6 +31,7 @@ const LogBook = memo(() => {
           </CardTitle>
         </CardHeader>
         <CardContent>
+          <CloseNote show={close} q={searchTerm} className="pb-3" />
           <MovementFilters
             searchTerm={searchTerm}
             onSearchChange={setSearchTerm}

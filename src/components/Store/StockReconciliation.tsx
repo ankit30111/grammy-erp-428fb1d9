@@ -1,3 +1,5 @@
+import { find } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -177,20 +179,18 @@ const StockReconciliation = () => {
       return { ...all, [p.id]: { ...cur, ...patch } };
     });
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = parts.filter((p) => {
+  const { rows: filtered, close } = useMemo(() => {
+    const { rows: list, close } = find(parts.filter((p) => {
       if (view === "old" && (!old.has(p.id) || (plan !== "ALL" && !inPlan.has(p.id)))) return false;
       if (category !== "ALL" && p.category !== category) return false;
-      if (q && !p.part_code.toLowerCase().includes(q) && !p.name.toLowerCase().includes(q)) return false;
       const sys = system(p.id);
       if (view === "zero" && sys !== 0) return false;
       if (view === "stock" && sys === 0) return false;
       if (view === "entered" && counted(p) === null) return false;
       return true;
-    });
+    }), search, (p) => `${p.part_code} ${p.name}`);
     // What a plan is waiting for comes first.
-    return view === "old" ? list.sort((a, b) => Number(countFirst.has(b.id)) - Number(countFirst.has(a.id))) : list;
+    return { rows: view === "old" ? [...list].sort((a, b) => Number(countFirst.has(b.id)) - Number(countFirst.has(a.id))) : list, close };
   }, [parts, search, category, view, plan, balances, entries, old, inPlan, countFirst]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPage(0), [search, category, view, plan]);
   const pageRows = filtered.slice(page * PAGE, page * PAGE + PAGE);
@@ -372,6 +372,7 @@ const StockReconciliation = () => {
           </span>
         </div>
 
+        <CloseNote show={close} q={search} />
         <div className="rounded-md border">
           <Table>
             <TableHeader className="[&_th]:whitespace-nowrap">
