@@ -16,12 +16,19 @@ stock_ledger --trigger--> stock_balance
 
 When a screen looks wrong, open **Management → System Check** (`system_health_check()`): it lists which consistency rule is broken and which records.
 
+## Ask
+
+The schema `ask` holds plain views (`parts`, `purchases`, `receipts`, `projections`, `sales`, `stock`, `bom`, `files` and others) for the
+page Ask the ERP. They run with the rights of the person who asks. `ask_erp(sql)` runs one read-only SELECT on them and nothing
+else, `ask_names()` gives the names a question can contain. A changed view has to be changed in `src/lib/ask/compose.ts` too.
+
 ## Access
 
 | Table | What one row is | Links to |
 |---|---|---|
 | `approval_workflows` | Legacy generic approval records (masters use approval_status on the row itself). | — |
 | `audit_logs` | Who changed what and when, written by audit_state_transition triggers. | — |
+| `ask_log` | Questions asked on the page Ask: how they were answered, rows found, thumbs up or down. Own questions, administrators all. | user_accounts |
 | `department_permissions` | Which app module a department may open. | departments |
 | `departments` | A department (Management, R&D, Store...). Rights come from department membership. | — |
 | `task_heads` | A person who may see, add and change every team task. Gives no other right. | user_accounts |
@@ -131,6 +138,9 @@ Files lie in the storage buckets; a record keeps the path. The view `erp_files` 
 name, folder and record, and runs with the access of the signed-in person. `certificate_files()` gives administrators the
 owner of a vendor's or customer's certificate. `search_files()` and `search_everything()` answer the box in the top bar; both
 compare with `search_rank()`.
+
+A file deleted on the Files page moves to the table `file_bin`: it stays in its store, and `refs` remembers where it was shown
+(`file_places()` lists every column with a path), until it is put back or deleted for good. Administrators only.
 
 ## R&D
 

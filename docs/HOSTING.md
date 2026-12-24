@@ -13,6 +13,10 @@
   `erp.grammyelectronics.com/next.html`.
 - Never open a new file's address before it is uploaded: Hostinger remembers "not found" for about 5 minutes,
   and the page stays blank until then. If `next.html` is blank, wait and reload before looking further.
+- The AI of Ask the ERP lies in `public_html/ai`, not in this repository: `gemma-4-e2b-web.litertlm` (2.0 GB, Google's
+  Gemma 4 E2B for browsers from `litert-community/gemma-4-E2B-it-litert-lm`, commit `c6a1202`, sha256 `3a08e8d9…af35b5`) and
+  `wasm-0.21.0/` (the folder `wasm` of the npm package `@litert-lm/core` 0.21.0). Both Apache 2.0. A new version of the
+  package needs its own folder there and the name in `src/lib/ask/engine.ts`. Without these files only the AI is missing.
 - Pushing to GitHub does not publish. Hostinger's "Deploy from Git" can do that once the
   repository owner approves Hostinger on GitHub.
 

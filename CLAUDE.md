@@ -23,7 +23,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | Where the stock of a part went | `/store?tab=inventory`, click the part | |
 | Receiving material | `/grn` | |
 | What waits for somebody | `my_tasks()` in the database | Dashboard, bell, menu numbers |
-| Any uploaded file: find, look at, download | `/files` (`Files.tsx`), from the view `erp_files` | Files are added and replaced where they belong, never here. A new file store needs its branch in `erp_files` |
+| Any uploaded file: find, look at, download, delete | `/files` (`Files.tsx`), from the view `erp_files` | Files are added and replaced where they belong. Administrators delete here: `files_delete()` puts a file into `file_bin` ("Deleted"), from there it goes back or is removed for good. A new file store needs its branch in `erp_files`, a new column with a path its line in `file_places()` |
+| A question in plain words | `/ask` (`src/lib/ask`), see "Ask the ERP" below | |
 | CCL (critical component) and India / China | They belong to the part: its form, or many at once with ticks on Parts and "Mark parts" in a BOM | Every part code is printed with `<PartCode code=…>` (`Parts/PartMarks.tsx`), which shows them by colour and flag. The rule for new parts is `part_categories.ccl_words`. Violet (`ccl`) is used for nothing else |
 | Work instruction and workflow chart of a finished good | The part's window, Documents (`Parts/WorkFiles.tsx`) | The edit form opens the same window. Big files go through `src/lib/bigFile.ts` |
 | Finding anything | The search box (Ctrl K): `search_everything()`, `search_files()` and `src/components/Search/places.tsx` | |
@@ -43,6 +44,17 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 - Few steps, plain words, no jargon. Undo or a second click instead of "Are you sure?". It has to work on a phone.
 - An IQC checklist is opened and downloaded only through `loadPartDoc()`: it prints the CCL band on it (`src/lib/partSheet.ts`).
 - Never show a made-up or empty figure. If it cannot be worked out, leave it out.
+
+## Ask the ERP
+
+A question is read by the app itself: `understand.ts` finds codes, vendors, customers, people and names, `compose.ts` puts the
+SQL together from subject, filters and the way to look at it. It answers only when it has used every word that means something;
+otherwise it says so. `library.ts` holds worked examples for questions that need more than that. Only what is left goes to the AI
+(`engine.ts`: Gemma 4 E2B in the browser, files in `/ai` on the hosting, see `docs/HOSTING.md`). The AI never writes SQL and never
+states a figure: it says the question again in standard words (`schema.ts`), `agrees()` checks that nothing got lost, and every
+value is taken from the person's own words. A question that was read wrongly: add the word to `words.ts` or an example to
+`library.ts`, then run `node scripts/check-ask.mjs` and `node scripts/local-db.mjs`. The questions people asked and their thumbs
+are in `ask_log`. The queries run through `ask_erp()`, which only reads, only the views of the schema `ask`, with the person's rights.
 
 ## Reading a customer's PO
 

@@ -25,7 +25,7 @@ const AREAS: [string, string[]][] = [
   ["Quality", ["pqc_reports", "line_rejections", "capa", "rca_reports", "vendor_notifications", "customer_complaints", "customer_complaint_parts", "complaint_receipts", "complaint_receipt_items", "complaint_repair_parts"]],
   ["Sales", ["dispatch_orders", "dispatch_order_items", "spare_orders", "spare_order_items"]],
   ["HR", ["employees", "attendance", "payroll", "performance_reviews", "skills", "employee_skills", "training_programs", "employee_training"]],
-  ["Access", ["user_accounts", "departments", "department_permissions", "user_departments", "user_plants", "team_tasks", "task_heads", "approval_workflows", "audit_logs"]],
+  ["Access", ["user_accounts", "departments", "department_permissions", "user_departments", "user_plants", "team_tasks", "task_heads", "approval_workflows", "audit_logs", "ask_log", "file_bin"]],
 ];
 /** The table a failed check points at, by the check's area. */
 const CHECK_TABLE: Record<string, string> = {

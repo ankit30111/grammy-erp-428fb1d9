@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { getToolFile } from "@/hooks/useChipsets";
@@ -90,4 +90,41 @@ export async function downloadErpFileById(id: string) {
   const { data, error } = await db.from("erp_files").select("*").eq("id", id).maybeSingle();
   if (error || !data) { toast.error("The file could not be found"); return; }
   await downloadErpFile(data as ErpFile);
+}
+
+/* ---- deleting: first to "Deleted", from there back or gone for good ---- */
+export interface BinnedFile extends ErpFile { deleted_at: string; deleted_by_name: string | null }
+/** The software of a version stays: speakers already made with it can come back for repair. */
+export const canDelete = (f: ErpFile) => !(f.bucket === "software-releases" && f.state);
+/** Shown on a record right now, so deleting takes it off there too. */
+export const inUse = (f: ErpFile) => !f.state && !!f.rec_id;
+const files = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+
+export function useFileBin(on: boolean) {
+  return useQuery({
+    queryKey: ["file-bin"], enabled: on, staleTime: 60_000,
+    queryFn: async () => { const { data, error } = await db.from("file_bin").select("*").order("deleted_at", { ascending: false }); if (error) throw error; return (data ?? []).map((f: any) => ({ ...f, id: f.file_id })) as BinnedFile[]; },
+  });
+}
+
+export function useDeleteFiles() {
+  const qc = useQueryClient(), wrong = (e: unknown) => { toast.error((e as Error)?.message ?? "That did not work"); };
+  const again = () => qc.invalidateQueries(); // the part, vendor or PO that showed the file changes too
+  const putBack = useMutation({
+    mutationFn: async (list: ErpFile[]) => { const { data, error } = await db.rpc("files_put_back", { p_ids: list.map((f) => f.id) }); if (error) throw error; return data as { back: string[]; beside: string[] }; },
+    onSuccess: (r) => { again(); toast.success(`${files(r.back.length)} put back${r.beside.length ? `. ${r.beside.join(", ")} is back as an older copy, because a newer file is in its place.` : ""}`); }, onError: wrong,
+  });
+  const remove = useMutation({
+    mutationFn: async (list: ErpFile[]) => { const { data, error } = await db.rpc("files_delete", { p_ids: list.map((f) => f.id) }); if (error) throw error; return data as { deleted: string[]; kept: { name: string; why: string }[] }; },
+    onSuccess: (r, list) => { again(); const gone = list.filter((f) => r.deleted.includes(f.id)); if (gone.length) toast.success(`${gone.length === 1 ? gone[0].file_name : files(gone.length)} moved to Deleted`, { action: { label: "Undo", onClick: () => putBack.mutate(gone) } }); if (r.kept.length) toast.error(`${r.kept.map((k) => k.name).join(", ")}: ${r.kept[0].why}`); }, onError: wrong,
+  });
+  const forGood = useMutation({
+    mutationFn: async (list: BinnedFile[]) => {
+      const by = new Map<string, string[]>(); for (const f of list) by.set(f.bucket, [...(by.get(f.bucket) ?? []), ...f.paths]);
+      for (const [bucket, paths] of by) for (let i = 0; i < paths.length; i += 100) { const { error } = await supabase.storage.from(bucket).remove(paths.slice(i, i + 100)); if (error) throw error; }
+      const { data, error } = await db.rpc("files_forget", { p_ids: list.map((f) => f.id) }); if (error) throw error; return Number(data);
+    },
+    onSuccess: (n, list) => { again(); if (n) toast.success(`${files(n)} deleted for good`); if (n < list.length) toast.error(`${files(list.length - n)} could not be removed. Try again.`); }, onError: (e) => { again(); wrong(e); },
+  });
+  return { remove, putBack, forGood };
 }

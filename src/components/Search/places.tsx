@@ -36,7 +36,7 @@ const MORE: Place[] = [
 ];
 
 /** Other words for a page of the menu. */
-const ALSO: Record<string, string> = { "/files": "file manager folder documents download software drawings photos upload" };
+const ALSO: Record<string, string> = { "/files": "file manager folder documents download software drawings photos upload", "/ask": "question ai assistant chat report analysis dashboard average" };
 
 export const PLACES: Place[] = [
   ...pages.map((p) => ({ ...p, words: ALSO[p.to] })),
