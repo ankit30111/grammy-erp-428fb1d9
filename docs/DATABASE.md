@@ -49,6 +49,7 @@ else, `ask_names()` gives the names a question can contain. A changed view has t
 | `customer_warehouses` | Ship-to addresses of a customer. | customers |
 | `customers` | Customer master. | — |
 | `document_counters` | Running counters for document numbers (PO series). | — |
+| `crs_fields` | The name of each CRS field, a copy of `src/lib/crs/crsFields.json` for reading a CRS in the database. | — |
 | `part_brands` | Printed part x brand it is printed for (the Branding tick). Drives sync_brand_variants. | brands, parts |
 | `part_categories` | Part-code prefix registry (P, E, SA, JA...) and the tier each belongs to. `ccl_words` says which new parts start as critical components: `{*}` all, else those with one of the words in the name. | — |
 | `part_specifications` | Versioned specification / IQC documents of a part. | parts |

@@ -9,6 +9,7 @@ material received, material waiting for IQC, rejected quantity, rejection rate
 stock, parts out of stock, value of stock, stock and price, parts, parts without a vendor, parts with only one vendor, parts without a price, price, vendor, contact, vendors
 BOM, where is it used, material needed for 100 pieces
 projection, sales, customer orders, overdue customer orders, production plans, production, complaints, open complaints, open tasks, overdue tasks, containers
+shortage, parts waiting for approval, employees, products in development, open issues in development, CRS, software versions, stock to count, CAPA, line rejection
 documents, spec sheet, IQC checklist, PQC checklist, work instruction, workflow chart, software, photo
 Then only what the question says: total, average, how many, last, top 5, lowest, each month, vendor wise, product wise, customer wise, part wise, in march, on 5 march, this month, last month, last 30 days, next month, from China, from India, critical, below 100, above 100.
 Always keep every name, code, number, day and month of the question, spelled the same. If the ERP has nothing like it (money owed, salaries, taxes, weather, writing a mail), say NONE.`;

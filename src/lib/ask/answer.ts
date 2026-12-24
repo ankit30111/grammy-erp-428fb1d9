@@ -1,6 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import { think } from "./engine";
 import { LIBRARY } from "./library";
+import { type Place } from "@/components/Search/places";
+import { pagesFor } from "./pages";
 import { again, board, inWords, type Names, read, ready, similar } from "./understand";
 
 const db = supabase as any;
@@ -12,6 +14,8 @@ export interface Answer {
   readAs?: string;
   /** Said below the answer: nothing entered yet, no prices, since when there is data. */
   notes: string[];
+  /** A question about the app itself: where that is done. */
+  pages?: Place[];
   /** Why there is no answer. */
   problem?: "needs-ai" | "failed"; error?: string; others: string[]; ms: number; log?: string;
 }
@@ -23,7 +27,7 @@ export function loadNames(): Promise<Names> {
     const { data, error } = await db.rpc("ask_names");
     if (error) { names = null; throw error; }
     const byCode = data.codes as Record<string, string>, good = new Set<string>(data.products), all = Object.entries(byCode), text = (l: [string, string][]) => l.map((e) => e[1]).join(" | ").toLowerCase();
-    return { codes: Object.keys(byCode), byCode, vendors: data.vendors, customers: data.customers, people: data.people, products: data.products, categories: data.categories, names: text(all), productNames: text(all.filter((e) => good.has(e[0]))), partNames: text(all.filter((e) => !good.has(e[0]))) };
+    return { codes: Object.keys(byCode), byCode, vendors: data.vendors, customers: data.customers, people: data.people, products: data.products, categories: data.categories, letters: data.letters ?? {}, brands: data.brands ?? {}, employees: data.employees ?? [], departments: data.departments ?? [], developed: data.developed ?? {}, names: text(all), productNames: text(all.filter((e) => good.has(e[0]))), partNames: text(all.filter((e) => !good.has(e[0]))) };
   })();
   return names;
 }
@@ -41,6 +45,7 @@ const LISTS: Record<string, [empty: string, many: string, date?: string]> = {
   projections: ["There are no projections in the ERP yet.", "projections"], customer_orders: ["No customer PO has been entered in the ERP yet.", "customer POs", "po_date"], sales: ["No dispatch to a customer has been entered in the ERP yet, so there are no sales figures.", "dispatches", "dispatch_date"],
   production: ["No production voucher has been entered in the ERP yet.", "production vouchers", "planned_date"], plans: ["There is no production plan in the ERP yet.", "production plans"], stock: ["No stock has been entered in the ERP yet.", "stock"], stock_moves: ["No stock movement has been entered yet.", "stock movements", "moved_on"],
   complaints: ["No complaint has been entered yet.", "complaints", "received_date"], containers: ["No container has been entered yet.", "containers"], tasks: ["There are no tasks yet.", "tasks"], bom: ["There is no BOM yet.", "BOMs"], files: ["There are no files yet.", "files"],
+  shortages: ["Nothing is short: the stock and the open orders cover the projections and vouchers.", "shortages"], approvals: ["Nothing is waiting for approval.", "approvals"], line_rejections: ["No rejection on the line has been entered yet.", "line rejections", "rejected_on"], capa: ["No CAPA has been entered yet.", "CAPAs"], waiting: ["Nothing is waiting for you.", "work"], stock_to_count: ["No old stock is left to count.", "old stock"],
 };
 const dmy = (s: Value) => String(s ?? "").slice(0, 10).split("-").reverse().join("-");
 
@@ -66,7 +71,8 @@ async function log(a: Answer): Promise<string | undefined> {
 export const judge = (id: string, verdict: "RIGHT" | "WRONG") => db.from("ask_log").update({ verdict }).eq("id", id);
 
 /** Answers one question. The ERP reads it itself; only when it cannot, the AI says it again in standard words. */
-export async function answer(question: string, aiReady: boolean): Promise<Answer | BoardAnswer> {
+export async function answer(question: string, aiReady: boolean, may: (p: Place) => boolean = () => true): Promise<Answer | BoardAnswer> {
+  const pages = pagesFor(question, may); if (pages?.length) { const a: Answer = { question, how: "DIRECT", pages, notes: [], others: [], ms: 0 }; a.log = await log(a); return a; }
   const t0 = performance.now(), d = await loadNames(), r = read(question, d), b = board(r);
   if (b) return { question, title: b.title, cards: await Promise.all(b.cards.map(async ([title, q]) => { const sql = LIBRARY.find((x) => x[0] === q)![1]; return { title, answer: await finish({ question: q, how: "DIRECT", sql, notes: [], others: [], ms: 0 }, t0, false) }; })) };
   const sql = ready(r, d), others = similar(r);

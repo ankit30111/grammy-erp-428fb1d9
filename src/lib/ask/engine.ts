@@ -10,7 +10,7 @@ import { basePrompt } from "./schema";
 export const MODEL = { name: "Gemma 4", url: "/ai/gemma-4-e2b-web.litertlm", bytes: 2008432640 };
 const RUNTIME = "/ai/wasm-0.21.0/", ON = "grammy-ask-ai";
 
-export interface EngineState { at: "off" | "loading" | "starting" | "ready" | "failed"; share?: number; why?: string }
+export interface EngineState { at: "off" | "loading" | "starting" | "ready" | "failed"; share?: number; /** still to go */ minutes?: number; why?: string }
 let state: EngineState = { at: "off" }, engine: Engine | null = null, base: Conversation | null = null, start: Promise<void> | null = null, queue: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
 const set = (s: EngineState) => { state = s; listeners.forEach((l) => l()); };
@@ -34,24 +34,33 @@ async function loadModel(progress: (share: number) => void): Promise<Blob> {
   const there = new Set((await store.keys()).map((k) => new URL(k.url)).filter((u) => u.pathname === MODEL.url).map((u) => Number(u.searchParams.get("piece"))));
   const todo = Array.from({ length: n }, (_, i) => i).filter((i) => !there.has(i)); let got = [...there].reduce((a, i) => a + size(i), 0); progress(got / MODEL.bytes);
   const need = MODEL.bytes - got, room = await navigator.storage?.estimate?.().catch(() => null);
-  if (todo.length && room?.quota && room.quota - (room.usage ?? 0) < need + 1e8) throw new Error(`There is not enough free space on this computer. Chrome can use ${((room.quota - (room.usage ?? 0)) / 1e9).toFixed(1)} GB, the AI needs ${((need + 1e8) / 1e9).toFixed(1)} GB. Free some space on the disk and try again.`);
+  if (todo.length && room?.quota && room.quota - (room.usage ?? 0) < need + 1e8) throw new Error(`There is not enough free space on this computer. Chrome can use ${((room.quota - (room.usage ?? 0)) / 1e9).toFixed(1)} GB, the AI needs ${((need + 1e8) / 1e9).toFixed(1)} GB. Free some space, or use the file: download it yourself and choose it here.`);
+  // Only a line that stands still is given up, never a slow one; what a piece already has is kept when it breaks.
   const one = async (i: number) => {
-    for (let k = 0; ; k++) try {
-      const res = await fetch(MODEL.url, { headers: { Range: `bytes=${i * PIECE}-${i * PIECE + size(i) - 1}` }, cache: "no-store", signal: AbortSignal.timeout(180_000) });
-      if (res.status !== 206) throw new Error(`The website answered ${res.status}`);
-      const b = await res.blob(); if (b.size !== size(i)) throw new Error("A piece came incomplete");
-      await store.put(key(i), new Response(b)); got += b.size; progress(got / MODEL.bytes); return;
-    } catch (e) {
-      if ((e as Error).name === "QuotaExceededError") throw new Error("There is not enough free space on this computer. Free some space on the disk and try again.");
-      if (k >= 7) throw new Error("The internet connection broke. What is loaded is kept: switch the AI on again and it goes on from there."); await pause(Math.min(30_000, 1000 * 2 ** k));
+    const parts: BlobPart[] = []; let have = 0, idle = 0;
+    while (have < size(i)) {
+      const stop = new AbortController(); let still = setTimeout(() => stop.abort(), 60_000); const before = have;
+      try {
+        const res = await fetch(MODEL.url, { headers: { Range: `bytes=${i * PIECE + have}-${i * PIECE + size(i) - 1}` }, cache: "no-store", signal: stop.signal });
+        if (res.status !== 206 || !res.body) throw new Error(`The website answered ${res.status}`);
+        const r = res.body.getReader();
+        for (;;) { const { done, value } = await r.read(); if (done) break; parts.push(value as BlobPart); have += value.length; got += value.length; progress(got / MODEL.bytes); clearTimeout(still); still = setTimeout(() => stop.abort(), 60_000); }
+      } catch { /* goes on below from where it stopped */ } finally { clearTimeout(still); }
+      if (have > size(i)) throw new Error("A piece of the AI came wrong. Switch it on again.");
+      if (have < size(i)) { idle = have > before ? 0 : idle + 1; if (idle > 7) { got -= have; throw new Error("The internet connection broke. What is loaded is kept: switch the AI on again and it goes on from there."); } await pause(Math.min(30_000, 1000 * 2 ** idle)); }
     }
+    try { await store.put(key(i), new Response(new Blob(parts))); } catch { throw new Error("There is not enough free space for the AI in this browser. Free some space on the disk, or use the file: download it yourself and choose it here."); }
   };
-  await Promise.all(Array.from({ length: 4 }, async () => { for (let i = todo.shift(); i !== undefined; i = todo.shift()) await one(i); }));
+  await Promise.all(Array.from({ length: 3 }, async () => { for (let i = todo.shift(); i !== undefined; i = todo.shift()) await one(i); }));
   const parts: Blob[] = []; for (let i = 0; i < n; i++) { const b = await (await store.match(key(i)))?.blob(); if (b?.size !== size(i)) { await store.delete(key(i)); throw new Error("A piece of the AI is missing. Switch it on again."); } parts.push(b); }
   return new Blob(parts);
 }
 
-export function startEngine(): Promise<void> {
+/** Tells how long the loading still takes, from the speed of the last minute. */
+function clock() { const seen: [number, number][] = []; return (share: number) => { const now = Date.now(); if (!seen.length || now - seen[seen.length - 1][0] > 2000) seen.push([now, share]); while (seen.length > 2 && now - seen[0][0] > 60_000) seen.shift(); const [t, s] = seen[0], speed = (share - s) / (now - t); return now - t > 8000 && speed > 0 ? Math.max(1, Math.round((1 - share) / speed / 60_000)) : undefined; }; }
+
+/** With a file: the person loaded it with the browser and chose it. It is read from where it lies and not copied. */
+export function startEngine(file?: File): Promise<void> {
   if (start) return start;
   start = (async () => {
     set({ at: "loading", share: 0 });
@@ -59,11 +68,12 @@ export function startEngine(): Promise<void> {
       const { Engine, loadLiteRtLm } = await import("@litert-lm/core");
       await navigator.storage?.persist?.().catch(() => false);
       await loadLiteRtLm(new URL(RUNTIME, location.origin).href).catch((e) => { if (!/already loaded/.test(String(e))) throw e; });
-      const model = await loadModel((share) => set({ at: "loading", share })); set({ at: "starting" });
+      if (file && file.size !== MODEL.bytes) throw new Error(`This is not the file of the AI, or it did not load to the end. It has to be ${(MODEL.bytes / 1e9).toFixed(2)} GB, this one is ${(file.size / 1e9).toFixed(2)} GB.`);
+      const left = clock(), model = file ?? (await loadModel((share) => set({ at: "loading", share, minutes: left(share) }))); set({ at: "starting" });
       engine = await Engine.create({ model, maxNumTokens: 1536 });
       // The long part that never changes is read once; every question starts from a copy of it.
       base = await engine.createConversation({ systemMessage: basePrompt(), sessionConfig: { maxOutputTokens: 48, samplerParams: { k: 1, p: 1, temperature: 0 } }, prefillPrefaceOnInit: true });
-      remember(true); set({ at: "ready" });
+      remember(!file); set({ at: "ready" });
     } catch (e) {
       await engine?.close().catch(() => undefined); start = null; engine = null; base = null; set({ at: "failed", why: (e as Error).message });
     }

@@ -42,4 +42,6 @@ assert.equal(r.same, 1);
 assert.equal(r.problems.length, 2);
 const gone = readFields(app, "Soundbar", [{ field: "CRS-MOD-005", value: "", remarks: "" }], old).ready[0];
 assert.equal(gone.after, ""); assert.equal(gone.remarks, null);
+const sql = readFileSync("supabase/migrations/20261224230000_ask_more_of_the_erp.sql", "utf8"), t = (x) => `'${x.replace(/'/g, "''")}'`;
+for (const [id, f] of Object.entries(app.fields)) assert(sql.includes(`(${t(id)}, ${t(f.section)}, ${t(f.parameter)}, ${t(f.unit)})`), `crs_fields in the database differs for ${id}: add a migration`);
 console.log("All good");

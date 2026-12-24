@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, Download, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ArrowRight, ChevronDown, Download, ThumbsDown, ThumbsUp } from "lucide-react";
 import { toast } from "sonner";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { Button } from "@/components/ui/button";
@@ -117,7 +117,7 @@ export function AnswerCard({ a, onAsk, onSwitchOn }: { a: Answer | BoardAnswer; 
       <div className="flex flex-wrap items-start justify-between gap-2"><h2 className="min-w-0 flex-1 basis-60 break-words text-lg font-semibold leading-snug">{a.question}</h2>
         {!!a.table?.rows.length && a.table.rows.length > 1 && <Button variant="outline" size="sm" onClick={() => excel(a)}><Download /> Excel</Button>}</div>
       {a.readAs && !a.problem && <p className="text-sm text-muted-foreground">Read as: <span className="font-medium text-foreground">{a.readAs}</span></p>}
-      {a.problem === "needs-ai" ? onSwitchOn : a.problem ? <p className="text-sm">The ERP has no answer to this, or I did not understand it. Say it in another way, with the part code or the vendor's name.</p> : <Figures a={a} />}
+      {a.pages ? <div className="space-y-2"><p className="text-sm text-muted-foreground">This is done here:</p>{a.pages.map((p) => <Link key={p.to} to={p.to} className="flex items-center gap-3 rounded-lg border px-3 py-2.5 font-medium transition-colors hover:bg-accent"><span className="min-w-0 flex-1">{p.label}{p.under && <span className="block text-sm font-normal text-muted-foreground">{p.under}</span>}</span><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" /></Link>)}</div> : a.problem === "needs-ai" ? onSwitchOn : a.problem ? <p className="text-sm">The ERP has no answer to this, or I did not understand it. Say it in another way, with the part code or the vendor's name.</p> : <Figures a={a} />}
       <Notes notes={a.notes} />
       {a.others.length > 0 && (a.problem || !a.table?.rows.length) && <div className="flex flex-wrap items-center gap-2 text-sm"><span className="text-muted-foreground">Or ask:</span>{a.others.map((q) => <button key={q} type="button" onClick={() => onAsk(q)} className="rounded-full border px-3 py-1 transition-colors hover:bg-accent">{q}</button>)}</div>}
       {a.sql && !a.problem && <Found a={a} />}
