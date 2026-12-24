@@ -16,6 +16,8 @@ import { McpServer, StreamableHttpTransport } from "npm:mcp-lite@0.8.2";
 import { z } from "npm:zod@4.1.12";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.120.1";
 import { withOAuthProtectedResource } from "npm:@supabase/server@1.10.0";
+import crsJson from "./crsFields.json" with { type: "json" };
+import { BY_ERP, type CrsData, fieldsOf, readFields, sheetFor, type Stored } from "./crs.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -25,10 +27,44 @@ const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof 
 const fail = (msg: string) => ({ content: [{ type: "text" as const, text: msg }], isError: true });
 const norm = (s: string) => s.trim().toUpperCase();
 
+const CRS = crsJson as unknown as CrsData;
+const SHEETS = Object.keys(CRS.sheets) as [string, ...string[]];
+
+/** The R&D product for what a person writes: its product code, a model or brand code of it, or its name. */
+async function findProduct(db: Db, asked: string): Promise<{ product?: any; problem?: string }> {
+  const cols = "id, product_code, name, category, stage, status";
+  const code = norm(asked);
+  const { data: all, error } = await db.from("plm_products").select(cols).order("product_code").limit(1000);
+  if (error) return { problem: error.message };
+  const exact = (all ?? []).find((p: any) => norm(p.product_code) === code);
+  if (exact) return { product: exact };
+  const { data: part } = await db.from("parts").select("plm_product_id, model_id").eq("part_code", code).maybeSingle();
+  let id = (part as any)?.plm_product_id;
+  if (!id && (part as any)?.model_id) id = ((await db.from("parts").select("plm_product_id").eq("id", (part as any).model_id).maybeSingle()).data as any)?.plm_product_id;
+  const viaPart = (all ?? []).find((p: any) => p.id === id);
+  if (viaPart) return { product: viaPart };
+  const bare = (s: string) => norm(s).replace(/[^A-Z0-9]/g, "");
+  const near = (all ?? []).filter((p: any) => bare(p.product_code) === bare(code) || bare(p.name ?? "") === bare(code));
+  if (near.length === 1) return { product: near[0] };
+  const like = near.length ? near : (all ?? []).filter((p: any) => bare(code) && `${bare(p.product_code)} ${bare(p.name ?? "")}`.includes(bare(code)));
+  const show = (like.length ? like : all ?? []).slice(0, 60).map((p: any) => `${p.product_code} (${p.name})`).join(", ");
+  return { problem: `No single R&D product matches "${asked}". ${like.length ? "Which of these" : "The products are"}: ${show}. A product that is not here is first added in the ERP under R&D, Products.` };
+}
+
+async function readCrs(db: Db, productId: string): Promise<{ sheet: string | null; stored: Stored; error?: string }> {
+  const [head, vals] = await Promise.all([
+    db.from("plm_crs").select("crs_type").eq("product_id", productId).maybeSingle(),
+    db.from("plm_crs_values").select("field_id, value, remarks").eq("product_id", productId),
+  ]);
+  const stored: Stored = {};
+  for (const v of (vals.data ?? []) as any[]) stored[v.field_id] = { value: v.value, remarks: v.remarks };
+  return { sheet: (head.data as any)?.crs_type ?? null, stored, error: head.error?.message ?? vals.error?.message };
+}
+
 function buildServer(db: Db, user: { id: string; email?: string }) {
   const mcp = new McpServer({
     name: "grammy-erp",
-    version: "1.1.1",
+    version: "1.2.0",
     schemaAdapter: (schema) => z.toJSONSchema(schema as z.ZodType),
   });
 
@@ -36,9 +72,10 @@ function buildServer(db: Db, user: { id: string; email?: string }) {
     description: "Who is signed in to the Grammy ERP through this chat, their departments and what they may change. Call this first in a new conversation.",
     inputSchema: z.object({}),
     handler: async () => {
-      const [prof, perm] = await Promise.all([db.rpc("get_my_profile"), db.rpc("my_permissions")]);
+      const [prof, perm, rnd] = await Promise.all([db.rpc("get_my_profile"), db.rpc("my_permissions"), db.rpc("can_edit_plm")]);
       if (prof.error) return fail(prof.error.message);
-      return text({ user: prof.data, permissions: perm.data ?? null, email: user.email,
+      return text({ user: prof.data, permissions: perm.data ?? null, may_fill_crs: rnd.data === true, email: user.email,
+        this_connector_can: "find parts; create parts; set a BOM; read and fill the CRS of a product; list, add and update team tasks. Anything else is done on the ERP's own page: say so plainly and name what is missing, so it can be added.",
         note: "Parts created by someone without approval rights wait for Management approval; BOM changes by R&D become a change request in Approvals." });
     },
   });
@@ -208,6 +245,91 @@ function buildServer(db: Db, user: { id: string; email?: string }) {
       if (error) return fail(`Not saved: ${error.message}`);
       return text({ saved: true, result: data, ...preview,
         note: (data as any)?.applied === false ? "Sent to Management as a change request (Approvals). The current BOM stays in use until approved." : "Live BOM updated." });
+    },
+  });
+
+  mcp.tool("get_crs", {
+    description:
+      "The CRS (Customer Requirement & Specification sheet) of one R&D product: every field with its id, what is filled, what is still empty and the allowed options. " +
+      "Call it before fill_crs, so values from a customer's document go to the right field ids.",
+    inputSchema: z.object({
+      product: z.string().min(1).describe("Product code, a model or brand code, or the name, e.g. 'J6C' or 'JA-006-CR'"),
+      show: z.enum(["all", "empty", "mandatory_empty", "filled"]).optional().describe("Default all"),
+      crs_type: z.enum(SHEETS).optional().describe("Only to look at another sheet than the product's own"),
+    }),
+    handler: async ({ product, show, crs_type }) => {
+      const { product: p, problem } = await findProduct(db, product);
+      if (!p) return fail(problem!);
+      const crs = await readCrs(db, p.id);
+      if (crs.error) return fail(crs.error);
+      const sheet = crs_type ?? crs.sheet ?? sheetFor(p.category, SHEETS);
+      if (!sheet) return text({ product: `${p.product_code} ${p.name}`, needs: `The category "${p.category ?? "none"}" has no CRS sheet of its own. Ask the person which one it follows, then pass it as crs_type.`, crs_types: SHEETS });
+      const has = (id: string) => !!crs.stored[id]?.value?.trim();
+      const all = fieldsOf(CRS, sheet);
+      const need = all.filter((f) => f.mandatory && !has(f.id) && !BY_ERP.includes(f.id));
+      const rows = all.filter((f) => show === "filled" ? has(f.id) || crs.stored[f.id]?.remarks : show === "empty" ? !has(f.id) : show === "mandatory_empty" ? need.includes(f) : true);
+      return text({
+        product: `${p.product_code} ${p.name}`, crs_type: sheet, fields: all.length, filled: all.filter((f) => has(f.id)).length, mandatory_empty: need.length,
+        note: "by_erp: the ERP fills this field by itself where it knows the value; give one only to overrule it.",
+        rows: rows.map((f) => ({
+          id: f.id, section: f.section, name: f.parameter, mandatory: f.mandatory || undefined, unit: f.unit || undefined,
+          type: f.options.length ? undefined : f.type, options: f.options.length ? f.options : undefined, hint: f.condition || f.help || undefined,
+          value: crs.stored[f.id]?.value || undefined, remarks: crs.stored[f.id]?.remarks || undefined, by_erp: (BY_ERP.includes(f.id) && !has(f.id)) || undefined,
+        })),
+      });
+    },
+  });
+
+  mcp.tool("fill_crs", {
+    description:
+      "Fill or change fields of a product's CRS. Only the fields given are touched, all others stay. First call with confirm=false: nothing is saved, it shows old and new values and any field it could not take. " +
+      "Show that to the person, ask them to confirm, then call again with the same fields and confirm=true. Fields with a problem are left out and reported, the rest are saved. " +
+      "Use only values the person or their document gives; never guess one, leave it empty and say so.",
+    inputSchema: z.object({
+      product: z.string().min(1).describe("Product code, a model or brand code, or the name"),
+      crs_type: z.enum(SHEETS).optional().describe("Only when the product has no sheet yet, or to change it"),
+      fields: z.array(z.object({
+        field: z.string().min(1).describe("Field id, e.g. CRS-AUD-002 (from get_crs)"),
+        value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional().describe("The value; an option exactly as listed; a date as YYYY-MM-DD. Empty text clears it; leave out to change only the remarks"),
+        remarks: z.string().nullable().optional().describe("Leave out to keep the remarks as they are"),
+      })).min(1).max(400),
+      confirm: z.boolean().describe("false = preview only; true = save"),
+    }),
+    handler: async ({ product, crs_type, fields, confirm }) => {
+      const { product: p, problem } = await findProduct(db, product);
+      if (!p) return fail(problem!);
+      const [crs, may] = await Promise.all([readCrs(db, p.id), db.rpc("can_edit_plm")]);
+      if (crs.error) return fail(crs.error);
+      if (may.data !== true) return fail(`Not saved: ${user.email ?? "this login"} may read a CRS but not change it. The CRS is changed by R&D and by Management. An administrator can add the R&D department to this person in the ERP under Human Resources.`);
+      const sheet = crs_type ?? crs.sheet ?? sheetFor(p.category, SHEETS);
+      if (!sheet) return fail(`Which CRS sheet does ${p.product_code} follow? Its category "${p.category ?? "none"}" has none. Pass crs_type: ${SHEETS.join(", ")}.`);
+      const { ready, problems, same } = readFields(CRS, sheet, fields, crs.stored);
+      const seen = {
+        product: `${p.product_code} ${p.name}`, crs_type: crs.sheet && crs.sheet !== sheet ? `${crs.sheet} → ${sheet}` : sheet,
+        changes: ready.map((r) => ({ id: r.id, name: r.parameter, before: r.before || undefined, after: r.after || "(cleared)", remarks: r.remarks ?? undefined, note: r.note })),
+        already_the_same: same, left_out: problems,
+      };
+      if (!confirm) return text({ saved: false, ...seen, next: ready.length ? "Show this to the person. If they confirm, call fill_crs again with confirm=true." : "Nothing to save." });
+      if (crs.sheet !== sheet) {
+        const { error } = await db.from("plm_crs").upsert({ product_id: p.id, crs_type: sheet });
+        if (error) return fail(`Not saved: ${error.message}`);
+      }
+      const put = ready.filter((r) => r.after || r.remarks).map((r) => ({ product_id: p.id, field_id: r.id, value: r.after || null, remarks: r.remarks }));
+      const clear = ready.filter((r) => !r.after && !r.remarks).map((r) => r.id);
+      if (put.length) {
+        const { error } = await db.from("plm_crs_values").upsert(put);
+        if (error) return fail(`Not saved: ${error.message}`);
+      }
+      if (clear.length) {
+        const { error } = await db.from("plm_crs_values").delete().eq("product_id", p.id).in("field_id", clear);
+        if (error) return fail(`The new values are saved, but the cleared fields are not: ${error.message}`);
+      }
+      // Read it back: only what is really in the ERP is reported as saved.
+      const now = await readCrs(db, p.id);
+      if (now.error) return fail(`Saved, but it could not be read back: ${now.error}`);
+      const missing = ready.filter((r) => (now.stored[r.id]?.value ?? "") !== r.after || (now.stored[r.id]?.remarks ?? null) !== r.remarks).map((r) => r.id);
+      return text({ saved: missing.length === 0, saved_fields: ready.length - missing.length, not_saved: missing.length ? missing : undefined, ...seen,
+        see_it: `https://erp.grammyelectronics.com/rnd/products/${encodeURIComponent(p.product_code)}?tab=crs` });
     },
   });
 
