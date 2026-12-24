@@ -37,8 +37,8 @@ export function CustomerPos() {
         <Pick label="Show" value={show} onChange={setShow} options={[["OPEN", "Confirmed"], ["CANCELLED", "Cancelled"], ["all", "All"]]} />
         <Field className="col-span-2 lg:col-span-1" label="Search" placeholder="PO number, customer or product" value={q} onChange={(e) => setQ(e.target.value)} />
         {canEdit && <div className="col-span-2 flex gap-2 lg:col-span-1">
-          <Button asChild className="h-10 flex-1 cursor-pointer"><label><FileUp className="h-4 w-4" /> Upload PO<input type="file" className="sr-only" accept={DOC_ACCEPT} aria-label="Upload PO" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; upload(f); }} /></label></Button>
-          <Button variant="outline" className="h-10 flex-1" onClick={() => setForm("new")}><Plus className="h-4 w-4" /> Log a PO</Button>
+          <Button asChild className="h-10 flex-1 cursor-pointer whitespace-nowrap"><label><FileUp className="h-4 w-4" /> Upload PO<input type="file" className="sr-only" accept={DOC_ACCEPT} aria-label="Upload PO" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; upload(f); }} /></label></Button>
+          <Button variant="outline" className="h-10 flex-1 whitespace-nowrap" onClick={() => setForm("new")}><Plus className="h-4 w-4" /> Log a PO</Button>
         </div>}
       </div>
       <p className="text-sm text-muted-foreground">{plural(rows.length, "PO")}, {num(rows.reduce((n, p) => n + total(p), 0))} pcs</p>
