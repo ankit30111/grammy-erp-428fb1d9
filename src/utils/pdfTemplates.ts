@@ -20,6 +20,7 @@ export interface ProductionVoucherData {
 }
 
 export interface PurchaseOrderData {
+  wireSets?: { title: string; lines: { no: number; head: string; qty: string; end1: string; end2: string; body: string }[] }[];
   poNumber: string;
   vendorName: string;
   vendorAddress: string;
@@ -192,7 +193,10 @@ export const generatePurchaseOrderPDF = (data: PurchaseOrderData): PDFGenerator 
   ]);
   
   pdf.addTable(headers, rows, { fontSize: 8 });
+  // Information for the vendor: these lines have no price and are not in the total.
+  data.wireSets?.forEach((set) => pdf.addWireSet(set.title, set.lines));
   
+  if (data.wireSets?.length) pdf.keepRoom(45);
   // Total summary
   pdf.addSectionHeader('Order Summary');
   const subtotal = data.totalAmount;
@@ -211,6 +215,8 @@ export const generatePurchaseOrderPDF = (data: PurchaseOrderData): PDFGenerator 
     pdf.addKeyValuePairs([{ label: '', value: data.notes }], 1);
   }
   
+  // The wires push this down, so it starts on a new page when it does not fit as a whole.
+  if (data.wireSets?.length) pdf.keepRoom(165);
   // Terms and conditions
   pdf.addSectionHeader('Terms & Conditions');
   const terms = [

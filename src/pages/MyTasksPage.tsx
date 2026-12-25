@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { age, useMyTasks } from "@/components/Dashboard/MyTasks";
 import { TeamTasks } from "@/components/Tasks/TeamTasks";
 import { useAuth } from "@/contexts/AuthContext";
+import { WireChanges } from "@/components/Wires/WireChanges";
 import { Loading } from "@/components/ui/meter";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso.slice(0, 10) + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "");
@@ -20,7 +21,7 @@ const fmt = (iso: string | null) => (iso ? new Date(iso.slice(0, 10) + "T00:00:0
 export default function MyTasksPage() {
   const { data = [], isLoading, error, dataUpdatedAt } = useMyTasks();
   // Tasks given to the person have their own list above.
-  const tasks = data.filter((t) => !t.key.startsWith("task-") && t.key !== "team-tasks");
+  const tasks = data.filter((t) => !t.key.startsWith("task-") && t.key !== "team-tasks" && t.key !== "wire-change");
   const { userProfile } = useAuth();
   const sorted = [...tasks].sort((a, b) => a.area.localeCompare(b.area) || (a.oldest ?? "9999").localeCompare(b.oldest ?? "9999"));
   const total = tasks.reduce((n, t) => n + t.waiting, 0);
@@ -32,6 +33,7 @@ export default function MyTasksPage() {
         meta={<span>{userProfile?.full_name ? `${userProfile.full_name} · ` : ""}{tasks.length} department task{tasks.length === 1 ? "" : "s"}{total ? `, ${total.toLocaleString("en-IN")} items` : ""}</span>}
       />
       <TeamTasks />
+      <WireChanges />
       <h2 className="mb-2 mt-6 text-base font-semibold">Waiting for your department</h2>
       <Card>
         <CardContent className="p-0">

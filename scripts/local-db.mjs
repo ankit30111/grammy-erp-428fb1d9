@@ -306,6 +306,21 @@ ok((await as("sam", () => val("SELECT files_forget($1)", [[orphan.id]]))) === 0,
 const spots = await q("SELECT c.table_name t, c.column_name c FROM information_schema.columns c JOIN information_schema.tables x USING (table_schema, table_name) WHERE c.table_schema = 'public' AND x.table_type = 'BASE TABLE' AND c.data_type = 'text' AND c.column_name ~ '(_url|_path)$' AND c.table_name NOT IN ('software_releases','training_module_files','file_bin')"), places = await q("SELECT t, c FROM file_places()"); const missing = spots.filter((x) => !places.some((y) => y.t === x.t && y.c === x.c)); ok(!missing.length, `file_places() knows every column with a file${missing.length ? ": add " + missing.map((x) => `${x.t}.${x.c}`).join(", ") : ""}`);
 }
 
+// ── wires ── (made-up wires)
+{
+  const con = Object.fromEntries((await q("SELECT name, id FROM wire_connectors")).map((c) => [c.name, c.id])), J = JSON.stringify;
+  const w = { end1: con["2 Pin 201"], seq1: "1 2", colours1: ["Red", "Black"], length: 300, gauge: "7/38", od: 1.2, type: "Ribbon", branched: "false", end2: con["2 Pin 201"], seq2: "2 1", colours2: ["Black", "Red"] };
+  const find = async (sp, id) => (await as("sam", () => q("SELECT * FROM wire_match($1,false)", [J(sp)]))).find((m) => m.part_id === id), a = await as("sam", () => val("SELECT wire_make($1)", [J(w)]));
+  const same = await find(w, a.id), other = await find({ ...w, seq2: "1 2", colours2: ["Red", "Black"] }, a.id);
+  ok(same.identical && other.blocked && !other.identical, "a wire is recognised, and 1 2 to 2 1 is not 1 2 to 1 2");
+  ok(/same wire/.test(await fails("sam", () => q("SELECT wire_make($1)", [J(w)]))), "the same wire again needs a reason"); ok(/Only R&D/.test(await fails("store", () => q("SELECT wire_make($1)", [J({ ...w, length: 900 })]))), "the store cannot make a wire");
+  const set = await val("INSERT INTO parts (part_code, name, category) VALUES ('C-977','TEST SET','C') RETURNING id"); await q("UPDATE parts SET approval_status = 'APPROVED' WHERE id = $1", [set]);
+  await as("sam", () => q("SELECT wire_set_save($1,$2)", [set, J([{ usage: "Test", wire: a.id, quantity: 2 }])]));
+  const long = await as("sam", () => val("SELECT wire_use($1,$2,true)", [a.id, J({ ...w, length: 320 })])); ok(+(await val("SELECT length_mm FROM wires WHERE part_id = $1", [a.id])) === 300, "a longer length waits for approval");
+  await as("mgr", () => q("SELECT ecn_approve($1,NULL)", [long.ecn_id])); const now = (await q("SELECT length_mm, revision, drawing_pending FROM wires WHERE part_id = $1", [a.id]))[0];
+  ok(+now.length_mm === 320 && now.revision === 2 && now.drawing_pending, "approved: same code, longer, next revision, drawing to update"); ok((await as("store", () => q("SELECT * FROM part_notices_for($1)", [[set]]))).length === 1, "its wire set shows the notice");
+}
+
 // ── ask the ERP ──
 const { build } = await import("esbuild"), mod = async (f) => import(`data:text/javascript;base64,${Buffer.from((await build({ entryPoints: [f], bundle: true, write: false, format: "esm" })).outputFiles[0].text).toString("base64")}`);
 const { LIBRARY } = await mod("src/lib/ask/library.ts"), { read, ready } = await mod("src/lib/ask/understand.ts"), askErp = (who, sql) => as(who, () => val("SELECT ask_erp($1)", [sql]));

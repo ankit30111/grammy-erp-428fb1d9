@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
@@ -64,6 +65,7 @@ interface Props {
 }
 
 export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: Props) => {
+  const navigate = useNavigate();
   const { addPart } = useParts();
   const { categories, freePrefixes, addCategory } = usePartCategories();
   const { vendors = [] } = useVendors();
@@ -181,6 +183,8 @@ export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: 
   // A finished good's code ends in its two-letter brand, so it cannot be issued until
   // both the category and the brand are chosen.
   const chooseCategory = async (prefix: string, brandLetter = brand) => {
+    // A wire is compared with the wires that exist before it gets a code.
+    if (prefix === "Y") { onOpenChange(false); toast.info("New wires are made in the Wire Maker. It shows the close ones first."); navigate("/rnd?tab=wires"); return; }
     setCategoryPrefix(prefix);
     setPartCode("");
     if (isFinished) return;

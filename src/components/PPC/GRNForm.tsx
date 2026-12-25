@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useCreateGRN } from "@/hooks/useGRN";
 import GRNFormHeader from "./GRNFormHeader";
 import GRNFormInputs from "./GRNFormInputs";
+import { ReceivedWires } from "@/components/Wires/WireText";
 import GRNItemsTable from "./GRNItemsTable";
 import { EmptyState, Loading } from "@/components/ui/meter";
 import { plural, today } from "@/hooks/usePlans";
@@ -212,6 +213,7 @@ const GRNForm = () => {
           />
         )}
 
+        <ReceivedWires po={selectedPO || null} />
         {selectedPO && grnItems.length === 0 && (
           <EmptyState title="Nothing is pending on this PO" hint="Everything on it has come in, or the pending lines were closed." />
         )}

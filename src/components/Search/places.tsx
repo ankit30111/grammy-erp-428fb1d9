@@ -22,7 +22,7 @@ const TABS: Record<string, [string, string, string?][]> = {
   "/customer-complaints": [["receive", "Receive Complaints"], ["complaints", "Complaints", "repair rework open"], ["receipts", "Complaint Receipts", "ge ga gate"]],
   "/sales": [["spare-dispatch", "Spare Dispatch"], ["regular-dispatch", "Regular Dispatch"]],
   "/management/hr": [["employees", "Employees", "staff people id card"], ["skills", "Skills Matrix"], ["training", "Training"], ["payroll", "Payroll", "salary"], ["performance", "Performance"]],
-  "/rnd": [["issues", "R&D Open Issues"], ["ecns", "ECNs", "engineering change"]],
+  "/rnd": [["issues", "R&D Open Issues"], ["ecns", "ECNs", "engineering change"], ["wires", "Wire Maker", "wires wire sets connector harness Y codes C codes"]],
 };
 
 /** Pages without a menu entry of their own. */

@@ -1,3 +1,5 @@
+import { NoticeBar } from "@/components/Wires/WireText";
+import { useWireWarnings } from "@/hooks/useWires";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -23,13 +25,19 @@ const useBuyParts = () => useQuery({
   queryFn: async (): Promise<BuyPart[]> => {
     const out: BuyPart[] = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await db.from("parts").select("id, part_code, name, uom, unit_price, sourcing_type, part_vendors ( vendor_id, is_primary )").in("source_type", ["PURCHASED", "ASSEMBLED_STOCKED"]).eq("is_active", true).eq("approval_status", "APPROVED").order("part_code").range(from, from + 999);
+      const { data, error } = await db.from("parts").select("id, part_code, name, uom, unit_price, sourcing_type, part_vendors ( vendor_id, is_primary )").eq("lifecycle", "ACTIVE").in("source_type", ["PURCHASED", "ASSEMBLED_STOCKED"]).eq("is_active", true).eq("approval_status", "APPROVED").order("part_code").range(from, from + 999);
       if (error) throw error;
       out.push(...(data ?? []));
       if (!data || data.length < 1000) return out;
     }
   },
 });
+
+/** Said while the PO is being made; nothing is stopped. */
+function DraftWires({ parts }: { parts: string[] }) {
+  const { data = [] } = useWireWarnings(parts);
+  return <><NoticeBar parts={parts} className="m-4" />{data.length > 0 && <ul data-wire-warnings className="space-y-1 border-b bg-warning-wash px-4 py-3 text-sm">{data.map((w) => <li key={w.message}>{w.message}.</li>)}</ul>}</>;
+}
 
 /** A part that is on no shortage list: consumables, spares, a second vendor for the same part. */
 function HandForm({ onAdd, onClose }: { onAdd: (d: Draft) => void; onClose: () => void }) {
@@ -104,6 +112,7 @@ export function CreatePo({ drafts, setDrafts }: { drafts: Draft[]; setDrafts: (d
               </div>
             </div>
           )}
+          <DraftWires parts={l.map((d) => d.part_id)} />
           <Table><TableHeader><TableRow><TableHead>Part</TableHead>{none && <TableHead className="hidden sm:table-cell">Vendor</TableHead>}<TableHead className="text-right">Quantity</TableHead><TableHead className="hidden text-right sm:table-cell">Price, if known</TableHead><TableHead className="w-12" /></TableRow></TableHeader>
             <TableBody>{l.map((d) => (
               <TableRow key={d.id}><TableCell className="text-sm"><PartText code={d.code} name={d.name} />{none && <div className="mt-2 sm:hidden">{choose(d)}</div>}</TableCell>

@@ -1,3 +1,4 @@
+import { NoticeBar } from "@/components/Wires/WireText";
 import { Fragment, useState } from "react";
 import { cclRow, fitsMark, MarkBar, type MarkFilter, MarkLegend, PartCode } from "@/components/Parts/PartMarks";
 import { Button } from "@/components/ui/button";
@@ -61,6 +62,7 @@ export const PartBomView = ({ partId, onOpenPart, canMark = false }: { partId: s
 
   return (
     <div className="space-y-3">
+      <NoticeBar parts={[partId, ...parts.keys()]} className="mb-3" />
       {tree.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <MarkLegend counts={counts} value={only} onChange={setOnly} />

@@ -1,3 +1,4 @@
+import { NoticeBar } from "@/components/Wires/WireText";
 import { cn } from "@/lib/utils";
 import { cclRow, PartCode } from "@/components/Parts/PartMarks";
 import { marksOfPart } from "@/hooks/usePartMarks";
@@ -314,6 +315,7 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
         </div>
       </div>
 
+      <NoticeBar parts={[...(parentId && !draft ? [parentId] : []), ...Object.keys(picked)]} />
       {parentId && (
         <Card>
           <CardHeader className="pb-3">

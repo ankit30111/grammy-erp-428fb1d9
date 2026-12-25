@@ -78,9 +78,9 @@ export function EcnCenter({ queue }: { queue?: "management" | "rnd" }) {
                     <TableCell className="whitespace-nowrap text-sm">{ECN_TYPE[e.change_type]}</TableCell>
                     <TableCell className="min-w-[14rem] text-sm">{e.title}</TableCell>
                     <TableCell className="text-sm">
-                      {e.old_part ? <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-mono">{e.old_part.part_code}<ArrowRight className="h-3.5 w-3.5" />{e.new_part?.part_code}</span> : "—"}
+                      {e.change_type === "REVISION" ? <span className="whitespace-nowrap"><span className="font-mono">{e.old_part?.part_code}</span> {e.wire_from_mm ?? "?"} to {e.wire_to_mm} mm</span> : e.old_part ? <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-mono">{e.old_part.part_code}<ArrowRight className="h-3.5 w-3.5" />{e.new_part?.part_code}</span> : "—"}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{e.versions.length + e.swaps.length}</TableCell>
+                    <TableCell className="text-right tabular-nums">{e.versions.length + e.swaps.length + (e.sets?.length ?? 0)}</TableCell>
                     <TableCell className="whitespace-nowrap">{statusBadge(e.status)}</TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums text-sm">{fmtDate(e.created_at)}</TableCell>
                   </TableRow>
@@ -121,7 +121,7 @@ function RaiseDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: st
   const autoTitle = oldPart && target ? `${oldPart.part_code} → ${target}` : "";
   const uomDiffers = !creating && oldPart && newPart && (oldPart.uom ?? "") !== (newPart.uom ?? "");
 
-  const versions = used.filter((u) => u.kind === "VERSION"), production = used.filter((u) => u.kind === "PRODUCTION");
+  const versions = used.filter((u) => u.kind === "VERSION"), production = used.filter((u) => u.kind === "PRODUCTION"), sets = used.filter((u) => u.kind === "SET");
   const tick = (id: string, on: boolean) => setTicked((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); return n; });
   const ready = oldId && (creating ? newName.trim() : newId) && ticked.size > 0 && (!uomDiffers || Number(qty) > 0);
 
@@ -129,6 +129,7 @@ function RaiseDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: st
     type, title: title.trim() || autoTitle, reason, old: oldId, newPart: creating ? null : newId, newName: creating ? newName.trim() : null,
     items: versions.filter((u) => ticked.has(u.item_id)).map((u) => u.item_id),
     production: production.filter((u) => ticked.has(u.item_id)).map((u) => u.item_id),
+    sets: sets.filter((u) => ticked.has(u.item_id)).map((u) => u.item_id),
     qty: Number(qty) > 0 ? Number(qty) : null,
   }, { onSuccess: (id) => onDone(id) });
 
@@ -209,6 +210,7 @@ function RaiseDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: st
               : <>
                   <UsedTable rows={versions} title={`Where ${oldPart?.part_code} is used`} note="Each ticked item gets a new version in this ECN; products that use a changed sub-assembly follow. Brand codes are rebuilt on release." />
                   <UsedTable rows={production} title="Production BOMs without an R&D version" note="The part is swapped directly in these BOMs on release." />
+                  <UsedTable rows={sets} title="Wire sets" note="The wire is swapped in the contents of these sets." />
                 </>}
             {impact && <ImpactPanel impact={impact} code={oldPart?.part_code} />}
           </div>
@@ -272,7 +274,8 @@ function EcnView({ ecn: e, canEdit, canApprove, onClose, onDirty }: EcnProps & {
   useEffect(() => { setUseOld(e.use_old_stock); setFrom(e.effective_from ?? ""); setAction(e.old_stock_action ?? ""); setNote(e.old_stock_note ?? ""); }, [e]);
   const dirty = useOld !== e.use_old_stock || (from || null) !== (e.effective_from ?? null) || (action || null) !== (e.old_stock_action ?? null) || (note || "") !== (e.old_stock_note ?? "");
   const productOf = (v: Ecn["versions"][number]) => v.item.source_type === "MODEL" ? `/rnd/products/${encodeURIComponent(v.item.part_code)}?tab=bom` : null;
-  const partChange = e.change_type !== "BOM_CHANGE";
+  const partChange = e.change_type === "REPLACEMENT" || e.change_type === "CORRECTION", longer = e.change_type === "REVISION";
+  const { data: touched = [] } = useWhereUsed(longer ? e.old_part?.id : null);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = m.approve.isPending || m.submit.isPending || m.cancel.isPending;
 
@@ -320,7 +323,12 @@ function EcnView({ ecn: e, canEdit, canApprove, onClose, onDirty }: EcnProps & {
                 <PartChip p={s.parent} /><span className="text-muted-foreground">production BOM</span>
               </div>
             ))}
-            {!e.versions.length && !e.swaps.length && <div className="px-3 py-2 text-muted-foreground">Nothing yet.</div>}
+            {(e.sets ?? []).map((s) => (
+              <div key={s.set.part.part_code} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"><PartChip p={s.set.part} /><span className="text-muted-foreground">wire set</span></div>
+            ))}
+            {longer && <div className="px-3 py-2"><PartChip p={e.old_part} /> becomes <b className="font-medium">{e.wire_to_mm} mm</b>{e.wire_from_mm != null && `, it is ${e.wire_from_mm} mm`}. The code stays, its revision goes up and its drawing is marked for an update.</div>}
+            {longer && touched.map((u) => <div key={u.kind + u.item_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"><PartChip p={u} /><span className="text-muted-foreground">gets the longer wire</span></div>)}
+            {!longer && !e.versions.length && !e.swaps.length && !(e.sets ?? []).length && <div className="px-3 py-2 text-muted-foreground">Nothing yet.</div>}
           </div>
         </section>
 
@@ -366,7 +374,7 @@ function EcnView({ ecn: e, canEdit, canApprove, onClose, onDirty }: EcnProps & {
             {open && canApprove && <Button size="sm" disabled={busy || dirty}
               onClick={() => window.confirm(e.use_old_stock && e.effective_from && e.effective_from > todayIst()
                 ? `Approve ${e.ecn_no}? It goes live on ${fmtDate(e.effective_from)}.`
-                : `Approve and release ${e.ecn_no}? From now on all production uses the new BOMs.`) && m.approve.mutate(e.id)}>
+                : longer ? `Approve ${e.ecn_no}? ${e.old_part?.part_code} is ${e.wire_to_mm} mm from now on.` : `Approve and release ${e.ecn_no}? From now on all production uses the new BOMs.`) && m.approve.mutate(e.id)}>
               {e.use_old_stock && e.effective_from && e.effective_from > todayIst() ? `Approve · live ${fmtDate(e.effective_from)}` : "Approve & release"}</Button>}
           </div>
         </div>

@@ -63,6 +63,8 @@ import { cclRow, fitsMark, MarkBar, MarkFields, type MarkFilter, MarkLegend, Par
 import { countryOf, marksOfPart, type PartSource } from "@/hooks/usePartMarks";
 import { PartDocButtons, PartDocumentInputs, PartPhotoPanel, docFilesToInput, type DocFiles } from "@/components/Parts/PartDocuments";
 import { PartCrsButton } from "@/components/Parts/ModelCrs";
+import { NoticeBar } from "@/components/Wires/WireText";
+import { WirePanel } from "@/components/Wires/WirePanel";
 import { ModelSoftwarePanel } from "@/components/Parts/ModelSoftware";
 import { ModelIcsCard } from "@/components/PLM/ModelIcs";
 import { PcbComponentsCard } from "@/components/PLM/PcbComponents";
@@ -804,6 +806,9 @@ const RawMaterialsManagement = () => {
                   </div>
                 </div>
 
+
+                <NoticeBar parts={[viewMaterial.id]} />
+                <WirePanel key={`wire-${viewMaterial.id}`} part={viewMaterial as any} />
 
                 {(viewMaterial.category === "E" || viewMaterial.category === "EE") && (
                   <div className="rounded-lg border p-4"><PcbComponentsCard partId={viewMaterial.id} canEdit={canEditMasters || canApprove} /></div>

@@ -18,6 +18,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | All purchase orders: sort, by plan or container | `/purchase?tab=purchase-orders` (`PurchaseOrderRegister.tsx`) | Plans link to it with `plan=` |
 | One purchase order: approve, reject, change, PDF, remind, close short | `PurchaseOrderWindow.tsx` | Opened by Approvals and by Purchase |
 | A container's number and dates | `/container-tracking` | A linked plan follows by trigger |
+| A wire (Y code): new, use an old one, replace one | `/rnd?tab=wires` (`Wires/WireMaker.tsx`). The database compares (`wire_match`) and a person decides | Choosing category Y in the new-part form leads there. A longer length and a replacement are ECNs |
+| What is inside a wire set (C code) | `/rnd?tab=wires&view=sets` (`Wires/WireSets.tsx`) | PO, PDF, Excel, GRN and IQC show it with `PoWireLines`, from the copy saved when the PO was approved |
 | Software of a product, per IC | R&D, the model's Versions & brands (`PLM/Software.tsx`) | Finished goods and the production voucher show and download it (`Parts/ModelSoftware.tsx`) |
 | ICs, chipsets, and the PC tools that load software | `/rnd/ics`, tabs Components and Software tools | "ICs used" on a product picks from it |
 | Counting stock, old stock too | `/store?tab=stock-reconciliation` | |

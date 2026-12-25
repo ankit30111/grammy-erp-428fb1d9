@@ -712,11 +712,26 @@ CREATE OR REPLACE FUNCTION public.po_wire_warnings(p_parts uuid[]) RETURNS TABLE
    WHERE p.id = ANY (p_parts) AND p.category = 'C' AND NOT EXISTS (SELECT 1 FROM public.wire_set_lines l WHERE l.set_part_id = p.id)
      AND (EXISTS (SELECT 1 FROM public.wire_sets s WHERE s.part_id = p.id) OR p.name ~* '\m(wi+r?e|conn\.?) *set\M')
   UNION ALL
-  SELECT 'MISSING', p.part_code || ': details missing or not checked for ' || string_agg(DISTINCT w.part_code, ', ') FROM public.wire_set_lines l JOIN public.parts p ON p.id = l.set_part_id JOIN public.parts w ON w.id = l.wire_part_id LEFT JOIN public.wires x ON x.part_id = w.id
+  SELECT 'MISSING', p.part_code || ': details missing, not checked or a drawing to update for ' || string_agg(DISTINCT w.part_code, ', ') FROM public.wire_set_lines l JOIN public.parts p ON p.id = l.set_part_id JOIN public.parts w ON w.id = l.wire_part_id LEFT JOIN public.wires x ON x.part_id = w.id
    WHERE l.set_part_id = ANY (p_parts) AND (x.part_id IS NULL OR cardinality(public.wire_problems(x)) > 0 OR cardinality(x.unverified) > 0 OR x.drawing_pending) GROUP BY p.part_code
   UNION ALL
   SELECT 'DOUBLE', w.part_code || ' is on this PO and also inside ' || p.part_code || '. It may be bought twice' FROM public.wire_set_lines l JOIN public.parts p ON p.id = l.set_part_id JOIN public.parts w ON w.id = l.wire_part_id
    WHERE l.set_part_id = ANY (p_parts) AND l.wire_part_id = ANY (p_parts) GROUP BY w.part_code, p.part_code $$;
+
+-- What is still needed before a wire can be saved, for the form.
+CREATE OR REPLACE FUNCTION public.wire_missing(p_spec jsonb) RETURNS TABLE (missing text[], new_name text) LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT public.wire_problems(w), CASE WHEN cardinality(public.wire_problems(w)) = 0 THEN public.wire_name(w) END FROM (SELECT (public.wire_read(p_spec)).*) w $$;
+CREATE OR REPLACE FUNCTION public.wire_list() RETURNS TABLE (details jsonb, old_text text, lifecycle text, replaced_by text, issues jsonb, used_count int) LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT public.wire_details(p.id), p.specification, p.lifecycle, r.part_code,
+         coalesce((SELECT jsonb_agg(jsonb_build_object('field', i.field, 'name', i.in_name, 'text', i.in_text) ORDER BY i.field) FROM public.wire_text_issues i WHERE i.part_id = p.id), '[]'),
+         ((SELECT count(DISTINCT b.parent_part_id) FROM public.bom b WHERE b.child_part_id = p.id AND b.is_active) + (SELECT count(DISTINCT l.set_part_id) FROM public.wire_set_lines l WHERE l.wire_part_id = p.id))::int
+    FROM public.parts p LEFT JOIN public.parts r ON r.id = p.replaced_by WHERE p.category = 'Y' AND p.is_active ORDER BY p.part_code $$;
+-- C codes: the ones marked as wire sets, and the ones that look like one by their name.
+CREATE OR REPLACE FUNCTION public.wire_set_list() RETURNS TABLE (id uuid, part_code text, name text, is_set boolean, looks_like boolean, lines jsonb, open_pos int) LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT p.id, p.part_code, btrim(p.name), s.part_id IS NOT NULL, p.name ~* '\m(wi+r?e|conn\.?) *set\M',
+         coalesce((SELECT jsonb_agg(jsonb_build_object('usage', l.usage, 'wire', l.wire_part_id, 'quantity', l.quantity, 'details', public.wire_details(l.wire_part_id)) ORDER BY l.line_no) FROM public.wire_set_lines l WHERE l.set_part_id = p.id), '[]'),
+         (SELECT count(DISTINCT i.purchase_order_id) FROM public.purchase_order_items i JOIN public.purchase_orders o ON o.id = i.purchase_order_id WHERE i.part_id = p.id AND o.status::text IN ('PENDING_APPROVAL', 'APPROVED', 'PARTIALLY_RECEIVED'))::int
+    FROM public.parts p LEFT JOIN public.wire_sets s ON s.part_id = p.id WHERE p.category = 'C' AND p.is_active ORDER BY p.part_code $$;
 
 -- 9. Details from the old names and texts ---------------------------------------------------------------------------------------
 /* Reads each wire that has no details yet. Everything read is marked "not checked". Name and text are not touched.
@@ -771,7 +786,7 @@ END $$;
 DO $$ DECLARE f text; BEGIN
   FOREACH f IN ARRAY ARRAY['wire_num(numeric)','wire_seq(text)','wire_colours(jsonb)','wire_filled(text[])','wire_path(text[],boolean,text[],boolean)','wire_connector_find(text)','wire_connector_add(integer,text)','wire_set_close_mm(numeric)','wire_read(jsonb)','wire_problems(public.wires)','wire_name(public.wires)','wire_details(uuid)',
     'wire_match(jsonb,boolean)','wire_check_new(public.wires)','wire_same_reason(jsonb,text)','wire_make(jsonb,text,jsonb)','wire_use(uuid,jsonb,boolean,jsonb)','wire_replace(uuid,jsonb,text,uuid[],uuid[],uuid[],jsonb)','part_notices_open()','part_notices_for(uuid[])','part_notices_read(uuid[])',
-    'wire_use_old_stock(uuid,uuid,numeric,boolean)','wire_set_save(uuid,jsonb)','wire_set_unmark(uuid)','po_wires_add(uuid)','po_wire_lines(uuid)','po_wire_warnings(uuid[])','wires_read_old_text()','wire_old_end(text)'] LOOP
+    'wire_use_old_stock(uuid,uuid,numeric,boolean)','wire_set_save(uuid,jsonb)','wire_set_unmark(uuid)','po_wires_add(uuid)','po_wire_lines(uuid)','po_wire_warnings(uuid[])','wires_read_old_text()','wire_old_end(text)','wire_missing(jsonb)','wire_list()','wire_set_list()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon', f); EXECUTE format('GRANT EXECUTE ON FUNCTION public.%s TO authenticated, service_role', f);
   END LOOP;
 END $$;

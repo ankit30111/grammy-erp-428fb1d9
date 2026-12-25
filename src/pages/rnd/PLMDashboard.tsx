@@ -6,6 +6,8 @@ import { Plus, Search } from "lucide-react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { TabBar } from "@/components/shell/TabBar";
+import { WiresTab } from "@/components/Wires/WiresTab";
+import { useParam } from "@/components/Plans/fields";
 import { EcnCenter } from "@/components/Engineering/EcnCenter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -32,7 +34,7 @@ const PLMDashboard = () => {
   const { data, isLoading } = usePlmProducts();
   const { canEditMasters, canApprove } = usePermissions();
   const canEdit = canEditMasters || canApprove;
-  const [tab, setTab] = useState("pipeline");
+  const [tab, setTab] = useParam("tab", "pipeline");
   const [q, setQ] = useState("");
   const [stage, setStage] = useState<number | null>(null);
   const [status, setStatus] = useState("ACTIVE");
@@ -60,7 +62,8 @@ const PLMDashboard = () => {
         </div>}
       />
       <div className="space-y-4">
-        <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
+        {/* The stages are about products, so the wires do not carry them. */}
+        {tab !== "wires" && <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
           {STAGES.map((s) => {
             const n = active.filter((p) => p.stage === s.n).length;
             return (
@@ -72,16 +75,17 @@ const PLMDashboard = () => {
               </button>
             );
           })}
-        </div>
+        </div>}
 
         <TabBar
           tabs={[{ id: "pipeline", label: "Products", count: shown.length }, { id: "issues", label: "Open issues", count: openIssues.length },
                  { id: "catchup", label: "Built before release", count: data?.catchUp.length ?? 0 },
-                 { id: "ecns", label: "ECNs" }]}
+                 { id: "ecns", label: "ECNs" }, { id: "wires", label: "Wires" }]}
           value={tab} onChange={setTab}
         />
 
         {tab === "ecns" && <EcnCenter />}
+        {tab === "wires" && <WiresTab />}
 
         {tab === "pipeline" && (
           <Card>

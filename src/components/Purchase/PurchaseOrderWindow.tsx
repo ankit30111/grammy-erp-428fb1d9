@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, Copy, Download, Eye, Loader2, PackagePlus, Pencil, X } from "lucide-react";
+import { Check, Copy, Download, Eye, Loader2, PackagePlus, Pencil, X, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import { RecordNav } from "@/components/shell/RecordNav";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,9 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { dmy, num, partsBy, planName, today, usePlans, useSetPoLine, useVendorList } from "@/hooks/usePlans";
 import { pendingOf, useApprovePos, usePurchaseOrder, useRejectPo, useSavePo } from "@/hooks/usePurchaseOrder";
 import { useSafeClose } from "@/hooks/useSafeClose";
-import { downloadPurchaseOrder, viewPurchaseOrder } from "@/lib/purchaseOrderPdf";
+import { downloadPurchaseOrder, purchaseOrderExcel, viewPurchaseOrder } from "@/lib/purchaseOrderPdf";
+import { NoticeBar, PoWireLines } from "@/components/Wires/WireText";
+import { useAddPoWires, usePoWires, useWireWarnings } from "@/hooks/useWires";
 import { cn } from "@/lib/utils";
 
 const APPROVED = ["APPROVED", "PARTIALLY_RECEIVED"];
@@ -53,6 +55,8 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
   const [form, setForm] = useState<{ vendor_id: string; date: string; notes: string; lines: Record<string, { quantity: string; unit_price: string }> } | null>(null);
   const [reason, setReason] = useState<string | null>(null), [sure, setSure] = useState(""), [reminder, setReminder] = useState(""), [busy, setBusy] = useState("");
 
+  const { data: wires = [] } = usePoWires(id), { data: warnings = [] } = useWireWarnings((po?.purchase_order_items ?? []).map((i: any) => i.part_id)), addWires = useAddPoWires();
+
   if (!po) return <><DialogHeader><DialogTitle className="sr-only">Purchase order</DialogTitle></DialogHeader>{isLoading ? <Loading className="justify-center py-24" /> : <p className="py-16 text-center text-sm">{(error as any)?.message ?? "This purchase order is not here any more."}</p>}</>;
 
   const items: any[] = [...(po.purchase_order_items ?? [])].sort((a: any, b: any) => String(a.parts?.part_code).localeCompare(String(b.parts?.part_code), "en", { numeric: true }));
@@ -61,7 +65,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
   const waiting = po.status === "PENDING_APPROVAL", running = APPROVED.includes(po.status), planOf = (i: any) => plans.find((p) => p.id === i.production_plan_id);
   const needed = (i: any): string => po.promised_delivery_date ?? (planOf(i) ? partsBy(planOf(i)!) : ""), open = items.filter((i) => running && left(i) > 0), late = (i: any) => running && left(i) > 0 && !!needed(i) && needed(i) < today();
   const planNames = [...new Set(items.map((i) => planOf(i)).filter(Boolean).map((p) => planName(p)))];
-  const canEdit = canBuy && po.status !== "CANCELLED";
+  const canEdit = canBuy && po.status !== "CANCELLED", unsaved = running && wires.some((w) => !w.saved_at);
   const planOptions: Option[] = [["", "Not for a plan"], ...plans.filter((p) => p.status === "OPEN").map((p): Option => [p.id, planName(p)])];
 
   // ── changing it ──
@@ -82,7 +86,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
   const yes = (andNext: boolean) => approve.mutate([id], { onSuccess: () => { toast.success(`${po.po_number} approved`); if (andNext && next) onGo(next); else if (queue) onClose(); } });
   const no = () => reject.mutate({ id, reason: reason!.trim() }, { onSuccess: () => { toast.success(`${po.po_number} rejected`); onTyped(false); setReason(null); after(); } });
 
-  const pdf = async (kind: "view" | "save") => { setBusy(kind); try { await (kind === "view" ? viewPurchaseOrder(id) : downloadPurchaseOrder(id)); } catch (e: any) { toast.error(`The PDF could not be made: ${e?.message ?? e}`); } setBusy(""); };
+  const pdf = async (kind: "view" | "save" | "excel") => { setBusy(kind); try { await (kind === "view" ? viewPurchaseOrder(id) : kind === "excel" ? purchaseOrderExcel(id) : downloadPurchaseOrder(id)); } catch (e: any) { toast.error(`The file could not be made: ${e?.message ?? e}`); } setBusy(""); };
   const remind = async () => {
     const msg = `Hello ${po.vendors?.name},\nThese parts are pending on ${po.po_number}:\n${open.map((i) => { const d = needed(i); return `- ${i.parts?.part_code} ${i.parts?.name ?? ""}: ${num(left(i))} of ${num(i.quantity)}${d ? (d < today() ? ", needed urgently" : `, needed by ${dmy(d)}`) : ""}`; }).join("\n")}\nPlease confirm the dispatch date.\nGrammy Acoustics`;
     try { await navigator.clipboard.writeText(msg); toast.success("Reminder copied. Paste it in WhatsApp."); } catch { setReminder(msg); }
@@ -108,6 +112,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("view")}>{busy === "view" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />} View PDF</Button>
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("save")}>{busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download PDF</Button>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("excel")}>{busy === "excel" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />} Excel</Button>
         {open.length > 0 && <><Button size="sm" variant="outline" onClick={remind}><Copy className="h-4 w-4" /> Copy reminder for vendor</Button>{canAccessModule("store") && <Button size="sm" variant="outline" onClick={() => nav(`/grn?tab=create&po=${id}`)}><PackagePlus className="h-4 w-4" /> Receive material</Button>}</>}
         {canEdit && !form && <Button size="sm" variant="outline" onClick={edit}><Pencil className="h-4 w-4" /> Change</Button>}
       </div>
@@ -152,6 +157,13 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
           </TableBody>
         </Table>
       </div>
+
+      {!form && po.status !== "CANCELLED" && <>
+        {(waiting || unsaved) && <NoticeBar parts={items.map((i) => i.part_id)} />}
+        {waiting && warnings.length > 0 && <ul data-wire-warnings className="space-y-1 rounded-md bg-warning-wash px-4 py-3 text-sm">{warnings.map((w) => <li key={w.message}>{w.message}.</li>)}</ul>}
+        {unsaved && canEdit && <div className="flex flex-wrap items-center gap-3 rounded-md border px-4 py-3 text-sm"><span className="min-w-0 flex-1">This PO was approved before its wire set had contents. Add them once, so the vendor sees every wire. Price, quantity and approval stay.</span><Button size="sm" variant="outline" disabled={addWires.isPending} onClick={() => addWires.mutate(id, { onSuccess: () => { toast.success("The wire details are on this PO now"); } })}>Add the wire details</Button></div>}
+        <PoWireLines lines={waiting ? wires : wires.filter((w) => w.saved_at)} />
+      </>}
 
       {(form || (waiting && canApprove)) && (
         <DialogFooter sticky>

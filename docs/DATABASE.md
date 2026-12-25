@@ -110,6 +110,7 @@ else, `ask_names()` gives the names a question can contain. A changed view has t
 | `grn_variance_resolutions` | How a store receiving difference was resolved. | grn_items, plants, stock_ledger |
 | `import_containers` | An import container and its shipping milestones. | purchase_orders |
 | `purchase_order_items` | One part on a PO; received quantity kept by trigger from GRNs. production_plan_id = the plan it was ordered for; closed_at = the pending quantity was given up. | parts, production_plans, purchase_orders |
+| `po_wire_details` | The wires of a wire set as they were when the PO was approved. Information only: no price, no stock. | purchase_order_items, parts |
 | `purchase_orders` | A purchase order to a vendor. | plants, projections, vendors |
 
 ## Quality
@@ -159,6 +160,16 @@ A file deleted on the Files page moves to the table `file_bin`: it stays in its 
 | `chipset_tools` | One way to load software into a chipset: a PC tool with its version and steps, or a way without a PC. | chipsets |
 | `chipset_tool_files` | A file of a tool (the EXE, a driver). Files over 20 MB are kept in parts. | chipset_tools |
 | `model_ic_tools` | The ways a product uses for one IC. No row means every way of the chipset. | model_ics, chipset_tools |
+| `wires` | The details of a wire (Y code) as on its specification sheet: both ends, sequence, colours, length, gauge. What was only read from old text is listed in `unverified`. Written by wire_make(), wire_use() and wire_replace(). | parts, wire_connectors |
+| `wire_connectors` | The connectors to choose from, such as 4 Pin 201, and TT for a bare end. | — |
+| `wire_text_issues` | Old wires whose name and text say different things. | parts |
+| `wire_decisions` | Who chose to use an old wire, make a new one or replace one, what was asked for and which wires were shown. | parts, ecns |
+| `wire_settings` | One row: within how many mm a wire counts as very close. | — |
+| `wire_sets` | A C code that is a wire set. | parts |
+| `wire_set_lines` | One wire inside a wire set: usage, Y code, quantity per set. | wire_sets, parts |
+| `ecn_set_swaps` | A wire set whose wire an ECN replaces. | ecns, wire_sets |
+| `part_notices` | "Updated": a wire was replaced or got longer. Shown as a yellow bar until the old stock is used and 30 days are over; the row stays. | parts, ecns |
+| `part_notice_reads` | Who has read a notice. | part_notices |
 
 ## HR
 

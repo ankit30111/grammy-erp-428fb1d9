@@ -107,6 +107,23 @@ export class PDFGenerator {
     this.currentY = startY + Math.ceil(data.length / columns) * 12 + 5;
   }
 
+  /** Starts a new page when what follows would not fit. */
+  keepRoom(height: number) { if (this.currentY + height > this.pageHeight - this.margin) this.addPage(); }
+
+  /** What is inside a wire set: a short block for each wire. A block never breaks over two pages. */
+  addWireSet(title: string, lines: { no: number; head: string; qty: string; end1: string; end2: string; body: string }[]) {
+    const left = this.margin, width = this.pageWidth - 2 * this.margin, room = (h: number) => { if (this.currentY + h > this.pageHeight - this.margin) this.addPage(); };
+    room(24); this.pdf.setTextColor(0, 0, 0); this.pdf.setFont('helvetica', 'bold'); this.pdf.setFontSize(9); this.pdf.text(title, left, this.currentY + 4); this.currentY += 7;
+    lines.forEach((l) => {
+      this.pdf.setFontSize(8); this.pdf.setFont('helvetica', 'normal');
+      const text = [l.end1, l.end2, l.body].flatMap((t) => this.pdf.splitTextToSize(t, width - 10) as string[]), h = 5 + text.length * 3.6 + 2; room(h);
+      this.pdf.setDrawColor(210, 210, 210); this.pdf.line(left, this.currentY, left + width, this.currentY);
+      this.pdf.setFont('helvetica', 'bold'); this.pdf.text(String(l.no), left + 1, this.currentY + 4); this.pdf.text(l.head, left + 8, this.currentY + 4); this.pdf.text(l.qty, left + width, this.currentY + 4, { align: 'right' });
+      this.pdf.setFont('helvetica', 'normal'); text.forEach((t, i) => this.pdf.text(t, left + 8, this.currentY + 7.8 + i * 3.6)); this.currentY += h;
+    });
+    this.currentY += 4;
+  }
+
   // Add table
   addTable(headers: string[], rows: string[][], options: {
     headerBg?: [number, number, number];
