@@ -1,3 +1,4 @@
+import { useAsked } from "@/hooks/useAsked";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
@@ -45,6 +46,7 @@ export default function InventoryManagement() {
   const ids = list.filter((r) => !r.old).map((r) => r.id), opened = rows.find((r) => r.id === open);
   const go = (id: string) => { reach(list.findIndex((r) => r.id === id)); setOpen(id); };
 
+  useAsked("open", go, !isLoading && rows.length > 0);
   if (isLoading) return <Loading className="justify-center py-12" />;
   return (
     <div className="space-y-4">

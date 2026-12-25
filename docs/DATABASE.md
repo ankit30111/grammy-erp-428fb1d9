@@ -192,3 +192,9 @@ A file deleted on the Files page moves to the table `file_bin`: it stays in its 
 - `doc_key()` makes one number out of every way of writing it. `customer_po_save()` compares with it, so a customer's PO cannot be entered twice.
 - `po_twins()`, `customer_po_twins()`, `invoice_twins()` find the same order, the same PO under another number, and an invoice received before.
   `plan_create_pos()` refuses an identical open order unless it is sent with `again: true`.
+
+## Urgent tasks, the day at a glance, prices (26 Dec 2026)
+
+- `team_tasks.is_urgent`: on top of every list. Set with `team_task_urgent()`, in the form, or when a task is added whose text says so (`says_urgent()`).
+- `today_board()`: late, short and coming in seven days, for the departments that have to do with it.
+- `price_rises()` compares a price with the last order of the same part in the same currency, or with the price of the part. `po_price_rises()` does it for whole orders.

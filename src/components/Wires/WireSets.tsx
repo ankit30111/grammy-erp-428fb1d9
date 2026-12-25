@@ -1,3 +1,5 @@
+import { PasteHint } from "@/components/ui/paste-hint";
+import { tellPasted, usePasted } from "@/hooks/usePasted";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -44,6 +46,10 @@ function SetBody({ set, onTyped, onClose }: { set: WireSet; onTyped: (v: boolean
   const { canEditMasters } = usePermissions(), { data: wires = [] } = useWireList(), save = useSaveSet(), unmark = useUnmarkSet();
   const [rows, setRows] = useState<Row[]>(set.lines.map((l) => ({ usage: l.usage ?? "", wire: l.wire, quantity: String(l.quantity) }))), of = (id: string) => wires.find((w) => w.details.part_id === id)?.details;
   const change = (next: Row[]) => { onTyped(true); setRows(next); }, line = (i: number, v: Partial<Row>) => change(rows.map((r, j) => (j === i ? { ...r, ...v } : r)));
+  usePasted((list) => {
+    const byCode = new Map(wires.filter((w) => w.lifecycle === "ACTIVE" && w.details.state === "APPROVED").map((w) => [w.details.code.toUpperCase(), w.details.part_id])), good = list.filter((r) => byCode.has(r.code));
+    if (good.length) change([...rows.filter((r) => r.wire || r.usage), ...good.map((r): Row => ({ usage: r.usage || r.name, wire: byCode.get(r.code)!, quantity: String(r.quantity || 1) }))]); tellPasted(good.length, list.filter((r) => !byCode.has(r.code)).map((r) => r.code || r.name), "wire");
+  }, canEditMasters);
   const move = (i: number, by: number) => { const next = [...rows]; [next[i], next[i + by]] = [next[i + by], next[i]]; change(next); };
   const options = wires.filter((w) => w.lifecycle === "ACTIVE" && w.details.state === "APPROVED" || rows.some((r) => r.wire === w.details.part_id)).map((w): Option => [w.details.part_id, `${w.details.code} ${w.details.name}`]);
   const ok = rows.every((r) => r.wire && +r.quantity > 0), store = () => save.mutate({ id: set.id, lines: rows.map((r) => ({ ...r, quantity: +r.quantity })) }, { onSuccess: () => { onTyped(false); toast.success(`${set.part_code} has ${plural(rows.length, "wire")}`); onClose(); } });
@@ -59,6 +65,7 @@ function SetBody({ set, onTyped, onClose }: { set: WireSet; onTyped: (v: boolean
         <Input type="number" min={0} step="any" aria-label={`Quantity per set of line ${i + 1}`} className="h-9 text-right" disabled={!canEditMasters} value={r.quantity} onChange={(e) => line(i, { quantity: e.target.value })} />
         {canEditMasters && <span className="flex"><Button type="button" size="icon" variant="ghost" className="h-9 w-8" disabled={!i} aria-label="Up" onClick={() => move(i, -1)}><ArrowUp className="h-4 w-4" /></Button><Button type="button" size="icon" variant="ghost" className="h-9 w-8" disabled={i === rows.length - 1} aria-label="Down" onClick={() => move(i, 1)}><ArrowDown className="h-4 w-4" /></Button><Button type="button" size="icon" variant="ghost" className="h-9 w-8" aria-label={`Take out line ${i + 1}`} onClick={() => change(rows.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button></span>}</div>
         {d && <div className="mt-2 pl-7"><WireLine d={d} />{(d.missing.length > 0 || d.unverified.length > 0) && <span className="block text-xs text-warning">{d.missing.length ? `Missing: ${d.missing.join("; ")}` : "Copied from old text, not checked yet"}</span>}</div>}</li>); })}</ol>
+    {canEditMasters && <PasteHint of="usage, Y code and quantity" />}
     {canEditMasters && <DialogFooter sticky className="gap-2"><Button type="button" variant="outline" className="mr-auto" onClick={() => change([...rows, { usage: "", wire: "", quantity: "1" }])}><Plus className="h-4 w-4" /> Add a wire</Button>
       {set.is_set && !set.lines.length && <Button type="button" variant="ghost" disabled={unmark.isPending} onClick={() => unmark.mutate(set.id, { onSuccess: onClose })}>Not a wire set</Button>}
       <Button type="button" disabled={!ok || save.isPending} onClick={store}>{save.isPending ? "Saving…" : rows.length ? "Save the contents" : "Mark as a wire set"}</Button></DialogFooter>}

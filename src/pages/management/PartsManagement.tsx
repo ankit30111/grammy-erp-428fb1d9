@@ -1,3 +1,6 @@
+import { LabelsDialog } from "@/components/Parts/Labels";
+import { PartStock } from "@/components/Parts/PartStock";
+import type { LabelPart } from "@/lib/labels";
 import { useHanded } from "@/lib/intake/hand";
 import { BulkFiles } from "@/components/Parts/BulkFiles";
 import { WorkFileButtons } from "@/components/Parts/WorkFiles";
@@ -39,7 +42,7 @@ import {
 } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { FileUp, Search, Plus, Layers, FileText, Package, Upload, Edit, Trash2, Download, Eye, ExternalLink, Loader2, Check, ChevronsUpDown, ArrowUp, ArrowDown, ArrowUpDown, RotateCcw, ArrowLeft } from "lucide-react";
+import { FileUp, Search, Plus, Layers, FileText, Package, Upload, Edit, Trash2, Download, Eye, ExternalLink, Loader2, Check, ChevronsUpDown, ArrowUp, ArrowDown, ArrowUpDown, RotateCcw, ArrowLeft, QrCode } from "lucide-react";
 import { TabBar } from "@/components/shell/TabBar";
 import { RecordNav } from "@/components/shell/RecordNav";
 import { Loading } from "@/components/ui/meter";
@@ -125,6 +128,7 @@ const RawMaterialsManagement = () => {
 
   // Use the existing hooks
   const { rawMaterials, isLoading, updateRawMaterial, deleteRawMaterial, reactivatePart } = useRawMaterials();
+  const [labels, setLabels] = useState<LabelPart[]>([]);
   const [bulkFiles, setBulkFiles] = useState<{ files: File[]; as?: string } | null>(null);
   useHanded("part-files", (files, as) => setBulkFiles({ files, as }), !isLoading);
   const [showInactive, setShowInactive] = useState(false);
@@ -420,6 +424,7 @@ const RawMaterialsManagement = () => {
             {exportBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             {exportBusy ? "Building Excel…" : "Export to Excel"}
           </Button>
+          <Button variant="outline" title="Of the ticked parts, or of the list as it is filtered" onClick={() => setLabels((ticked.size ? [...ticked] : partIds.slice(0, 1000)).map(byId).filter((m: any) => m && m.source_type !== "MODEL") as any[])}><QrCode className="h-4 w-4" /> Print labels</Button>
           {canEditMasters && <Button variant="outline" onClick={() => setBulkFiles({ files: [] })}><FileUp className="h-4 w-4" /> Upload files</Button>}
           {canEditMasters && <Button onClick={() => setIsAddDialogOpen(true)}><Plus className="h-4 w-4" /> New part code</Button>}
         </div>
@@ -678,6 +683,7 @@ const RawMaterialsManagement = () => {
                   <PartCode code={viewMaterial?.part_code} marks={marksOfPart(nowOf(viewMaterial))} className="gap-2 text-[22px] font-semibold" />
                   <span className="break-words text-lg font-medium">{viewMaterial?.name}</span>
                 </DialogTitle>
+                {viewMaterial && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setLabels([viewMaterial as any])}><QrCode className="h-4 w-4" /> Label</Button>}
                 {canEditMasters && viewMaterial && !(viewMaterial as any).branded_from && (
                   <Button size="sm" className={viewTrail.length ? "mr-9" : undefined} onClick={() => { setIsViewDialogOpen(false); setViewTrail([]); handleEditMaterial(viewMaterial); }}><Edit className="h-4 w-4" /> Edit</Button>
                 )}
@@ -785,6 +791,7 @@ const RawMaterialsManagement = () => {
                           </div>
                         )}
                     </div>
+                    {(viewMaterial as any).source_type !== "MODEL" && <PartStock key={viewMaterial.id} part={viewMaterial as any} />}
                     <PartBranding part={viewMaterial} allParts={rawMaterials} />
                   </div>
 
@@ -1145,6 +1152,7 @@ const RawMaterialsManagement = () => {
       </div>
       </>
       )}
+      {labels.length > 0 && <LabelsDialog parts={labels} onClose={() => setLabels([])} />}
       {bulkFiles && <BulkFiles parts={(rawMaterials as any[]).filter((p) => p.is_active !== false)} first={bulkFiles.files} as={bulkFiles.as} onClose={() => setBulkFiles(null)} />}
     </DashboardLayout>
   );

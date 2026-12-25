@@ -1,3 +1,4 @@
+import { tellPasted, usePasted } from '@/hooks/usePasted';
 import { useHanded } from '@/lib/intake/hand';
 import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from 'react';
@@ -59,6 +60,11 @@ export const NonPOGRNForm = () => {
     setItems([...found].filter(([, l]) => l.quantity).map(([id, l]) => ({ id: `p${id}`, part_id: id, expected_quantity: l.quantity!, received_quantity: l.quantity!, unit: defaultUnit(id) })));
   }, [read, rawMaterials.length, vendors.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The vendor's list copied from Excel: part code and quantity.
+  usePasted((list) => {
+    const byCode = new Map(rawMaterials.map((m: any) => [String(m.part_code).toUpperCase(), m])), good = list.filter((r) => byCode.has(r.code) && r.quantity! > 0);
+    setItems((old) => [...old.filter((o) => !good.some((r) => byCode.get(r.code)!.id === o.part_id)), ...good.map((r, i) => ({ id: `${Date.now()}-${i}`, part_id: byCode.get(r.code)!.id, expected_quantity: r.quantity!, received_quantity: r.quantity!, unit: (byCode.get(r.code) as any).uom ?? 'PCS' }))]); tellPasted(good.length, list.filter((r) => !good.includes(r)).map((r) => r.code || r.name), 'part');
+  });
   const addItem = () => {
     if (!newItem.part_id || newItem.expected_quantity <= 0) {
       toast({

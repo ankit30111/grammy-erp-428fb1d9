@@ -1,3 +1,6 @@
+import { PasteHint } from "@/components/ui/paste-hint";
+import { usePasted } from "@/hooks/usePasted";
+import { readPasted } from "@/lib/intake/pasted";
 import { readSpreadsheetFile } from "@/lib/xlsxLite";
 import { useHanded } from "@/lib/intake/hand";
 import { PartCode } from "@/components/Parts/PartMarks";
@@ -273,6 +276,11 @@ const StockReconciliation = () => {
 
   const uploadSheet = async (file: File) => {
     const rows = /\.xlsx$/i.test(file.name) ? await readSpreadsheetFile(file).catch(() => []) : parseCsv(await file.text());
+    fillRows(rows);
+  };
+  const fillRows = (given: string[][]) => {
+    // Without our headings the columns are found by what is in them.
+    const own = given[0]?.some((x) => /^(part[ _]code|code)$/i.test(x.trim())) && given[0].some((x) => /^(physical (count|qty)|count|qty|quantity)$/i.test(x.trim())), rows = own ? given : [["part code", "count"], ...readPasted(given).filter((r) => r.quantity !== null).map((r) => [r.code, String(r.quantity)])];
     if (rows.length < 2) return toast.error("The sheet is empty");
     const h = rows[0].map((x) => x.trim().toLowerCase());
     const col = (...names: string[]) => h.findIndex((x) => names.includes(x));
@@ -305,6 +313,7 @@ const StockReconciliation = () => {
     if (bad.length) msgs.push(`Not a number: ${bad.slice(0, 8).join(", ")}${bad.length > 8 ? ` +${bad.length - 8} more` : ""}`);
     (unknown.length || bad.length ? toast.warning : toast.success)(msgs.join(" · "), { duration: 10000 });
   };
+  usePasted((_, cells) => fillRows(cells), !partsLoading);
   useHanded("stock-count", ([file]) => uploadSheet(file), !partsLoading);
 
   const canPost = changes.length > 0 && missingReason.length === 0 && invalid.length === 0 && !post.isPending;
@@ -322,6 +331,7 @@ const StockReconciliation = () => {
           difference from the system is booked when you post. For a big count, download the sheet, fill the
           Physical Count column in Excel, save it as CSV and upload it.
         </p>
+        <PasteHint of="part code and count" />
 
         <div className="flex flex-col flex-wrap lg:flex-row gap-3">
           <div className="relative flex-1 lg:min-w-[16rem]">

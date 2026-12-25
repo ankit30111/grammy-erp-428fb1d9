@@ -123,7 +123,7 @@ export function TeamTasks() {
             </button>
           )}
           {!steps.length && canSplit(t) && !closed && (
-            <button type="button" className="mt-1 flex min-h-7 items-center gap-1.5 text-xs text-primary hover:underline" aria-expanded={open.has(t.id)} onClick={() => toggle(t.id)}><ListTree className="h-3.5 w-3.5" /> Split into sub-tasks</button>
+            <button type="button" className="mt-1 flex min-h-7 items-center gap-1.5 text-left text-xs text-primary hover:underline" aria-expanded={open.has(t.id)} onClick={() => toggle(t.id)}><ListTree className="h-3.5 w-3.5" /> Split into sub-tasks</button>
           )}
         </div>
         <Button size="sm" variant={t.status === "IN_PROGRESS" ? "secondary" : "outline"} className="h-7 shrink-0 px-2 text-xs" disabled={progress.isPending || t.waiting}

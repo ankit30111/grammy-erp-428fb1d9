@@ -1,3 +1,6 @@
+import { PasteHint } from "@/components/ui/paste-hint";
+import { partsOf, tellPasted, usePasted } from "@/hooks/usePasted";
+import { NEXT, offerNext } from "@/lib/next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
@@ -30,7 +33,7 @@ export function CustomerPoForm({ po, preset, file: first, onClose, stack }: { po
   const save = useSaveCustomerPo(), { data: customers = [] } = useCustomers(), { data: products = [], isSuccess: haveProducts } = useFinishedGoodParts(), { data: logged = [], isSuccess: haveLogged } = useCustomerPos();
   const [f, setF] = useState({ customer: po?.customer_id ?? preset?.customer_id ?? "", number: po?.po_number ?? "", date: po?.po_date ?? today(), notes: po?.notes ?? "" });
   const [rows, setRows] = useState<Row[]>(() => (po ? po.lines.map((l, i) => ({ key: i, part_id: l.part_id, quantity: String(l.quantity), due_on: l.due_on, item: l.customer_item ?? undefined })) : [{ key: 0, part_id: preset?.part_id ?? "", quantity: preset?.quantity ? String(preset.quantity) : "", due_on: preset?.due_on ?? "" }]));
-  const [touched, setTouched] = useState(false), [file, setFile] = useState<File | undefined>(first), [read, setRead] = useState<ReadPo | null>(null);
+  const [pasted, setPasted] = useState<KnownPart[]>([]), [touched, setTouched] = useState(false), [file, setFile] = useState<File | undefined>(first), [read, setRead] = useState<ReadPo | null>(null);
   const set = (v: Partial<typeof f>) => { setTouched(true); setF((o) => ({ ...o, ...v })); }, edit = (key: number, v: Partial<Row>) => { setTouched(true); setRows((r) => r.map((x) => (x.key === key ? { ...x, ...v } : x))); };
   const close = useSafeClose((touched || !!read) && !save.isPending, onClose), isNew = !po;
 
@@ -67,11 +70,18 @@ export function CustomerPoForm({ po, preset, file: first, onClose, stack }: { po
     setRows((r) => r.map((x) => { if (!x.item || (x.part_id && !x.unsure)) return x; const m = matchPart({ code: x.code ?? "", text: x.text ?? "" }, learned, byCode, products as KnownPart[]); return m ? { ...x, part_id: m.part_id, unsure: !m.sure } : x; }));
   }, [read, learned, byCode, products, haveProducts, haveLogged, codes, isFetched]);
 
-  const options = useMemo(() => { const all = new Map<string, string>(); for (const p of products as KnownPart[]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of [...byCode, ...boards]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of logged) if (p.customer_id === f.customer || p.id === po?.id) for (const l of p.lines) if (l.parts && !all.has(l.part_id)) all.set(l.part_id, `${l.parts.part_code} ${l.parts.name.trim()}`); return [...all] as Option[]; }, [products, byCode, boards, logged, f.customer, po]);
+  const options = useMemo(() => { const all = new Map<string, string>(); for (const p of products as KnownPart[]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of [...byCode, ...boards, ...pasted]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of logged) if (p.customer_id === f.customer || p.id === po?.id) for (const l of p.lines) if (l.parts && !all.has(l.part_id)) all.set(l.part_id, `${l.parts.part_code} ${l.parts.name.trim()}`); return [...all] as Option[]; }, [products, byCode, boards, pasted, logged, f.customer, po]);
+  // rows copied from Excel: product, quantity, delivery date
+  usePasted(async (list) => {
+    try {
+      const known = await partsOf(list), date = rows.find((r) => r.due_on)?.due_on ?? "", more = list.filter((r) => r.quantity).map((r, i): Row => ({ key: Date.now() + i, part_id: known.get(r.code)?.id ?? "", quantity: String(r.quantity), due_on: r.due || date, ...(known.has(r.code) ? {} : { item: [r.code, r.name].filter(Boolean).join(" "), code: r.code, text: r.name }) }));
+      setTouched(true); setPasted((o) => [...o, ...known.values()]); setRows((old) => [...old.filter((r) => r.part_id || r.quantity || r.item), ...more]); tellPasted(more.length, more.filter((r) => !r.part_id).map((r) => r.item ?? ""), "product");
+    } catch (e: any) { toast.error(e?.message ?? "The products could not be read"); }
+  }, !stack || stack.shown);
   const twin = logged.find((p) => p.id !== po?.id && p.customer_id === f.customer && f.number.trim() && docKey(p.po_number) === docKey(f.number));
   const filled = rows.filter((r) => r.part_id || r.quantity || r.item), ok = !!f.customer && !!f.number.trim() && !!f.date && !twin && !busy && filled.length > 0 && filled.every((r) => r.part_id && +r.quantity > 0 && r.due_on);
   const like = useCustomerPoTwins(f.customer, ok ? filled.map((r) => ({ part_id: r.part_id, quantity: +r.quantity, due_on: r.due_on })) : [], po?.id).data?.[0];
-  const what = () => ({ id: po?.id, customer_id: f.customer, po_number: f.number, po_date: f.date, notes: f.notes, file, gstin: read?.gstins.length === 1 ? read.gstins[0] : undefined, lines: filled.map((r) => ({ part_id: r.part_id, quantity: +r.quantity, due_on: r.due_on, customer_item: r.item })) }), submit = () => save.mutate(what(), { onSuccess: stack ? stack.onSaved : onClose });
+  const what = () => ({ id: po?.id, customer_id: f.customer, po_number: f.number, po_date: f.date, notes: f.notes, file, gstin: read?.gstins.length === 1 ? read.gstins[0] : undefined, lines: filled.map((r) => ({ part_id: r.part_id, quantity: +r.quantity, due_on: r.due_on, customer_item: r.item })) }), submit = () => save.mutate(what(), { onSuccess: (id) => { if (stack) stack.onSaved(); else { onClose(); if (!po) offerNext(NEXT.customerPo(id, f.number.trim())); } } });
   const choose = (x?: File | null) => { if (!x) return; const p = docFileProblem(x); if (p) toast.error(p); else { setRead(null); setFile(x); } };
   const empty = !!read && !read.number && !read.lines.length;
   const doubt = !read || !!doc?.scan || !!problem || !!read.notes.length || !!like || !read.number || !read.date || filled.some((r) => r.unsure || !!r.warn?.length);
@@ -122,6 +132,7 @@ export function CustomerPoForm({ po, preset, file: first, onClose, stack }: { po
                 {r.warn?.map((w) => <Note key={w}>{w}</Note>)}
               </div>
             ))}
+            {!file && <PasteHint of="product code, quantity and date" />}
             {read && !empty && !read.lines.length && <Note>The products could not be read. Type them in beside the PO.</Note>}
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" onClick={() => setRows([...rows, { key: Date.now(), part_id: "", quantity: "", due_on: rows[rows.length - 1]?.due_on ?? "" }])}><Plus className="h-4 w-4" /> Add product</Button>

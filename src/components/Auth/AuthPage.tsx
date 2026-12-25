@@ -17,7 +17,7 @@ export function AuthPage() {
       let next: string | null = null;
       // The consent page clears it once it has opened: this effect can run more than once per login.
       try { next = sessionStorage.getItem("erp-after-login"); } catch { /* ignore */ }
-      navigate(next && next.startsWith("/oauth/consent?") ? next : "/dashboard", { replace: true });
+      navigate(next && (next.startsWith("/oauth/consent?") || next.startsWith("/p/")) ? next : "/dashboard", { replace: true });
     }
   }, [user, loading, navigate]);
 

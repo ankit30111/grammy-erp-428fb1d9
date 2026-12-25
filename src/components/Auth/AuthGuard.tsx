@@ -19,6 +19,8 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
   useEffect(() => {
     if (!loading && !user) {
+      // A label scanned before the login: open its part afterwards.
+      if (location.pathname.startsWith("/p/")) try { sessionStorage.setItem("erp-after-login", location.pathname); } catch { /* the dashboard then */ }
       navigate("/", { replace: true });
     }
   }, [user, loading, navigate]);

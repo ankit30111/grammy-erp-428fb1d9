@@ -20,4 +20,13 @@ let bad = 0; const ok = (c, t) => { console.log(c ? "ok   " : "FAIL ", t); bad +
 for (const [name, content, kind, more] of cases) { const g = recognise(name, content, known); if (kind) ok(g.kind === kind && (!more || more(g)), `${name}: ${g.kind}. ${g.why}`); }
 const w = (t, x, y) => ({ t, x, y, w: t.length * 6, h: 10 }), grid = pageGrid([w("Item", 40, 0), w("Qty", 200, 0), w("Rate", 300, 0), w("Red", 40, 20), w("cable", 63, 20), w("1,200", 198, 20), w("4.5", 304, 20), w("Total", 40, 40), w("5,400", 300, 40)]);
 ok(JSON.stringify(grid) === JSON.stringify([["Item", "Qty", "Rate"], ["Red cable", "1,200", "4.5"], ["Total", "", "5,400"]]), "a printed table becomes rows and columns");
+// rows copied from Excel, with and without headings
+const { readPasted, isTable, cellsOf } = await load("../src/lib/intake/pasted.ts"), short = (t) => readPasted(cellsOf(t)).map((r) => [r.code, r.quantity, r.price, r.due, r.usage].join("|")).join(" ");
+const paste = [
+  ["C-055\t1,200\nY-205\t30", "C-055|1200||| Y-205|30|||"], ["1\tGrill\tP-044\t500\n2\tKnob\tP-045\t70", "P-044|500||| P-045|70|||"], ["S.No\tPart Code\tDescription\tRate\tQty\n1\tC-055\tWire set\t24.5\t300", "C-055|300|24.5||"],
+  ["Usage\tY Code\tQty\nMic wire\tY-185\t2", "Y-185|2|||Mic wire"], ["SA-901\t75\t12/02/2027", "SA-901|75||2027-02-12|"], ["Part code\tQPS\nE-121\t1", "E-121|1|||"],
+];
+for (const [t, want] of paste) { const got = short(t); ok(got === want, `pasted: ${want}${got === want ? "" : ` but got ${got}`}`); }
+ok(!isTable("Please send it today") && !isTable("one line\nanother line") && isTable("a\tb"), "a sentence is not a table");
+const { waNumber } = await load("../src/lib/whatsapp.ts"); ok(waNumber("98765 43210") === "919876543210" && waNumber("+86 138 0013 8000") === "8613800138000" && waNumber("0124-4567890") === "" && waNumber("098765-43210") === "919876543210", "numbers for WhatsApp; a landline is not one");
 process.exit(bad ? 1 : 0);

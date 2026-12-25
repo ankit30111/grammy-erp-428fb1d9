@@ -1,3 +1,4 @@
+import ScannedPart from "@/pages/ScannedPart";
 import { IdleSignOut } from "@/components/Auth/IdleSignOut";
 import { useState } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
@@ -109,6 +110,7 @@ function App() {
                 <Route path="/management/customers" element={<CustomersManagement />} />
                 <Route path="/vendors" element={<Vendors />} />
                 <Route path="/management/parts" element={<PartsManagement />} />
+                <Route path="/p/:code" element={<ScannedPart />} />
                 <Route path="/management/products" element={<Navigate to="/management/parts" replace />} />
                 <Route path="/management/raw-materials" element={<Navigate to="/management/parts" replace />} />
                 <Route path="/settings" element={<Navigate to="/dashboard" replace />} />

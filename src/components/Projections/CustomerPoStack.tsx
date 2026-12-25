@@ -1,3 +1,4 @@
+import { NEXT, offerNext } from "@/lib/next";
 import { useState } from "react";
 import { Check, CircleAlert, FileUp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,11 +25,11 @@ export function CustomerPoStack({ files, onClose }: { files: File[]; onClose: ()
   const same = (x: Item) => items.slice(0, items.indexOf(x)).find((o) => o.done !== "out" && x.state?.number && o.state?.customer === x.state.customer && docKey(o.state?.number) === docKey(x.state.number));
   const open = items.filter((x) => !x.done), clear = open.filter((x) => x.state?.clear && !same(x)), read = items.filter((x) => x.state && !x.state.reading).length, saved = items.filter((x) => x.done === "saved").length, shown = items[at] ?? items[0];
   const close = useSafeClose(open.length > 0 && !saving, onClose);
-  const onward = (id: number, done: "saved" | "out") => { change(id, { done }); const i = items.findIndex((x) => x.id === id), n = [...items.slice(i + 1), ...items.slice(0, i)].find((x) => !x.done); if (n) setAt(items.indexOf(n)); else { toast.success(`${plural(saved + (done === "saved" ? 1 : 0), "PO")} logged`); onClose(); } };
+  const onward = (id: number, done: "saved" | "out") => { change(id, { done }); const i = items.findIndex((x) => x.id === id), n = [...items.slice(i + 1), ...items.slice(0, i)].find((x) => !x.done); if (n) setAt(items.indexOf(n)); else { const all = saved + (done === "saved" ? 1 : 0); if (all) offerNext(NEXT.customerPos(all)); onClose(); } };
   const saveClear = async () => {
     setSaving(true); let n = 0; const done = new Set<number>();
     for (const x of clear) { try { await x.state!.submit(); n++; done.add(x.id); change(x.id, { done: "saved" }); } catch { /* said by the form itself; it stays in the list */ } }
-    setSaving(false); const left = items.filter((x) => !x.done && !done.has(x.id)); toast.success(`${plural(n, "PO")} logged${left.length ? `, ${left.length} left to look at` : ""}`); if (left.length) setAt(items.indexOf(left[0])); else onClose();
+    setSaving(false); const left = items.filter((x) => !x.done && !done.has(x.id)); if (left.length) { toast.success(`${plural(n, "PO")} logged, ${left.length} left to look at`); setAt(items.indexOf(left[0])); } else { offerNext(NEXT.customerPos(saved + n)); onClose(); }
   };
   const word = (x: Item) => x.done === "saved" ? "Saved" : x.done === "out" ? "Left out" : !x.state || x.state.reading ? "Reading" : x.state.twin ? "Logged already" : same(x) ? `Same PO as ${same(x)!.file.name}` : x.state.clear ? "Ready" : x.state.ok ? "Compare it, then save" : "Something is missing";
   return (

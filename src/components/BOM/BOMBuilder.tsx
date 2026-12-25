@@ -1,3 +1,4 @@
+import { tellPasted, usePasted } from "@/hooks/usePasted";
 import { NoticeBar } from "@/components/Wires/WireText";
 import { cn } from "@/lib/utils";
 import { cclRow, PartCode } from "@/components/Parts/PartMarks";
@@ -259,6 +260,12 @@ export const BOMBuilder = ({ partId: initialParentId, onClose, draft }: { partId
       .filter((p: any) => p && (p.branding_required || p.brand_relevant));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, existing, parentPart, parts]);
+
+  // Rows from Excel: a code and its quantity per set. A part that is on the list already gets the new quantity.
+  usePasted((list) => {
+    const byCode = new Map(parts.filter((p: any) => p.is_active !== false && p.id !== parentId).map((p: any) => [String(p.part_code).toUpperCase(), p.id as string])), good = list.filter((r) => byCode.has(r.code) && r.quantity! > 0);
+    if (good.length) setPicked((now) => ({ ...now, ...Object.fromEntries(good.map((r) => [byCode.get(r.code)!, String(r.quantity)])) })); tellPasted(good.length, list.filter((r) => !good.includes(r)).map((r) => r.code || r.name), "part");
+  }, !!parentId && canEditMasters);
 
   const handleSave = async () => {
     if (!parentId) return;

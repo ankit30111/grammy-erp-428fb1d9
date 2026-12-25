@@ -1,3 +1,4 @@
+import { NEXT, offerNext } from "@/lib/next";
 
 import { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -324,6 +325,7 @@ export const useIQCInspection = (grn: any) => {
         // not is worse than telling them nothing.
         description: "Inspection results saved. Accepted stock has moved to the main store; rejected stock is in the reject location.",
       });
+      offerNext(NEXT.inspected());
       setInspectionResults({});
       setValidationErrors({});
     },

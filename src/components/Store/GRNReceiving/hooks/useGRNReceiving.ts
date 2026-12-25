@@ -1,3 +1,4 @@
+import { NEXT, offerNext } from "@/lib/next";
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -92,10 +93,7 @@ export const useGRNReceiving = () => {
       queryClient.invalidateQueries({ queryKey: ['store-discrepancies'] });
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
       setPhysicalQuantities({});
-      toast({
-        title: "Physical Verification Complete",
-        description: "Material has been received to store and inventory updated",
-      });
+      offerNext(NEXT.counted());
     },
     onError: (error: any) => {
       console.error('Error confirming physical verification:', error);

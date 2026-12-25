@@ -1,3 +1,4 @@
+import { NEXT, offerNext } from "@/lib/next";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -47,7 +48,7 @@ export function ContainerGRNForm() {
       return data as { grn_numbers: string[]; lines: number };
     },
     onSuccess: (d) => {
-      toast.success(`${d.grn_numbers.join(", ")} created. ${plural(d.lines, "line")} waiting for IQC.`);
+      offerNext(NEXT.received(d.grn_numbers.join(", ")));
       setContainerId(""); setQty({});
       qc.invalidateQueries({ predicate: (q) => /^(import-|grn|purchase|stock|shortages)/.test(String(q.queryKey[0] ?? "")) });
     },

@@ -1,3 +1,4 @@
+import { tellPasted, usePasted } from "@/hooks/usePasted";
 import { useHanded } from "@/lib/intake/hand";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -98,6 +99,11 @@ const GRNForm = () => {
 
   // More than pending is shown on the line itself, and the GRN cannot be created until it is right.
   const updateReceivedQuantity = (index: number, quantity: number) => setGRNItems(grnItems.map((item, i) => (i === index ? { ...item, received_quantity: quantity } : item)));
+  // The vendor's list copied from Excel: what was received, by part code.
+  usePasted((list) => {
+    const got = new Map(list.filter((r) => r.quantity !== null).map((r) => [r.code, r.quantity!])), codeOf = (i: any) => String(i.part_code).toUpperCase();
+    setGRNItems(grnItems.map((i) => (got.has(codeOf(i)) ? { ...i, received_quantity: got.get(codeOf(i))! } : i))); tellPasted(grnItems.filter((i) => got.has(codeOf(i))).length, [...got.keys()].filter((c) => !grnItems.some((i) => codeOf(i) === c)), "line");
+  }, grnItems.length > 0);
   const receiveAll = () => setGRNItems(grnItems.map((item) => ({ ...item, received_quantity: item.pending_quantity })));
 
   const handleSubmit = async () => {

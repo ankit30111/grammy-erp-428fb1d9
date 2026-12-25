@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { InventoryWidget } from "@/components/Dashboard/InventoryWidget";
+import { Today } from "@/components/Dashboard/Today";
 import { MyTasks } from "@/components/Dashboard/MyTasks";
 import { OrderFulfillmentWidget } from "@/components/Dashboard/OrderFulfillmentWidget";
 import { ProductionOverviewWidget } from "@/components/Dashboard/ProductionOverviewWidget";
@@ -57,6 +58,7 @@ export default function Index() {
       />
       <div className="grid gap-8">
         <MyTasks />
+        <Today />
         {SECTIONS.map(([title, widget]) => (
           <section key={title} aria-label={title}>
             <h2 className="section-title mb-3">{title}</h2>

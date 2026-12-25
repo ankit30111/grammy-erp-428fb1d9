@@ -1,3 +1,4 @@
+import { NEXT, offerNext } from "@/lib/next";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { MOVEMENT_TYPES } from "@/constants/movementTypes";
@@ -147,10 +148,7 @@ export const useCreateGRN = () => {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['grn'] });
       queryClient.invalidateQueries({ queryKey: ['purchase-orders'] });
-      toast({
-        title: "Success",
-        description: `GRN ${data.grn_number} created successfully`,
-      });
+      offerNext(NEXT.received(data.grn_number));
     },
     onError: (error: any) => {
       console.error('GRN creation failed:', error);

@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { CalendarRange, Menu, Search } from "lucide-react";
 import { Sidebar } from "@/components/Navigation/Sidebar";
-import { Intake, IntakeButton } from "@/components/Intake/Intake";
+import { IntakeButton } from "@/components/Intake/Camera";
+import { Intake } from "@/components/Intake/Intake";
+import { NextStep } from "@/components/shell/NextStep";
 import { GlobalSearch } from "@/components/Search/GlobalSearch";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -118,6 +120,7 @@ export function AppShell() {
         </header>
 
         <Intake />
+        <NextStep />
         <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
 
         <ClockWarning />

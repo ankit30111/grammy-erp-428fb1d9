@@ -31,6 +31,8 @@ async function make(id: string) {
   return { pdf, name: generatePurchaseOrderFilename(po.po_number) };
 }
 
+/** The PO as a file, to share it from a phone. */
+export const purchaseOrderFile = async (id: string) => { const { pdf, name } = await make(id); return new File([await (await fetch(pdf.getDataURL())).blob()], name, { type: "application/pdf" }); };
 export const downloadPurchaseOrder = async (id: string) => { const { pdf, name } = await make(id); pdf.save(name); };
 
 /** Shows the PDF in a new tab. The tab is opened by the click itself, so the browser does not block it. */

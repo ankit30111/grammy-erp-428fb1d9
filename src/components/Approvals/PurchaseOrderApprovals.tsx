@@ -1,3 +1,5 @@
+import { NEXT, offerNext } from "@/lib/next";
+import { usePoPriceRises } from "@/hooks/usePrices";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
@@ -19,6 +21,7 @@ import { showRow } from "@/lib/showRow";
 export function PurchaseOrderApprovals() {
   const { data: pos = [], isLoading, error } = usePosToApprove(), approve = useApprovePos();
   const [ticked, setTicked] = useState<Set<string>>(new Set()), [sure, setSure] = useState(false);
+  const { data: rises = [] } = usePoPriceRises(pos.map((p) => p.id)), dearer = (id: string) => rises.filter((r) => r.po_id === id);
   // The list is fixed while a window is open: an approved PO leaves the page, not the round.
   const [open, setOpen] = useState<{ id: string; ids: string[] } | null>(null);
   const start = (id: string) => setOpen({ id, ids: pos.map((p) => p.id) });
@@ -29,7 +32,7 @@ export function PurchaseOrderApprovals() {
   if (isLoading) return <Loading className="p-4">Purchase orders…</Loading>;
   const chosen = pos.filter((p) => ticked.has(p.id)), all = pos.length > 0 && chosen.length === pos.length;
   const tick = (id: string) => { const n = new Set(ticked); if (!n.delete(id)) n.add(id); setTicked(n); setSure(false); };
-  const run = () => approve.mutate(chosen.map((p) => p.id), { onSuccess: () => { toast.success(`${plural(chosen.length, "purchase order")} approved`); setTicked(new Set()); setSure(false); }, onError: () => setSure(false) });
+  const run = () => approve.mutate(chosen.map((p) => p.id), { onSuccess: () => { offerNext(chosen.length === 1 ? NEXT.poApproved(chosen[0].id, chosen[0].po_number) : NEXT.posApproved(chosen.length)); setTicked(new Set()); setSure(false); }, onError: () => setSure(false) });
   const value = (p: any) => (Number(p.total_amount) ? `${p.currency && p.currency !== "INR" ? `${p.currency} ` : "₹"}${num(p.total_amount)}` : "No prices yet");
 
   return (
@@ -49,7 +52,7 @@ export function PurchaseOrderApprovals() {
                   <TableCell className="hidden text-sm md:table-cell">{p.vendors?.name}</TableCell>
                   <TableCell className="hidden max-w-[22rem] text-sm lg:table-cell"><span className="line-clamp-2">{lines.slice(0, 3).map((i: any) => i.parts?.name?.trim() || i.parts?.part_code).join(", ")}{lines.length > 3 && ` and ${lines.length - 3} more`}</span></TableCell>
                   <TableCell className="hidden whitespace-nowrap text-sm sm:table-cell">{p.promised_delivery_date ? dmy(p.promised_delivery_date) : "Not set"}</TableCell>
-                  <TableCell className="whitespace-nowrap text-right">{value(p)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right">{value(p)}{dearer(p.id).length > 0 && <span data-po-dearer className="block text-xs text-warning">{plural(dearer(p.id).length, "price")} went up</span>}</TableCell>
                 </TableRow>); })}
             </TableBody>
           </Table>

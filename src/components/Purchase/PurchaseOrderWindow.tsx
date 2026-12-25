@@ -1,6 +1,10 @@
+import { NEXT, offerNext } from "@/lib/next";
+import { usePriceRises } from "@/hooks/usePrices";
+import { PriceRise } from "./PriceRise";
+import { VendorMessage } from "./VendorMessage";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, Copy, Download, Eye, Loader2, PackagePlus, Pencil, X, FileSpreadsheet } from "lucide-react";
+import { BellRing, Check, Download, MessageCircle, Eye, Loader2, PackagePlus, Pencil, X, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import { RecordNav } from "@/components/shell/RecordNav";
 import { Badge } from "@/components/ui/badge";
@@ -55,10 +59,12 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
   const { data: po, isLoading, error } = usePurchaseOrder(id), { data: plans = [] } = usePlans(), { data: vendors = [] } = useVendorList();
   const approve = useApprovePos(), reject = useRejectPo(), save = useSavePo(), setLine = useSetPoLine();
   const [form, setForm] = useState<{ vendor_id: string; date: string; notes: string; lines: Record<string, { quantity: string; unit_price: string }> } | null>(null);
-  const [reason, setReason] = useState<string | null>(null), [sure, setSure] = useState(""), [reminder, setReminder] = useState(""), [busy, setBusy] = useState("");
+  const [reason, setReason] = useState<string | null>(null), [sure, setSure] = useState(""), [tell, setTell] = useState<{ title: string; text: string; withPdf?: boolean } | null>(null), [busy, setBusy] = useState("");
 
   const { data: wires = [] } = usePoWires(id), { data: warnings = [] } = useWireWarnings((po?.purchase_order_items ?? []).map((i: any) => i.part_id)), addWires = useAddPoWires();
   const [twins] = usePoTwins([{ vendor: po?.status === "PENDING_APPROVAL" ? po.vendor_id : "", plan: (po?.purchase_order_items as any[])?.[0]?.production_plan_id ?? null, items: ((po?.purchase_order_items ?? []) as any[]).map((i) => ({ part_id: i.part_id, quantity: Number(i.quantity) })), except: id }]);
+  // a price above the last one: while it waits for approval, and while it is being changed
+  const { data: rises = [] } = usePriceRises(po && (form || po.status === "PENDING_APPROVAL") ? ((po.purchase_order_items ?? []) as any[]).map((i) => ({ part_id: i.part_id, price: form ? +form.lines[i.id]?.unit_price || 0 : Number(i.unit_price ?? 0), currency: po.currency })) : [], id);
 
   if (!po) return <><DialogHeader><DialogTitle className="sr-only">Purchase order</DialogTitle></DialogHeader>{isLoading ? <Loading className="justify-center py-24" /> : <p className="py-16 text-center text-sm">{(error as any)?.message ?? "This purchase order is not here any more."}</p>}</>;
 
@@ -86,13 +92,15 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
 
   // ── deciding ──
   const after = () => { if (queue) { if (next) onGo(next); else onClose(); } };
-  const yes = (andNext: boolean) => approve.mutate([id], { onSuccess: () => { toast.success(`${po.po_number} approved`); if (andNext && next) onGo(next); else if (queue) onClose(); } });
+  const yes = (andNext: boolean) => approve.mutate([id], { onSuccess: () => { if (!(andNext && next)) offerNext(NEXT.poApproved(id, po.po_number)); else toast.success(`${po.po_number} approved`); if (andNext && next) onGo(next); else if (queue) onClose(); } });
   const no = () => reject.mutate({ id, reason: reason!.trim() }, { onSuccess: () => { toast.success(`${po.po_number} rejected`); onTyped(false); setReason(null); after(); } });
 
   const pdf = async (kind: "view" | "save" | "excel") => { setBusy(kind); try { await (kind === "view" ? viewPurchaseOrder(id) : kind === "excel" ? purchaseOrderExcel(id) : downloadPurchaseOrder(id)); } catch (e: any) { toast.error(`The file could not be made: ${e?.message ?? e}`); } setBusy(""); };
-  const remind = async () => {
+  const names = (list: any[], q: (i: any) => number) => list.map((i) => `- ${i.parts?.part_code} ${i.parts?.name ?? ""}: ${num(q(i))} ${(i.parts?.uom ?? "pcs").toLowerCase()}`).join("\n");
+  const sendPo = () => setTell({ title: "Send the PO to the vendor", withPdf: true, text: `Hello ${po.vendors?.name},\nPlease find our purchase order ${po.po_number} of ${dmy(po.po_date)}:\n${names(items, (i) => Number(i.quantity))}${po.promised_delivery_date ? `\nDelivery by ${dmy(po.promised_delivery_date)}.` : ""}\nPlease confirm the order and the dispatch date.\nGrammy Acoustics` });
+  const remind = () => {
     const msg = `Hello ${po.vendors?.name},\nThese parts are pending on ${po.po_number}:\n${open.map((i) => { const d = needed(i); return `- ${i.parts?.part_code} ${i.parts?.name ?? ""}: ${num(left(i))} of ${num(i.quantity)}${d ? (d < today() ? ", needed urgently" : `, needed by ${dmy(d)}`) : ""}`; }).join("\n")}\nPlease confirm the dispatch date.\nGrammy Acoustics`;
-    try { await navigator.clipboard.writeText(msg); toast.success("Reminder copied. Paste it in WhatsApp."); } catch { setReminder(msg); }
+    setTell({ title: "Remind the vendor", text: msg });
   };
   const closeShort = (i: any) => { if (sure !== i.id) { setSure(i.id); return; } setLine.mutate({ id: i.id, close: true }, { onSuccess: () => toast.success("Closed. The pending quantity is back in the shortage list.") }); setSure(""); };
 
@@ -103,6 +111,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
   const total = form ? items.reduce((n, i) => n + (+form.lines[i.id]?.quantity || 0) * (+form.lines[i.id]?.unit_price || 0), 0) : Number(po.total_amount ?? 0);
   // Following the material is not part of approving or changing, so those two views stay short.
   const follow = !waiting && !form, wide = "hidden lg:table-cell", small = "hidden sm:table-cell";
+  const riseOf = (i: any) => { const p = form ? +form.lines[i.id]?.unit_price : Number(i.unit_price ?? 0); return rises.find((r) => r.part_id === i.part_id && Number(r.price) === p); };
   const priced = !follow || items.some((i) => Number(i.unit_price) > 0);
 
   return (
@@ -116,7 +125,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("view")}>{busy === "view" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />} View PDF</Button>
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("save")}>{busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download PDF</Button>
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("excel")}>{busy === "excel" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />} Excel</Button>
-        {open.length > 0 && <><Button size="sm" variant="outline" onClick={remind}><Copy className="h-4 w-4" /> Copy reminder for vendor</Button>{canAccessModule("store") && <Button size="sm" variant="outline" onClick={() => nav(`/grn?tab=create&po=${id}`)}><PackagePlus className="h-4 w-4" /> Receive material</Button>}</>}
+        {open.length > 0 && <>{canBuy && <><Button size="sm" variant="outline" onClick={sendPo}><MessageCircle className="h-4 w-4" /> Send to vendor</Button><Button size="sm" variant={items.some(late) ? "default" : "outline"} onClick={remind}><BellRing className="h-4 w-4" /> Remind vendor</Button></>}{canAccessModule("store") && <Button size="sm" variant="outline" onClick={() => nav(`/grn?tab=create&po=${id}`)}><PackagePlus className="h-4 w-4" /> Receive material</Button>}</>}
         {canEdit && !form && <Button size="sm" variant="outline" onClick={edit}><Pencil className="h-4 w-4" /> Change</Button>}
       </div>
 
@@ -148,7 +157,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
           <TableBody>
             {items.map((i) => { const f = form?.lines[i.id], code = i.parts?.part_code, unit = (i.parts?.uom ?? "").toLowerCase(); return (
               <TableRow key={i.id}>
-                <TableCell className="min-w-[9rem] text-sm lg:min-w-[11rem]"><PartText code={code} name={i.parts?.name} />{follow && needed(i) && left(i) > 0 && <span className="block text-xs text-muted-foreground lg:hidden">Needed on <When d={needed(i)} /></span>}{follow && <span className="mt-1.5 block sm:hidden">{lineState(i)}</span>}</TableCell>
+                <TableCell className="min-w-[9rem] text-sm lg:min-w-[11rem]"><PartText code={code} name={i.parts?.name} />{!follow && <PriceRise rise={riseOf(i)} />}{follow && needed(i) && left(i) > 0 && <span className="block text-xs text-muted-foreground lg:hidden">Needed on <When d={needed(i)} /></span>}{follow && <span className="mt-1.5 block sm:hidden">{lineState(i)}</span>}</TableCell>
                 {follow && <TableCell className={cn("w-[14rem]", wide)}>{canBuy ? <Pick small label={`Plan for ${code}`} value={planOf(i)?.status === "OPEN" ? i.production_plan_id : ""} onChange={(v) => setLine.mutate({ id: i.id, plan_id: v || null }, { onSuccess: () => toast.success("Saved") })} options={planOptions} /> : <span className="text-sm">{planOf(i) ? planName(planOf(i)) : "Not for a plan"}</span>}</TableCell>}
                 <TableCell className="whitespace-nowrap text-right">{f ? <Input type="number" min={Number(i.received_quantity || 0)} step="any" aria-label={`Quantity of ${code}`} className="ml-auto h-9 w-20 px-2 text-right sm:w-28 sm:px-3" value={f.quantity} onChange={(e) => line(i, { quantity: e.target.value })} /> : <>{num(i.quantity)} <span className="text-xs text-muted-foreground">{unit}</span></>}</TableCell>
                 {!waiting && <TableCell className={cn("text-right", follow ? wide : small)}>{Number(i.received_quantity) ? num(i.received_quantity) : "—"}</TableCell>}
@@ -193,7 +202,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
         </DialogFooter>
       )}
 
-      {reminder && <Dialog open onOpenChange={() => setReminder("")}><DialogContent><DialogHeader><DialogTitle>Reminder for the vendor</DialogTitle><DialogDescription>Select the text and copy it.</DialogDescription></DialogHeader><textarea readOnly rows={12} className="w-full rounded-md border bg-background p-3 text-sm" value={reminder} onFocus={(e) => e.target.select()} /></DialogContent></Dialog>}
+      {tell && <VendorMessage po={id} vendorId={po.vendor_id} vendor={po.vendors?.name ?? "the vendor"} {...tell} onClose={() => setTell(null)} />}
     </>
   );
 }

@@ -1,0 +1,25 @@
+import { findDate } from "@/lib/po/readPo";
+
+/** One row that was copied from Excel, by what its cells are. A price is only taken from a column that says so. */
+export interface PastedRow { code: string; name: string; quantity: number | null; price: number | null; due: string; usage: string }
+const CODE = /^[A-Z]{1,4}-?\d{2,5}[A-Z]?(?:-[A-Z]{2})?$/i, number = (s: string) => { const t = s.trim().replace(/^(?:rs\.?|inr|₹|\$|usd)\s*/i, "").replace(/\s*(?:pcs|nos|no|kg|mtr|m|set|sets)\.?$/i, "").replace(/,/g, ""); return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null; };
+const HEAD: [keyof PastedRow, RegExp][] = [["usage", /^(usage|used (?:as|for|in)|use|position)$/i], ["price", /price|rate|cost/i], ["due", /date|deliver|due/i], ["quantity", /^(?:total |order(?:ed)? |physical |required )*(?:qty|quantity|qps|count|pcs|nos|pieces|units?)\b/i], ["code", /^(?:part|item|material|model|product|wire|y|y wire)?\s*(?:code|part no\.?|part number)$|^part$/i], ["name", /name|description|item|material|part/i]];
+
+/** What was copied: rows by line, cells by tab. */
+export const cellsOf = (text: string) => text.replace(/\r/g, "").replace(/\n+$/, "").split("\n").map((l) => l.split("\t").map((c) => c.trim().replace(/^"(.*)"$/s, "$1")));
+/** Copied from a table, not a sentence. */
+export const isTable = (text: string) => { const rows = cellsOf(text); return rows.some((r) => r.length > 1) && rows.filter((r) => r.length > 1).length >= rows.length / 2; };
+
+export function readPasted(rows: string[][]): PastedRow[] {
+  const width = Math.max(0, ...rows.map((r) => r.length)), col: Partial<Record<keyof PastedRow, number>> = {};
+  const top = rows.slice(0, 12).findIndex((r) => r.filter((c) => HEAD.some(([, h]) => h.test(c.trim()))).length >= 2 && !r.some((c) => CODE.test(c.trim()))), body = rows.slice(top + 1).filter((r) => r.some((c) => c.trim()));
+  if (top >= 0) rows[top].forEach((c, i) => { const f = HEAD.find(([k, h]) => col[k] === undefined && h.test(c.trim()))?.[0]; if (f) col[f] = i; });
+  const at = (i: number) => body.map((r) => (r[i] ?? "").trim()), share = (i: number, ok: (s: string) => boolean) => { const v = at(i).filter(Boolean); return v.length ? v.filter(ok).length / v.length : 0; }, taken = () => new Set(Object.values(col)), columns = Array.from({ length: width }, (_, i) => i);
+  if (col.code === undefined || share(col.code, (s) => CODE.test(s)) < 0.3) { const best = columns.map((i) => [share(i, (s) => CODE.test(s)), i]).sort((a, b) => b[0] - a[0])[0]; if (best && best[0] >= 0.4) col.code = best[1]; }
+  const serial = (i: number) => { const v = at(i).map(number); return v.length > 1 && v.every((x, n) => x === n + (v[0] ?? 0)) && (v[0] ?? 9) <= 1; };
+  if (col.due === undefined) col.due = columns.find((i) => !taken().has(i) && share(i, (s) => !!findDate(s) && number(s) === null) > 0.6);
+  if (col.quantity === undefined) col.quantity = columns.filter((i) => !taken().has(i) && share(i, (s) => number(s) !== null) > 0.6 && !serial(i)).sort((a, b) => Number(a < (col.code ?? 0)) - Number(b < (col.code ?? 0)) || a - b)[0];
+  if (col.name === undefined) col.name = columns.filter((i) => !taken().has(i) && share(i, (s) => number(s) === null) > 0.6).sort((a, b) => at(b).join("").length - at(a).join("").length)[0];
+  const get = (r: string[], k: keyof PastedRow) => (col[k] === undefined ? "" : (r[col[k]!] ?? "").trim());
+  return body.map((r) => ({ code: get(r, "code").toUpperCase(), name: get(r, "name"), quantity: number(get(r, "quantity")), price: number(get(r, "price")), due: findDate(get(r, "due")) || "", usage: get(r, "usage") })).filter((r) => CODE.test(r.code) || (r.name && r.quantity !== null));
+}

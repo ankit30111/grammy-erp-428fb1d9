@@ -94,8 +94,10 @@ const takeNumber = (s: string) => {
   return w.length >= 3 && w.length <= 40 && /\d/.test(w) && !findDate(w) && !new RegExp(`^${GSTIN.source}$`).test(w) ? w : "";
 };
 const NUMBER_LABELS = [/\b(?:p\.?\s?[o0]\.?|purchase order)\s*(?:no|num(?:ber)?|#)\b\.?/i, /\bvoucher\s*no\b\.?/i, /\border\s*(?:no|num(?:ber)?|#|id)\b\.?/i, /^(?:p\.?\s?[o0]\.?|purchase order)\s*[:#]/i, /\bref(?:erence)?\s*no\b\.?(?:\s*&\s*date\.?)?/i];
-const DATE_LABELS = [/\b(?:p\.?\s?[o0]\.?|purchase order|order|voucher|document|doc)\s*date\b/i, /^dated?\b/i, /\bdt\b\.?/i, /\bdated\b/i];
-const DELIVERY = /\b(?:deliver(?:y|ed)?\s*(?:is\s*)?(?:required\s*)?(?:by|on|before|date|dt)|required\s*(?:by|on|date|delivery)|ship(?:ment|ping)?\s*(?:date|by|on)|due\s*date|need(?:ed)?\s*by|etd|material\s*required)\b/i;
+const DATE_LABELS = [/\b(?:p\.?\s?[o0]\.?|purchase order|order|voucher|document|doc)\s*date(?![a-z])/i, /^dated?(?![a-z])/i, /\bdt(?![a-z])\.?/i, /\bdated(?![a-z])/i];
+const DELIVERY = /\b(?:deliver(?:y|ed)?\s*(?:is\s*)?(?:required\s*)?(?:by|on|before|date|dt)|required\s*(?:by|on|date|delivery)|ship(?:ment|ping)?\s*(?:date|by|on)|due\s*date|need(?:ed)?\s*by|etd|material\s*required)(?![a-z])/i;
+/** Said in other words: "Delivery schedule 15/01/2027", "to be delivered latest 15 Jan 2027". */
+const DELIVERY_ANY = /\bdeliver(?:y|ed|ies)?(?![a-z])(?!\s*(?:note|challan|address|to\b))[^\d\n]{0,40}/i;
 
 type Kind = "sl" | "text" | "code" | "qty" | "due" | "rate" | "amount" | "other";
 function kindOf(t: string): Kind | null {
@@ -144,7 +146,7 @@ const withTax = (a: number, b: number) => [1, 1.05, 1.12, 1.18, 1.28, 1.4].some(
 
 /** A vendor's invoice or delivery challan: the same table, other labels for its number and date. */
 const INVOICE_LABELS = [/\b(?:tax\s*)?inv(?:oice)?\s*(?:no|num(?:ber)?|#)\b\.?/i, /\b(?:delivery\s*)?(?:challan|dc|d\.c\.)\s*(?:no|num(?:ber)?|#)\b\.?/i, /\bbill\s*(?:no|num(?:ber)?|#)\b\.?/i, /\b(?:document|doc)\s*(?:no|num(?:ber)?)\b\.?/i, /\bvoucher\s*no\b\.?/i];
-const INVOICE_DATES = [/\b(?:inv(?:oice)?|challan|bill|document|doc)\s*(?:date|dt)\b\.?/i, /^dated?\b/i, /\bdt\b\.?/i, /\bdated\b/i];
+const INVOICE_DATES = [/\b(?:inv(?:oice)?|challan|bill|document|doc)\s*(?:date|dt)(?![a-z])\.?/i, /^dated?(?![a-z])/i, /\bdt(?![a-z])\.?/i, /\bdated(?![a-z])/i];
 
 export function readPo(pages: Word[][], scan = false, kind: "po" | "invoice" = "po"): ReadPo {
   const out: ReadPo = { number: "", date: "", delivery: "", buyers: [], gstins: [], lines: [], total: null, notes: [], words: "" };
@@ -184,7 +186,7 @@ export function readPo(pages: Word[][], scan = false, kind: "po" | "invoice" = "
   const pick = (labels: RegExp[], take: (s: string) => string) => { for (const l of labels) for (const p of all) { const v = valueFor(p, l, take, skip); if (v) return v; } return ""; };
   out.number = pick(kind === "invoice" ? INVOICE_LABELS : NUMBER_LABELS, takeNumber);
   out.date = pick(kind === "invoice" ? INVOICE_DATES : DATE_LABELS, findDate);
-  out.delivery = pick([DELIVERY], findDate);
+  out.delivery = pick([DELIVERY, DELIVERY_ANY], findDate);
 
   // who sent it: everything that is not under "Supplier" or "Vendor"
   const flat = all.flatMap((p) => p.flat()), under = (label: RegExp) => all.flatMap((p) => { const cells = p.flat(); return cells.filter((c) => label.test(c.t)).map((l) => { const name = l.t.replace(label, "").replace(/^[-\s:.()]+/, ""); const box = cells.filter((c) => c.y > l.y && c.y - l.y < 12 * l.h && c.x > l.x - 4 * l.h && c.x < l.x + 16 * l.h).sort((a, b) => a.y - b.y); const stop = box.findIndex((c) => /^(supplier|vendor|seller|consignee|invoice to|bill to|ship to|buyer|deliver)/i.test(c.t)); return { name: /[a-z]{3}/i.test(name) && !/^(ship|bill|to|from)\b/i.test(name) ? name : box[0]?.t ?? "", cells: stop < 0 ? box : box.slice(0, stop) }; }); });

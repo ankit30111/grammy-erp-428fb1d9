@@ -15,11 +15,12 @@ import { docKey, useInvoiceTwins } from "@/hooks/useTwins";
 import { supabase } from "@/integrations/supabase/client";
 import { type Handed, handOver } from "@/lib/intake/hand";
 import { type Content, type Guess, type Kind, recognise } from "@/lib/intake/what";
+import { cellsOf, isTable } from "@/lib/intake/pasted";
+import { pastedToList } from "@/hooks/usePasted";
 import { STORAGE_MAX_MB } from "@/lib/uploads";
-import { cn } from "@/lib/utils";
 
 interface Item { id: number; file: File; step?: string; guess?: Guess; kind?: Kind; picture?: string; pages?: Content["pages"] }
-interface Work { label: string; many: string; icon: ReactNode; /** What happens when it is opened. */ does: string; button: (n: number) => string; to: string; hand?: Handed; detail?: string; /** A second thing that can be done with the same file. */ also?: { label: string; to: string; hand: Handed }; who: "sales" | "store" | "quality" | "masters" | "customers" }
+interface Work { label: string; many: string; icon: ReactNode; /** What happens when it is opened. */ does: string; button: (n: number) => string; to: string; hand?: Handed; detail?: string; /** A second thing that can be done with the same file. */ also?: { label: string; to: string; hand: Handed }; who: "sales" | "store" | "quality" | "masters" | "customers" | "buying" }
 const icon = (I: typeof Upload) => <I className="h-5 w-5" />;
 /** Everything a dropped file can become. A new kind of file needs a line here, a rule in what.ts and useHanded() on its page. */
 const WORK: Record<Exclude<Kind, "unknown" | "our-po">, Work> = {
@@ -37,9 +38,10 @@ const WORK: Record<Exclude<Kind, "unknown" | "our-po">, Work> = {
   chart: { label: "Workflow chart", many: "Workflow charts", icon: icon(ListChecks), does: "Keep it with the finished good", button: () => "Save with the product", to: "/management/parts", hand: "part-files", detail: "WORKFLOW_CHART", who: "masters" },
   "parts-list": { label: "List of parts", many: "Lists of parts", icon: icon(Boxes), does: "Compare it with the ERP, then save what is new or changed", button: () => "Check the list", to: "/management/import-export", hand: "import-list", detail: "parts", who: "masters" },
   "customers-list": { label: "List of customers", many: "Lists of customers", icon: icon(Boxes), does: "Compare it with the ERP, then save what is new or changed", button: () => "Check the list", to: "/management/import-export", hand: "import-list", detail: "customers", who: "customers" },
+  "part-rows": { label: "Part codes with quantities", many: "Lists of part codes", icon: icon(ListChecks), does: "Put the parts on purchase orders, or take the quantities as a stock count", button: () => "Put them on POs", to: "/purchase?tab=create-po", hand: "part-rows", also: { label: "Use as stock count", to: "/store?tab=stock-reconciliation", hand: "stock-count" }, who: "buying" },
   "stock-count": { label: "Stock count", many: "Stock counts", icon: icon(ListChecks), does: "Fill the counted quantities into Stock Reconciliation", button: () => "Fill in the counts", to: "/store?tab=stock-reconciliation", hand: "stock-count", who: "store" },
 };
-const ONE_AT_A_TIME: Kind[] = ["parts-list", "customers-list", "stock-count"];
+const ONE_AT_A_TIME: Kind[] = ["part-rows", "parts-list", "customers-list", "stock-count"];
 let count = 0;
 
 /** Reads a file far enough to know what it is. Pictures of scans are read once: the page that opens the file uses the same words. */
@@ -57,7 +59,7 @@ async function look(file: File, say: (s: string) => void): Promise<Content & { p
 export function Intake() {
   const [over, setOver] = useState(false), [items, setItems] = useState<Item[]>([]), [open, setOpen] = useState(false), nav = useNavigate(), deep = useRef(0);
   const { canAccessModule } = useAuth() as any, { canEditMasters, canEditCustomers } = usePermissions();
-  const may: Record<Work["who"], boolean> = { sales: canAccessModule("planning") || canAccessModule("sales"), store: canAccessModule("store"), quality: canAccessModule("quality"), masters: canEditMasters, customers: canEditCustomers };
+  const may: Record<Work["who"], boolean> = { sales: canAccessModule("planning") || canAccessModule("sales"), store: canAccessModule("store"), quality: canAccessModule("quality"), masters: canEditMasters, customers: canEditCustomers, buying: canAccessModule("purchase") };
   const change = (id: number, v: Partial<Item>) => setItems((all) => all.map((x) => (x.id === id ? { ...x, ...v } : x))), drop = (ids: number[]) => setItems((all) => { all.filter((x) => ids.includes(x.id) && x.picture).forEach((x) => URL.revokeObjectURL(x.picture!)); return all.filter((x) => !ids.includes(x.id)); });
   const { data: customers = [], isSuccess: c1 } = useCustomers(), { data: vendors = [], isSuccess: c2 } = useQuery({ queryKey: ["vendors", "names"], enabled: items.length > 0, staleTime: 60_000, queryFn: async () => { const { data, error } = await supabase.from("vendors").select("id, name, gst_number"); if (error) throw error; return data as { id: string; name: string; gst_number: string | null }[]; } });
 
@@ -79,7 +81,13 @@ export function Intake() {
     const enter = (e: DragEvent) => { if (files(e)) { deep.current++; setOver(true); } }, leave = (e: DragEvent) => { if (files(e) && --deep.current <= 0) { deep.current = 0; setOver(false); } };
     const move = (e: DragEvent) => { if (!files(e)) return; const theirs = own(e); setOver(!theirs); if (!theirs) { e.preventDefault(); e.dataTransfer!.dropEffect = "copy"; } };
     const down = (e: DragEvent) => { deep.current = 0; setOver(false); if (!files(e) || own(e)) return; e.preventDefault(); take([...e.dataTransfer!.files]); };
-    const paste = (e: ClipboardEvent) => { if (e.defaultPrevented || !e.clipboardData?.files.length) return; e.preventDefault(); take([...e.clipboardData.files].map((f) => (f.name === "image.png" ? new File([f], `Pasted picture ${new Date().toTimeString().slice(0, 5).replace(":", ".")}.png`, { type: f.type }) : f))); };
+    const rows = (e: ClipboardEvent) => {
+      const el = e.target as HTMLElement | null, text = e.clipboardData?.getData("text/plain") ?? ""; if (!text || !isTable(text) || el?.closest?.("textarea, [contenteditable=true]")) return;
+      const cells = cellsOf(text); if (pastedToList(cells)) return e.preventDefault(); if (el?.closest?.("input") || cells.length < 2) return;
+      e.preventDefault(); take([new File([cells.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")).join("\n")], `Pasted rows ${new Date().toTimeString().slice(0, 5).replace(":", ".")}.csv`, { type: "text/csv" })]);
+    };
+    // Excel puts a picture of the cells beside their text: the text is what counts
+    const paste = (e: ClipboardEvent) => { if (e.defaultPrevented) return; if (isTable(e.clipboardData?.getData("text/plain") ?? "")) return rows(e); if (!e.clipboardData?.files.length) return; e.preventDefault(); take([...e.clipboardData.files].map((f) => (f.name === "image.png" ? new File([f], `Pasted picture ${new Date().toTimeString().slice(0, 5).replace(":", ".")}.png`, { type: f.type }) : f))); };
     const ask = (e: Event) => take((e as CustomEvent<File[]>).detail);
     window.addEventListener("dragenter", enter); window.addEventListener("dragleave", leave); window.addEventListener("dragover", move); window.addEventListener("drop", down); window.addEventListener("paste", paste); window.addEventListener("erp-files", ask);
     return () => { window.removeEventListener("dragenter", enter); window.removeEventListener("dragleave", leave); window.removeEventListener("dragover", move); window.removeEventListener("drop", down); window.removeEventListener("paste", paste); window.removeEventListener("erp-files", ask); };
@@ -87,6 +95,9 @@ export function Intake() {
 
   const ready = items.filter((x) => x.guess), groups = useMemo(() => { const m = new Map<Kind, Item[]>(); for (const x of ready) m.set(x.kind!, [...(m.get(x.kind!) ?? []), x]); return [...m].sort((a, b) => +(a[0] === "unknown") - +(b[0] === "unknown")); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (kind: Kind, list: Item[], second = false) => { const w = WORK[kind as keyof typeof WORK]; if (!w) return; const way = second && w.also ? w.also : w; handOver({ to: way.hand!, files: list.map((x) => x.file), detail: w.detail }); nav(way.to); drop(list.map((x) => x.id)); setOpen(false); };
+  // A paper photographed with the phone goes straight on when there is no doubt what it is.
+  const [photo, setPhoto] = useState(false); useEffect(() => { const on = () => setPhoto(true); window.addEventListener("erp-photo", on); return () => window.removeEventListener("erp-photo", on); }, []);
+  useEffect(() => { if (!photo || next || !items.length) return; setPhoto(false); const [x] = items, g = x.guess!; if (items.length === 1 && g.sure && ["invoice", "challan", "customer-po"].includes(g.kind) && may[WORK[g.kind as keyof typeof WORK].who]) go(g.kind, [x]); }, [photo, next, items]); // eslint-disable-line react-hooks/exhaustive-deps
   const options: Option[] = [["unknown", "Choose what it is"], ...Object.entries(WORK).filter(([, w]) => may[w.who]).map(([k, w]): Option => [k, w.label])];
   return (<>
     {over && <div aria-hidden data-drop-over className="pointer-events-none fixed inset-0 z-[100] flex items-center justify-center bg-background/70 p-6 backdrop-blur-[2px] duration-150 animate-in fade-in-0"><div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary bg-primary/5 text-center"><FileInput className="h-12 w-12 text-primary" /><p className="text-2xl font-semibold">Drop it anywhere</p><p className="max-w-md text-muted-foreground">POs, invoices, challans, wire sheets, drawings, checklists, lists. One or many. The ERP reads each one and shows what can be done with it.</p></div></div>}
@@ -130,8 +141,6 @@ function Line({ x, vendors, customers, options, onKind, onAway, onGo }: { x: Ite
   );
 }
 
-function FileButton({ label, onFiles, bare }: { label: string; onFiles: (f: File[]) => void; bare?: boolean }) {
-  return <Button asChild variant="outline" size={bare ? "default" : "sm"} className="cursor-pointer"><label title="Upload any file, or drop it anywhere"><Upload className="h-4 w-4" /> <span className={cn(bare && "hidden sm:inline")}>{label}</span><input type="file" multiple className="sr-only" aria-label={bare ? "Upload any file" : label} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) onFiles(f); }} /></label></Button>;
+function FileButton({ label, onFiles }: { label: string; onFiles: (f: File[]) => void }) {
+  return <Button asChild variant="outline" size="sm" className="cursor-pointer"><label title="Upload any file, or drop it anywhere"><Upload className="h-4 w-4" /> {label}<input type="file" multiple className="sr-only" aria-label={label} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) onFiles(f); }} /></label></Button>;
 }
-/** In the top bar, for everybody who has no mouse to drag with. */
-export const IntakeButton = () => <FileButton bare label="Upload" onFiles={(detail) => window.dispatchEvent(new CustomEvent("erp-files", { detail }))} />;
