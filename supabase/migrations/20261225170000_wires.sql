@@ -118,7 +118,7 @@ BEGIN
   RETURN v_id;
 END $$;
 CREATE OR REPLACE FUNCTION public.wire_set_close_mm(p numeric) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-BEGIN IF NOT public.can_edit_masters() THEN RAISE EXCEPTION 'Only R&D, Management or Admin can change this' USING ERRCODE = '42501'; END IF; UPDATE public.wire_settings SET close_mm = p; END $$;
+BEGIN IF NOT public.can_edit_masters() THEN RAISE EXCEPTION 'Only R&D, Management or Admin can change this' USING ERRCODE = '42501'; END IF; UPDATE public.wire_settings SET close_mm = p WHERE close_mm IS NOT NULL; END $$;
 
 -- What was typed in the Wire Maker, as one row. Fields that are not filled in yet stay empty.
 CREATE OR REPLACE FUNCTION public.wire_read(p jsonb) RETURNS public.wires LANGUAGE plpgsql STABLE SET search_path = '' AS $$
