@@ -13,7 +13,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | A customer's confirmed PO | `/customer-pos`, by hand or from its file (`CustomerPoForm.tsx`) | The projection cell opens the same form |
 | What we build next | `/plans`, `/plans/:id` | The projection cell and each product of a customer PO open the same form. A plan may exist before the parts list (`noPartsList`) |
 | Which customer PO a plan is for, closing a plan | `/plans/:id` (`Plans/PlanPos.tsx`) | The customer PO links to a plan too, only of the same product. A plan's quantity is a target, never a limit |
-| What is short | `/purchase?tab=material-shortages`, for plans or for projections | |
+| What is short | `/purchase?tab=material-shortages`, for plans or for projections | Source and vendor are only read there: they belong to the part and change by an ECN or a 4M change |
 | Making a PO | `/purchase?tab=create-po` (`CreatePo.tsx`), from shortages or by hand, imports too | |
 | All purchase orders: sort, by plan or container | `/purchase?tab=purchase-orders` (`PurchaseOrderRegister.tsx`) | Plans link to it with `plan=` |
 | One purchase order: approve, reject, change, PDF, remind, close short | `PurchaseOrderWindow.tsx` | Opened by Approvals and by Purchase |

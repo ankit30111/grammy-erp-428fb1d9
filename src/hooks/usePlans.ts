@@ -158,6 +158,5 @@ export const useLinkPo = () => useChange<{ po: string; part: string; plan: strin
 export interface NewPo { vendor_id: string; plan_id: string | null; delivery_date: string | null; notes: string | null; is_import: boolean; currency: string; origin_country: string | null; loading_date: string | null; items: { part_id: string; quantity: number; unit_price: number }[] }
 export const useCreatePlanPos = () => useChange<NewPo[], string[]>((orders, plantId) => call("plan_create_pos", { p_plant: plantId, p_orders: orders }));
 export const useSetPoLine = () => useChange<{ id: string; plan_id?: string | null; close?: boolean }, void>((x) => call("po_line_set", { p_item: x.id, p_plan: x.plan_id ?? null, p_link: x.plan_id !== undefined, p_close: !!x.close }));
-export const useSetSupply = () => useChange<{ parts: string[]; source?: "LOCAL" | "IMPORTED"; vendor?: string }, number>((x) => call("parts_set_supply", { p_parts: x.parts, p_source: x.source ?? null, p_vendor: x.vendor ?? null }));
 export type EntryKind = "REJECTED" | "CONSUMED" | "SPARE_IN" | "SPARE_OUT";
 export const useStockEntry = () => useChange<{ part_id: string; kind: EntryKind; quantity: number; note: string }, number>((x, plantId) => call("stock_entry", { p_plant: plantId, p_part: x.part_id, p_kind: x.kind, p_quantity: x.quantity, p_note: x.note || null }), ["stock-ledger", "logbook"]);
