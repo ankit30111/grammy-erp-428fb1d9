@@ -13,7 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useAsked } from "@/hooks/useAsked";
 import { useListNav } from "@/hooks/useListNav";
 import { RecordNav } from "@/components/shell/RecordNav";
-import { dmy, iqcBy, num, partsBy, Plan, planWork, PlanProgress, today, usePlanProgress, usePlans, useReopenPlan, useSavePlan } from "@/hooks/usePlans";
+import { dmy, iqcBy, num, partsBy, Plan, planWork, PlanProgress, today, noPartsList, usePlanProgress, usePlans, useReopenPlan, useSavePlan } from "@/hooks/usePlans";
 import { Empty, Field, Panel } from "@/components/Plans/fields";
 import { ClosePlan, linkedPos, PlanPos } from "@/components/Plans/PlanPos";
 import { useCustomerPos } from "@/hooks/useCustomerPos";
@@ -26,8 +26,9 @@ import { Loading } from "@/components/ui/meter";
 const boxText = (p: Plan) => (!p.with_container ? "No container" : p.received_on ? `Received ${dmy(p.received_on)}` : `Expected ${dmy(p.needed_on)}`);
 
 /** How far the parts of a plan are: in stock, on the way, to count, to order. */
-function PartsBar({ g }: { g?: PlanProgress }) {
+function PartsBar({ g, bare }: { g?: PlanProgress; bare?: boolean }) {
   if (!g) return null;
+  if (bare) return <p className="text-xs font-medium text-warning">No parts list yet</p>;
   if (!g.parts) return <p className="text-xs text-muted-foreground">No parts left to get</p>;
   const seg = (n: number, cls: string) => (n ? <i className={cn("block h-full first:rounded-l-full last:rounded-r-full", cls)} style={{ width: `${(n / g.parts) * 100}%` }} /> : null);
   const words = [g.ready && `${g.ready} in stock`, g.waiting_iqc && `${g.waiting_iqc} at IQC`, g.in_kit && `${g.in_kit} in the container`, g.ordered && `${g.ordered} on PO`, g.to_make && `${g.to_make} to make`, g.count_first && `${g.count_first} to count`, g.to_order && `${g.to_order} to order`].filter(Boolean).join(", ");
@@ -61,7 +62,7 @@ export default function ProductionPlans() {
             <li key={p.id}><Card><CardContent className="space-y-3 p-4">
               <Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="block"><span className="font-mono text-base font-semibold">{p.plan_number}</span><span className="block font-medium">{planWork(p)}</span><span className="block text-sm text-muted-foreground">{boxText(p)}</span>{forPos(p)}{p.status === "CLOSED" && <span className="block text-sm">{closedAt(p, by.get(p.id)?.passed)}</span>}</Link>
               <p className="text-sm">Parts in by <b className="whitespace-nowrap">{dmy(partsBy(p))}</b>, IQC by <b className="whitespace-nowrap">{dmy(iqcBy(p))}</b></p>
-              {p.status === "OPEN" && <PartsBar g={by.get(p.id)} />}
+              {p.status === "OPEN" && <PartsBar g={by.get(p.id)} bare={noPartsList(p)} />}
               <div className="flex flex-wrap gap-2">{n?.to && <Button size="sm" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button>}<Button size="sm" variant="outline" onClick={() => open(p.id)}>All steps</Button></div>
             </CardContent></Card></li>); })}
         </ul>
@@ -74,7 +75,7 @@ export default function ProductionPlans() {
                 <TableCell><Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="whitespace-nowrap font-mono font-semibold hover:underline" onClick={(e) => e.stopPropagation()}>{p.plan_number}</Link><div className="whitespace-nowrap text-sm">{p.parts?.name?.trim()}</div><div className="whitespace-nowrap text-xs text-muted-foreground">{num(p.quantity)} pcs</div>{forPos(p)}</TableCell>
                 <TableCell className="text-sm">{boxText(p)}{p.container_number && <span className="block font-mono text-xs text-muted-foreground">{p.container_number}</span>}</TableCell>
                 <TableCell className="whitespace-nowrap text-sm">{dmy(p.needed_on)}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(partsBy(p))}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(iqcBy(p))}</TableCell>
-                <TableCell>{p.status === "OPEN" ? <PartsBar g={by.get(p.id)} /> : <span className="text-sm">{closedAt(p, by.get(p.id)?.passed)}</span>}</TableCell>
+                <TableCell>{p.status === "OPEN" ? <PartsBar g={by.get(p.id)} bare={noPartsList(p)} /> : <span className="text-sm">{closedAt(p, by.get(p.id)?.passed)}</span>}</TableCell>
                 <TableCell onClick={(e) => e.stopPropagation()}>{n?.to ? <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button> : n ? <Button size="sm" variant="outline" onClick={() => open(p.id)}>{n.short}</Button> : <span className="text-sm text-muted-foreground">Nothing now</span>}</TableCell>
               </TableRow>); })}
           </TableBody>

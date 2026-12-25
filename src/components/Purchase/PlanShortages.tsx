@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, Option, PartText, Pick, SearchPick, useParam } from "@/components/Plans/fields";
-import { dmy, num, PlanLine, planName, planWork, plural, today, usePlanLines, usePlans, useSetSupply, useVendorList } from "@/hooks/usePlans";
+import { dmy, noPartsList, num, partsListLink, PlanLine, planName, planWork, plural, today, usePlanLines, usePlans, useSetSupply, useVendorList } from "@/hooks/usePlans";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { Draft, fromPlan } from "./drafts";
@@ -64,6 +64,8 @@ export function PlanShortages({ onPrepare }: { onPrepare: (d: Draft[]) => void }
         {canEditMasters && ids.length > 0 && <div className="w-52"><SearchPick small label="Set vendor of ticked parts" placeholder="Set vendor" value="" onChange={(v) => save(ids, { vendor: v })} options={vendorOptions} /></div>}
       </PrepareBar>
 
+      {open.filter((p) => noPartsList(p) && (!plan || p.id === plan)).map((p) => (
+        <p key={p.id} data-no-list className="rounded-md border border-warning/30 bg-warning-wash px-3 py-2 text-sm"><b className="font-medium">{planName(p)}</b> has no parts list yet, so nothing of it is counted here. <Link className="font-medium underline underline-offset-2" to={partsListLink(p.part_id)}>Add the parts list</Link></p>))}
       <CloseNote show={close} q={q} />
       {/* Phones: one card per part */}
       <ul className="space-y-3 lg:hidden">

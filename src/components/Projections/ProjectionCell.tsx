@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { ExternalLink, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,10 @@ interface Props {
   customers: Option[];
   /** Confirmed by customer POs for this month. */
   confirmed: number;
+  /** The POs behind that figure. */
+  pos?: { id: string; number: string }[];
+  /** Ordered beside our models (a board): there is no projection to compare the PO with. */
+  alone?: boolean;
   canEdit: boolean;
   canLogPo: boolean;
   canPlan: boolean;
@@ -74,17 +79,17 @@ function AddOne({ part, month, customers, done }: { part: Props["part"]; month: 
  * One month of one finished good in the grid. A click opens everything that can be done with it:
  * change or cancel the figure, log the customer's PO, make a production plan.
  */
-export function ProjectionCell({ part, month, monthName, items, customers, confirmed, canEdit, canLogPo, canPlan, onLogPo, onPlan, onList }: Props) {
+export function ProjectionCell({ part, month, monthName, items, customers, confirmed, pos = [], alone, canEdit, canLogPo, canPlan, onLogPo, onPlan, onList }: Props) {
   const [open, setOpen] = useState(false);
   const qty = items.reduce((n, i) => n + i.quantity, 0), planned = items.reduce((n, i) => n + i.scheduled, 0);
   const face = (
     <>
       <span className="block font-medium">{qty ? num(qty) : <span className="text-muted-foreground/50">—</span>}</span>
       {planned > 0 && <span className="block text-xs text-muted-foreground">planned {num(planned)}</span>}
-      {confirmed > 0 && <span className={cn("block whitespace-nowrap text-xs font-medium", confirmed > qty ? "text-warning" : "text-success")} title="Confirmed by customer POs">PO {num(confirmed)}</span>}
+      {confirmed > 0 && <span className={cn("block whitespace-nowrap text-xs font-medium", confirmed > qty && !alone ? "text-warning" : "text-success")} title="Confirmed by customer POs">PO {num(confirmed)}</span>}
     </>
   );
-  if (!canEdit && !items.length) return <div className="px-1">{face}</div>;
+  if (!canEdit && !items.length && !confirmed) return <div className="px-1">{face}</div>;
 
   const act = (what: () => void) => () => { setOpen(false); what(); };
   return (
@@ -108,10 +113,11 @@ export function ProjectionCell({ part, month, monthName, items, customers, confi
         {canEdit ? (items.length ? items.map((i) => <EditOne key={`${i.id}|${i.quantity}`} item={i} name={part.name} done={() => setOpen(false)} />)
             : <AddOne part={part} month={month} customers={customers} done={() => setOpen(false)} />)
           : <ul className="text-sm">{items.map((i) => <li key={i.id} className="flex justify-between gap-3"><span>{i.customer}</span><b>{num(i.quantity)}</b></li>)}</ul>}
-        {(canLogPo || canPlan || items.length > 0) && (
+        {pos.length > 0 && <p className="text-sm">{pos.map((p) => <Link key={p.id} to={`/customer-pos?open=${p.id}`} className="mr-3 whitespace-nowrap font-mono underline underline-offset-2">{p.number}</Link>)}</p>}
+        {(canLogPo || (canPlan && (qty || confirmed) > 0) || items.length > 0) && (
           <div className="grid gap-1.5 border-t pt-3">
             {canLogPo && <Button size="sm" variant="outline" className="justify-start" onClick={act(() => onLogPo(items[0]?.customer_id ?? customers[0]?.[0] ?? "", qty))}>Log the customer's PO</Button>}
-            {canPlan && qty > 0 && <Button size="sm" variant="outline" className="justify-start" onClick={act(() => onPlan(qty))}>Make a production plan</Button>}
+            {canPlan && (qty || confirmed) > 0 && <Button size="sm" variant="outline" className="justify-start" onClick={act(() => onPlan(qty || confirmed))}>Make a production plan</Button>}
             {items.length > 0 && <Button size="sm" variant="ghost" className="justify-start text-muted-foreground" onClick={act(onList)}><ExternalLink className="h-3.5 w-3.5" /> Show in the list</Button>}
           </div>
         )}

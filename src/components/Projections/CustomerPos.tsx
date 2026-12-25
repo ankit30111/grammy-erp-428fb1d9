@@ -12,6 +12,7 @@ import { Empty, Field, Option, PartText, Pick, SearchPick } from "@/components/P
 import { useAuth } from "@/contexts/AuthContext";
 import { CUSTOMER_PO_BUCKET, CustomerPo, useCustomerPos, useCustomerPoStatus } from "@/hooks/useCustomerPos";
 import { dmy, num, plural, usePlans } from "@/hooks/usePlans";
+import { PlanForm } from "@/components/Plans/PlanForm";
 import { PoPlans } from "@/components/Plans/PlanPos";
 import { useAsked } from "@/hooks/useAsked";
 import { showRow } from "@/lib/showRow";
@@ -23,7 +24,8 @@ import { Loading } from "@/components/ui/meter";
 export const useCanPlanSales = () => { const { canAccessModule } = useAuth() as any; return canAccessModule("planning") || canAccessModule("sales"); };
 /** The log of confirmed customer POs. */
 export function CustomerPos() {
-  const { data: pos = [], isLoading, error } = useCustomerPos(), status = useCustomerPoStatus(), canEdit = useCanPlanSales(), { data: plans = [] } = usePlans();
+  const { data: pos = [], isLoading, error } = useCustomerPos(), status = useCustomerPoStatus(), canEdit = useCanPlanSales(), { data: plans = [] } = usePlans(), { canAccessModule } = useAuth() as any, canPlan = canAccessModule("planning") || canAccessModule("purchase");
+  const [plan, setPlan] = useState<{ part: string; qty: number; po: { id: string; number: string; due: string } } | null>(null);
   const [customer, setCustomer] = useState(""), [show, setShow] = useState("OPEN"), [q, setQ] = useState(""), [open, setOpen] = useState(""), [form, setForm] = useState<CustomerPo | "new" | null>(null), [sure, setSure] = useState(""), [file, setFile] = useState<File | undefined>(), [over, setOver] = useState(false);
   const upload = (f?: File | null) => { if (!f) return; const problem = docFileProblem(f); if (problem) { toast.error(problem); return; } setFile(f); setForm("new"); };
   const closeForm = () => { setForm(null); setFile(undefined); };
@@ -59,7 +61,7 @@ export function CustomerPos() {
                 <TableCell>{p.status === "OPEN" ? <Badge>Confirmed</Badge> : <Badge variant="outline">{p.status === "CLOSED" ? "Closed" : "Cancelled"}</Badge>}</TableCell>
               </TableRow>
               {on && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="p-0"><div className="space-y-3 bg-muted/30 p-3 sm:p-4">
-                <ul className="divide-y rounded-md border bg-card">{p.lines.slice().sort((a, b) => a.due_on.localeCompare(b.due_on)).map((l, i, all) => <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"><span><PartText code={l.parts?.part_code} name={l.parts?.name} /></span><span className="tabular-nums"><b>{num(l.quantity)}</b> by {dmy(l.due_on)}</span>{all.findIndex((x) => x.part_id === l.part_id) === i && <PoPlans po={p} part={l.part_id} plans={plans} canLink={canEdit} />}</li>)}</ul>
+                <ul className="divide-y rounded-md border bg-card">{p.lines.slice().sort((a, b) => a.due_on.localeCompare(b.due_on)).map((l, i, all) => <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"><span><PartText code={l.parts?.part_code} name={l.parts?.name} /></span><span className="tabular-nums"><b>{num(l.quantity)}</b> by {dmy(l.due_on)}</span>{all.findIndex((x) => x.part_id === l.part_id) === i && <PoPlans po={p} part={l.part_id} plans={plans} canLink={canEdit} canPlan={canPlan} onPlan={(qty) => setPlan({ part: l.part_id, qty, po: { id: p.id, number: p.po_number, due: l.due_on } })} />}</li>)}</ul>
                 {p.notes && <p className="text-sm text-muted-foreground">{p.notes}</p>}
                 {canEdit && <div className="flex flex-wrap gap-2">{p.file_path && <SignedStorageLink bucket={CUSTOMER_PO_BUCKET} path={p.file_path} size="sm" variant="outline"><FileText className="h-4 w-4" /> View PO</SignedStorageLink>}{p.status === "OPEN" ? <><Button size="sm" onClick={() => setForm(p)}>Change</Button><Button size="sm" variant="outline" disabled={status.isPending} onClick={() => status.mutate({ id: p.id, status: "CLOSED" })}>Close PO</Button><Button size="sm" variant="outline" disabled={status.isPending} onClick={() => { if (sure !== p.id) return setSure(p.id); status.mutate({ id: p.id, status: "CANCELLED" }); setSure(""); }}>{sure === p.id ? "Click again to cancel this PO" : "Cancel PO"}</Button></> : <Button size="sm" variant="outline" disabled={status.isPending} onClick={() => status.mutate({ id: p.id, status: "OPEN" })}>{p.status === "CLOSED" ? "Open it again" : "Bring back"}</Button>}</div>}
               </div></TableCell></TableRow>}
@@ -67,6 +69,7 @@ export function CustomerPos() {
         </TableBody>
       </Table></CardContent></Card>
       {form && <CustomerPoForm po={form === "new" ? undefined : form} file={file} onClose={closeForm} />}
+      {plan && <PlanForm preset={plan} onClose={() => setPlan(null)} />}
     </div>
   );
 }

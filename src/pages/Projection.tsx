@@ -28,7 +28,6 @@ import { Confirmed, ProjectionGrid } from "@/components/Projections/ProjectionGr
 import { useCanPlanSales } from "@/components/Projections/CustomerPos";
 import { CustomerPoForm } from "@/components/Projections/CustomerPoForm";
 import { PlanForm } from "@/components/Plans/PlanForm";
-import { PartCode } from "@/components/Parts/PartMarks";
 import { Segmented } from "@/components/ui/segmented";
 import { useBrands, usePartCategories } from "@/hooks/usePartCategories";
 import { Loading } from "@/components/ui/meter";
@@ -54,9 +53,10 @@ const Projection = () => {
   const brandName = useCallback((code?: string | null) => (code ? brands.find((b) => b.letter === code)?.name ?? code : ""), [brands]);
   const categoryName = (code?: string | null) => (code ? categories.find((c) => c.prefix === code)?.name ?? code : "");
 
-  // Filter choices come from the projections themselves, so every choice shows at least one row.
+  const { data: customerPos = [] } = useCustomerPos(), { data: plans = [] } = usePlans();
+  // Filter choices come from the projections and customer POs themselves, so every choice shows at least one row.
   const options = useMemo(() => {
-    const rows = (projections ?? []) as any[];
+    const rows = [...((projections ?? []) as any[]), ...customerPos.filter((po) => po.status !== "CANCELLED").flatMap((po) => po.lines.map((l) => ({ parts: l.parts, month: l.due_on, customers: po.customers })))] as any[];
     const uniq = (vals: (string | null | undefined)[]) => [...new Set(vals.filter(Boolean) as string[])];
     return {
       brands: uniq(rows.map((r) => r.parts?.brand)).sort(),
@@ -65,7 +65,7 @@ const Projection = () => {
       customers: uniq(rows.map((r) => r.customers?.id)).map((id) => ({ id, name: rows.find((r) => r.customers?.id === id)?.customers?.name ?? "" }))
         .sort((a, b) => a.name.localeCompare(b.name)),
     };
-  }, [projections]);
+  }, [projections, customerPos]);
 
   // Earliest month first (the list arrives in that order); within a month, by finished good code.
   const shown = useMemo(() => {
@@ -81,20 +81,15 @@ const Projection = () => {
   const active = useMemo(() => shown.filter((r) => r.status !== "CANCELLED"), [shown]);
   const shownQty = active.reduce((n, r) => n + (Number(r.quantity) || 0), 0);
   // What customers have confirmed, and what is already in a production plan, for the same filters.
-  const { data: customerPos = [] } = useCustomerPos(), { data: plans = [] } = usePlans();
   const confirmed = useMemo<Confirmed[]>(() => {
     // a PO that is delivered was still confirmed
     const lines = customerPos.filter((po) => po.status !== "CANCELLED" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
-      // boards and other parts sold on their own have no projection
-      .filter((l) => l.parts && (l.parts.source_type ?? "FINISHED_GOOD") === "FINISHED_GOOD" && (filters.brand === ALL || l.parts.brand === filters.brand) && (filters.category === ALL || l.parts.category === filters.category)
+      // boards and other parts sold on their own too: they stand below the models
+      .filter((l) => l.parts && (filters.brand === ALL || l.parts.brand === filters.brand) && (filters.category === ALL || l.parts.category === filters.category)
         && (filters.month === ALL || l.due_on.startsWith(filters.month)))
-      .map((l) => ({ part: { ...l.parts!, id: l.part_id }, month: l.due_on.slice(0, 7), quantity: Number(l.quantity), customer: { id: po.customer_id, name: po.customers?.name ?? "" } })));
+      .map((l) => ({ part: { ...l.parts!, id: l.part_id }, month: l.due_on.slice(0, 7), quantity: Number(l.quantity), customer: { id: po.customer_id, name: po.customers?.name ?? "" }, po: { id: po.id, number: po.po_number } })));
     return find(lines, filters.search, (l) => `${l.part.part_code} ${l.part.name}`).rows;
   }, [customerPos, filters]);
-  // Boards and other parts a customer orders on their own: no projection, but nobody should miss them here.
-  const partOrders = useMemo(() => find(customerPos.filter((po) => po.status === "OPEN" && (filters.customer === ALL || po.customer_id === filters.customer)).flatMap((po) => po.lines
-    .filter((l) => l.parts && (l.parts.source_type ?? "FINISHED_GOOD") !== "FINISHED_GOOD" && filters.brand === ALL && (filters.category === ALL || l.parts.category === filters.category) && (filters.month === ALL || l.due_on.startsWith(filters.month)))
-    .map((l) => ({ id: l.id, po, line: l }))), filters.search, (x) => `${x.line.parts!.part_code} ${x.line.parts!.name}`).rows.sort((a, b) => a.line.due_on.localeCompare(b.line.due_on)), [customerPos, filters]);
   const inPlans = useMemo(() => {
     const by = new Map<string, number>();
     for (const p of plans) if (p.status === "OPEN") by.set(p.part_id, (by.get(p.part_id) ?? 0) + Number(p.quantity));
@@ -328,17 +323,6 @@ const Projection = () => {
             setEditingProjection(null);
           }}
         />
-        {partOrders.length > 0 && (
-          <Card data-part-orders>
-            <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><CardTitle>Parts ordered on their own</CardTitle><span className="text-sm text-muted-foreground">{partOrders.reduce((n, x) => n + Number(x.line.quantity), 0).toLocaleString("en-IN")} pcs on customer POs</span></div></CardHeader>
-            <CardContent><Table>
-              <TableHeader><TableRow><TableHead>Part</TableHead><TableHead className="hidden sm:table-cell">Customer</TableHead><TableHead>PO</TableHead><TableHead>Deliver by</TableHead><TableHead className="text-right">Quantity</TableHead></TableRow></TableHeader>
-              <TableBody>{partOrders.map(({ id, po, line }) => (
-                <TableRow key={id}><TableCell><PartCode code={line.parts!.part_code} /><span className="block">{line.parts!.name}</span><span className="block text-xs text-muted-foreground sm:hidden">{po.customers?.name}</span></TableCell><TableCell className="hidden sm:table-cell">{po.customers?.name}</TableCell>
-                  <TableCell><Link to={`/customer-pos?open=${po.id}`} className="whitespace-nowrap font-mono underline-offset-2 hover:underline">{po.po_number}</Link></TableCell><TableCell className="whitespace-nowrap">{line.due_on.split("-").reverse().join("-")}</TableCell><TableCell className="text-right tabular-nums">{Number(line.quantity).toLocaleString("en-IN")}</TableCell></TableRow>))}</TableBody>
-            </Table></CardContent>
-          </Card>
-        )}
         {po && <CustomerPoForm preset={po} onClose={() => setPo(null)} />}
         {plan && <PlanForm preset={plan} onClose={() => setPlan(null)} />}
       </div>

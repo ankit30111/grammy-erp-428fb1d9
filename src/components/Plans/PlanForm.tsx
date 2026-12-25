@@ -8,15 +8,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { supabase } from "@/integrations/supabase/client";
-import { dmy, Plan, shiftDate, usePlannable, useSavePlan } from "@/hooks/usePlans";
+import { dmy, Plan, shiftDate, useLinkPo, usePlannable, useSavePlan } from "@/hooks/usePlans";
 import { cn } from "@/lib/utils";
 import { Field, Option, Pick, SearchPick } from "./fields";
 
 const db = supabase as any;
 
-/** plan: edit it. copy: start a new plan from an earlier one ("Repeat"). preset: start from a projection. */
-export function PlanForm({ plan, copy, preset, onClose }: { plan?: Plan; copy?: Plan; preset?: { part?: string; qty?: number; date?: string }; onClose: () => void }) {
-  const nav = useNavigate(), save = useSavePlan(), from = plan ?? copy, { data: parts = [] } = usePlannable();
+/** plan: edit it. copy: start a new plan from an earlier one ("Repeat"). preset: start from a projection or a customer PO. */
+export function PlanForm({ plan, copy, preset, onClose }: { plan?: Plan; copy?: Plan; preset?: { part?: string; qty?: number; date?: string; /** The customer's PO it is made for: linked when the plan is added. */ po?: { id: string; number: string; due: string } }; onClose: () => void }) {
+  const nav = useNavigate(), save = useSavePlan(), linkPo = useLinkPo(), from = plan ?? copy, { data: parts = [] } = usePlannable();
   const [f, set] = useState({
     part: from?.part_id ?? preset?.part ?? "", qty: from ? String(from.quantity) : preset?.qty ? String(preset.qty) : "", date: plan?.needed_on ?? preset?.date ?? "", box: from?.with_container ? "yes" : "no",
     number: plan?.container_number ?? "", link: plan?.import_container_id ?? "", received: plan?.received_on ?? "",
@@ -43,15 +43,18 @@ export function PlanForm({ plan, copy, preset, onClose }: { plan?: Plan; copy?: 
   };
 
   const days = (v: string) => Math.min(365, Math.max(0, Math.round(+v) || 0));
-  const ok = !!f.part && +f.qty > 0 && !!f.date && lines !== 0;
+  const ok = !!f.part && +f.qty > 0 && !!f.date;
   const submit = async () => {
     const id = await save.mutateAsync({
       id: plan?.id, part_id: f.part, quantity: Math.round(+f.qty), needed_on: f.date, with_container: withBox,
       container_number: withBox ? f.number.trim().toUpperCase() || null : null, import_container_id: withBox ? f.link || null : null, received_on: withBox ? f.received || null : null,
       parts_days: days(f.parts), iqc_days: days(f.iqc), notes: f.notes.trim() || null,
     });
+    const po = !plan && preset?.po && f.part === preset.part ? preset.po : undefined;
+    // The plan is there already, so a link that fails says so and can be made on the plan.
+    const linked = po ? await linkPo.mutateAsync({ po: po.id, part: f.part, plan: id }).then(() => true, () => false) : false;
     onClose();
-    toast.success(plan ? "Plan saved" : "Plan added. Its shortages are worked out.");
+    toast.success(plan ? "Plan saved" : `Plan added${linked ? ` for ${po!.number}` : ""}. ${lines === 0 ? "Add the parts list to see what is short." : "Its shortages are worked out."}`);
     if (!plan) nav(`/plans/${id}`);
   };
 
@@ -59,12 +62,13 @@ export function PlanForm({ plan, copy, preset, onClose }: { plan?: Plan; copy?: 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[94vh] max-w-2xl overflow-y-auto">
         <DialogHeader><DialogTitle>{plan ? `Edit ${plan.plan_number}` : "New plan"}</DialogTitle><DialogDescription>Choose what to build, how many and when. The parts to buy and the dates follow from these.</DialogDescription></DialogHeader>
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ok && !save.isPending) submit().catch(() => undefined); }}>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ok && !save.isPending && !linkPo.isPending) submit().catch(() => undefined); }}>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <SearchPick label="What to build" value={f.part} onChange={(part) => set({ ...f, part })} options={parts.map((p): Option => [p.id, `${p.name.trim()} (${p.part_code})`])} placeholder="Choose a product or a pack" />
             <Field label="Quantity" type="number" min={1} value={f.qty} onChange={up("qty")} />
           </div>
-          {lines === 0 && <p className="text-sm text-destructive">This product has no parts list in the ERP yet, so its shortages cannot be worked out. Add the parts list under R&D first.</p>}
+          {lines === 0 && <p className="text-sm text-warning">This product has no parts list in the ERP yet. You can plan it now; what is short shows as soon as the parts list is added.</p>}
+          {preset?.po && <p className="text-sm text-muted-foreground">For {preset.po.number}, to deliver by {dmy(preset.po.due)}. The PO is linked to the plan.</p>}
           <div className="space-y-2"><Label className="text-xs">Material comes from</Label>
             <RadioGroup value={f.box} onValueChange={(box) => set({ ...f, box })} className="grid gap-2 sm:grid-cols-2">
               {[["no", "Stock and POs", "No container"], ["yes", "A container", "China kit, plus POs for the Indian parts"]].map(([v, t, n]) => (
@@ -80,7 +84,7 @@ export function PlanForm({ plan, copy, preset, onClose }: { plan?: Plan; copy?: 
           {f.date && <div className="grid gap-3 rounded-md border bg-muted/40 p-3 text-sm sm:grid-cols-2"><p>Parts in by <b className="whitespace-nowrap">{dmy(shiftDate(f.date, -days(f.parts)))}</b></p><p>IQC finished by <b className="whitespace-nowrap">{dmy(shiftDate(f.date, -days(f.iqc)))}</b></p></div>}
           <button type="button" className="flex items-center gap-1 text-sm text-primary" aria-expanded={more} onClick={() => setMore(!more)}><ChevronDown className={cn("h-4 w-4 transition-transform", more && "rotate-180")} /> Target days and note</button>
           {more && <div className="grid gap-3 sm:grid-cols-2"><Field label="Parts in, days before" type="number" min={0} value={f.parts} onChange={up("parts")} /><Field label="IQC done, days before" type="number" min={0} value={f.iqc} onChange={up("iqc")} /><Field className="sm:col-span-2" label="Note" value={f.notes} onChange={up("notes")} /></div>}
-          <DialogFooter className="gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={!ok || save.isPending}>{save.isPending ? "Saving…" : plan ? "Save" : "Add plan"}</Button></DialogFooter>
+          <DialogFooter className="gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={!ok || save.isPending || linkPo.isPending}>{save.isPending ? "Saving…" : plan ? "Save" : "Add plan"}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

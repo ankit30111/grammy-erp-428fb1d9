@@ -12,7 +12,7 @@ export interface Plan {
   parts_days: number; iqc_days: number; status: "OPEN" | "CLOSED" | "CANCELLED"; notes: string | null; created_at: string;
   /** What was really made, once the plan is closed. May differ from the planned quantity. */
   closed_quantity?: number | null; closed_at?: string | null;
-  parts: { part_code: string; name: string; source_type: string } | null;
+  parts: { part_code: string; name: string; source_type: string; /** False: its shortages cannot be worked out yet. */ has_parts_list?: boolean } | null;
 }
 export interface PlanLine {
   plan_id: string; part_id: string; part_code: string; name: string; category: string | null; uom: string;
@@ -43,6 +43,9 @@ export const shiftDate = (iso: string, days: number) => { const d = new Date(`${
 export const partsBy = (p: Pick<Plan, "needed_on" | "parts_days">) => shiftDate(p.needed_on, -p.parts_days);
 export const iqcBy = (p: Pick<Plan, "needed_on" | "iqc_days">) => shiftDate(p.needed_on, -p.iqc_days);
 /** What a plan builds, and its name in lists: the number first, as on a PO. */
+/** A plan may exist before the parts list of its product. */
+export const noPartsList = (p?: Plan | null) => p?.parts?.has_parts_list === false;
+export const partsListLink = (part: string) => `/management/parts?bom=${part}`;
 export const planWork = (p: Plan) => `${(p.parts?.name ?? "").trim()}, ${num(p.quantity)} pcs`;
 export const planName = (p?: Plan | null) => (p ? `${p.plan_number}, ${planWork(p)}` : "No plan");
 
@@ -58,7 +61,7 @@ export const usePlans = () => {
   return useQuery({
     queryKey: ["plans", plantId], enabled: !!plantId, ...live,
     queryFn: async (): Promise<Plan[]> => {
-      const { data, error } = await db.from("production_plans").select("*, parts ( part_code, name, source_type )").eq("plant_id", plantId).neq("status", "CANCELLED").order("needed_on").order("created_at");
+      const { data, error } = await db.from("production_plans").select("*, parts ( part_code, name, source_type, has_parts_list )").eq("plant_id", plantId).neq("status", "CANCELLED").order("needed_on").order("created_at");
       if (error) throw error;
       return data ?? [];
     },

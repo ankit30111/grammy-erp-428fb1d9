@@ -346,6 +346,7 @@ const RawMaterialsManagement = () => {
     handleViewMaterial(part);
   }, !isLoading && categories.length > 0);
   useAsked("new", () => setIsAddDialogOpen(true), canEditMasters);
+  useAsked("bom", (id) => setBomParentId(id));
 
   const handleVendorChange = (vendorId: string, checked: boolean) => {
     if (checked) {

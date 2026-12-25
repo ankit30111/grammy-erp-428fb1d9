@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { CellItem, ProjectionCell } from "./ProjectionCell";
 
 type GridPart = {
-  id: string; part_code: string; name: string; category?: string | null; brand?: string | null;
+  id: string; part_code: string; name: string; category?: string | null; brand?: string | null; source_type?: string | null;
   model?: { part_code: string; name: string } | null;
 };
 
@@ -19,7 +19,7 @@ type Row = {
 };
 
 /** What a customer has confirmed with a PO: one product, due in one month. */
-export interface Confirmed { part: GridPart; month: string; quantity: number; customer: { id: string; name: string } }
+export interface Confirmed { part: GridPart; month: string; quantity: number; customer: { id: string; name: string }; po: { id: string; number: string } }
 
 interface Props {
   rows: Row[];
@@ -37,9 +37,12 @@ interface Props {
 const n = (v: unknown) => Number(v) || 0;
 const fmt = (v: number) => (v ? v.toLocaleString("en-IN") : "");
 const monthLabel = (m: string) => format(new Date(`${m}-01T00:00:00`), "MMM yy");
+/** What a customer orders beside our models: a board or a pack we build and also use ourselves, or a bought part. */
+const GROUPS = ["", "Sub-assembly", "Bought parts"];
+const groupOf = (p: GridPart) => (!p.source_type || p.source_type === "FINISHED_GOOD" ? 0 : p.source_type === "PURCHASED" ? 2 : 1);
 /** The model a finished good belongs to: its linked model, else the code without the brand. */
 const modelOf = (p: GridPart) =>
-  p.model?.part_code ?? p.part_code.split("-").slice(0, 2).join("-");
+  groupOf(p) ? p.part_code : p.model?.part_code ?? p.part_code.split("-").slice(0, 2).join("-");
 
 /**
  * Projections as a grid: models down the left, the brands ordered under each model, months across.
@@ -48,15 +51,15 @@ const modelOf = (p: GridPart) =>
  */
 export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLogPo, onPlan, onOpen }: Props) {
   const { months, models, monthTotal, monthPo, grand } = useMemo(() => {
-    type BrandRow = { part: GridPart; customers: Map<string, string>; cells: Record<string, CellItem[]>; po: Record<string, number>; total: number };
-    const byModel = new Map<string, { code: string; name: string; brands: Map<string, BrandRow> }>();
+    type BrandRow = { part: GridPart; customers: Map<string, string>; cells: Record<string, CellItem[]>; po: Record<string, number>; pos: Record<string, Confirmed["po"][]>; total: number; ordered: number };
+    const byModel = new Map<string, { code: string; name: string; group: number; brands: Map<string, BrandRow> }>();
     const months = new Set<string>(), monthTotal: Record<string, number> = {}, monthPo: Record<string, number> = {};
     let grand = 0;
     const rowOf = (p: GridPart) => {
       const code = modelOf(p);
-      if (!byModel.has(code)) byModel.set(code, { code, name: p.model?.name ?? "", brands: new Map() });
+      if (!byModel.has(code)) byModel.set(code, { code, name: groupOf(p) ? p.name : p.model?.name ?? "", group: groupOf(p), brands: new Map() });
       const brands = byModel.get(code)!.brands;
-      if (!brands.has(p.part_code)) brands.set(p.part_code, { part: p, customers: new Map(), cells: {}, po: {}, total: 0 });
+      if (!brands.has(p.part_code)) brands.set(p.part_code, { part: p, customers: new Map(), cells: {}, po: {}, pos: {}, total: 0, ordered: 0 });
       return brands.get(p.part_code)!;
     };
 
@@ -75,11 +78,13 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
       months.add(c.month);
       b.customers.set(c.customer.id, c.customer.name);
       b.po[c.month] = (b.po[c.month] ?? 0) + c.quantity;
+      b.ordered += c.quantity;
+      if (!b.pos[c.month]?.some((x) => x.id === c.po.id)) (b.pos[c.month] ??= []).push(c.po);
       monthPo[c.month] = (monthPo[c.month] ?? 0) + c.quantity;
     }
 
     const models = [...byModel.values()]
-      .sort((a, b) => a.code.localeCompare(b.code))
+      .sort((a, b) => a.group - b.group || a.code.localeCompare(b.code))
       .map((m) => {
         const brands = [...m.brands.values()].sort((a, b) => brandName(a.part.brand).localeCompare(brandName(b.part.brand)));
         const cells: Record<string, number> = {};
@@ -106,8 +111,9 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
           </tr>
         </thead>
         <tbody>
-          {models.map((model) => (
-            <Fragment key={model.code}>
+          {models.map((model, at) => (
+            <Fragment key={`${model.group}|${model.code}`}>
+              {model.group > 0 && model.group !== models[at - 1]?.group && <tr className="border-b border-border bg-surface-2"><td colSpan={months.length + 3} className="px-3 py-2 group-title"><span className="sticky left-3">{GROUPS[model.group]}</span></td></tr>}
               {model.brands.map((b, i) => (
                 <tr key={b.part.part_code} className={cn("border-b border-hairline", i === 0 && "border-t border-border")}>
                   {i === 0 && (
@@ -118,21 +124,22 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
                     </td>
                   )}
                   <td className="px-3 py-2">
-                    <span className="block whitespace-nowrap font-medium">{brandName(b.part.brand) || "No brand"}</span>
+                    <span className="block whitespace-nowrap font-medium">{model.group ? ["", "Sub-assembly", "Bought part"][model.group] : brandName(b.part.brand) || "No brand"}</span>
                     <span className="block whitespace-nowrap text-xs text-muted-foreground" title={[...b.customers.values()].join(", ")}>
-                      {b.part.part_code} · {b.part.name}
+                      {model.group ? [...b.customers.values()].join(", ") : <>{b.part.part_code} · {b.part.name}</>}
                     </span>
                   </td>
                   {months.map((m) => (
                     <td key={m} className="px-1 py-1 text-right align-middle tabular-nums">
                       <ProjectionCell part={{ id: b.part.id, code: b.part.part_code, name: b.part.name }} month={m} monthName={monthLabel(m)}
-                        items={b.cells[m] ?? []} confirmed={b.po[m] ?? 0} customers={[...b.customers].map(([id, name]): [string, string] => [id, name])}
-                        canEdit={can.edit} canLogPo={can.logPo} canPlan={can.plan}
+                        items={b.cells[m] ?? []} confirmed={b.po[m] ?? 0} pos={b.pos[m]} alone={model.group > 0} customers={[...b.customers].map(([id, name]): [string, string] => [id, name])}
+                        canEdit={can.edit && !model.group} canLogPo={can.logPo && !model.group} canPlan={can.plan && model.group < 2}
                         onLogPo={(customer, qty) => onLogPo(b.part.id, customer, qty)} onPlan={(qty) => onPlan(b.part.id, m, qty)} onList={() => onOpen(b.part.part_code, m)} />
                     </td>
                   ))}
                   <td className={cn(num, "font-semibold")}>
                     {fmt(b.total)}
+                    {b.ordered > 0 && <span className="block whitespace-nowrap text-xs font-medium text-success">PO {fmt(b.ordered)}</span>}
                     {(inPlans.get(b.part.id) ?? 0) > 0 && <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">{fmt(inPlans.get(b.part.id)!)} in plans</span>}
                   </td>
                 </tr>
@@ -150,7 +157,7 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
         <tfoot>
           <tr className="border-t-2 border-border bg-surface-2 font-semibold">
             <td className="sticky left-0 z-10 bg-surface-2 px-3 py-2">Total</td>
-            <td className="px-3 py-2 text-xs font-normal text-muted-foreground">{models.length} model{models.length === 1 ? "" : "s"}</td>
+            <td className="px-3 py-2 text-xs font-normal text-muted-foreground">{[["model", "models"], ["sub-assembly", "sub-assembly"], ["bought part", "bought parts"]].map(([one, many], g) => { const k = models.filter((x) => x.group === g).length; return k ? `${k} ${k === 1 ? one : many}` : ""; }).filter(Boolean).join(", ")}</td>
             {months.map((m) => (
               <td key={m} className={num}>
                 {fmt(monthTotal[m] ?? 0)}
