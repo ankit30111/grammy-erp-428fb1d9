@@ -27,6 +27,8 @@ const paste = [
   ["Usage\tY Code\tQty\nMic wire\tY-185\t2", "Y-185|2|||Mic wire"], ["SA-901\t75\t12/02/2027", "SA-901|75||2027-02-12|"], ["Part code\tQPS\nE-121\t1", "E-121|1|||"],
 ];
 for (const [t, want] of paste) { const got = short(t); ok(got === want, `pasted: ${want}${got === want ? "" : ` but got ${got}`}`); }
+const rp = (t) => readPasted(cellsOf(t)).map((r) => [r.code, r.quantity, r.packing].join("|")).join(" ; ");
+for (const [t, want, what] of [["Battery Pack (O-076)\t\"16 x 18+\n1 x 33\"\t321\tPcs\nPCB Network (E-158)\t1\t415\tPcs", "O-076|321|16 x 18+ 1 x 33 ; E-158|415|", "a packing list copied from Excel"], ["\t16 x 18+\t\t\nBattery Pack (O-076)\t\t321\tPcs\n\t1 x 33\t\t\nPCB Network (E-158)\t1\t415\tPcs", "O-076|321|16 x 18+ 1 x 33 ; E-158|415|", "the same from a photo, with the packing over two lines"]]) { const got = rp(t); ok(got === want, `${what}${got === want ? "" : `: ${got}`}`); }
 ok(!isTable("Please send it today") && !isTable("one line\nanother line") && isTable("a\tb"), "a sentence is not a table");
 const { waNumber } = await load("../src/lib/whatsapp.ts"); ok(waNumber("98765 43210") === "919876543210" && waNumber("+86 138 0013 8000") === "8613800138000" && waNumber("0124-4567890") === "" && waNumber("098765-43210") === "919876543210", "numbers for WhatsApp; a landline is not one");
 process.exit(bad ? 1 : 0);

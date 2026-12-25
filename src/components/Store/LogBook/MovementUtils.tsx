@@ -30,6 +30,12 @@ export const getMovementBadge = (type: string) => {
       return <Badge variant="secondary">Production Return</Badge>;
     case "PRODUCTION_FEEDBACK_RETURN":
       return <Badge className="bg-success-wash text-success">Feedback Return</Badge>;
+    case "DISPATCHED":
+      return <Badge variant="secondary">Dispatched</Badge>;
+    case "MADE":
+      return <Badge className="bg-success-wash text-success">Production</Badge>;
+    case "USED_TO_MAKE":
+      return <Badge variant="secondary">Used in production</Badge>;
     case "GRN_RECEIPT":
       return <Badge className="bg-success-wash text-success">GRN Receipt</Badge>;
     case "MATERIAL_REQUEST_CREATED":

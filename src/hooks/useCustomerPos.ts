@@ -10,12 +10,15 @@ export interface CustomerPoLine { id: string; part_id: string; quantity: number;
 export interface CustomerPo {
   id: string; customer_id: string; po_number: string; po_date: string; status: "OPEN" | "CLOSED" | "CANCELLED"; notes: string | null; file_path: string | null; sender_gstin: string | null; created_at: string;
   customers: { id: string; name: string } | null; lines: CustomerPoLine[];
+  progress?: Record<string, PoProgress>;
   /** The production plans that build it, per product. */
   plans?: { id: string; part_id: string; quantity: number; plan: { id: string; plan_number: string; status: string; quantity: number; closed_quantity: number | null } | null }[];
 }
-/** Pieces of a product ordered on this PO, and how many of them no plan builds yet. */
+/** Worked out in the database: dispatched, left, ready for this PO, and what still needs a plan. */
+export interface PoProgress { ordered: number; sent: number; left_to_send: number; ready: number; to_plan: number; first_due: string }
+/** Pieces of a product ordered on this PO, and how many of them are not dispatched, not ready and in no plan yet. */
 export const orderedOf = (po: CustomerPo, part: string) => po.lines.filter((l) => l.part_id === part).reduce((n, l) => n + Number(l.quantity), 0);
-export const unplannedOf = (po: CustomerPo, part: string) => Math.max(0, orderedOf(po, part) - (po.plans ?? []).filter((k) => k.part_id === part).reduce((n, k) => n + Number(k.quantity), 0));
+export const unplannedOf = (po: CustomerPo, part: string) => po.progress?.[part] ? Number(po.progress[part].to_plan) : Math.max(0, orderedOf(po, part) - (po.plans ?? []).filter((k) => k.part_id === part).reduce((n, k) => n + Number(k.quantity), 0));
 export const useCustomerPos = () => useQuery({
   queryKey: ["customer-pos"], refetchInterval: 60_000, refetchOnWindowFocus: true,
   queryFn: async (): Promise<CustomerPo[]> => {
@@ -23,7 +26,9 @@ export const useCustomerPos = () => useQuery({
       .select("*, customers ( id, name ), lines:customer_po_lines ( id, part_id, quantity, due_on, customer_item, parts ( part_code, name, source_type, category, brand, model:model_id ( part_code, name ) ) ), plans:customer_po_plans ( id, part_id, quantity, plan:production_plans ( id, plan_number, status, quantity, closed_quantity ) )")
       .order("po_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000);
     if (error) throw error;
-    return data ?? [];
+    const { data: sums, error: e2 } = await db.rpc("customer_po_progress"); if (e2) throw e2;
+    const by = new Map<string, Record<string, PoProgress>>(); for (const s of sums ?? []) by.set(s.po_id, { ...by.get(s.po_id), [s.part_id]: s });
+    return (data ?? []).map((p: CustomerPo) => ({ ...p, progress: by.get(p.id) }));
   },
 });
 export interface PoDraft { id?: string; customer_id: string; po_number: string; po_date: string; notes: string; file?: File; gstin?: string; lines: { part_id: string; quantity: number; due_on: string; customer_item?: string }[] }

@@ -1,4 +1,5 @@
 import { matchCustomer, readPo, type KnownCustomer, type ReadPo, type Word } from "@/lib/po/readPo";
+import { pageGrid } from "@/lib/intake/grid";
 import { readPasted } from "@/lib/intake/pasted";
 import { readWireSheet, sheetGrid } from "@/lib/wireSheet";
 
@@ -6,7 +7,7 @@ import { readWireSheet, sheetGrid } from "@/lib/wireSheet";
  * What is this file, and what can be done with it? Rules only, no AI and no service: the words of the file first, its name second.
  * Every answer comes with its reason, and a person can always say that it is something else.
  */
-export type Kind = "customer-po" | "our-po" | "invoice" | "challan" | "wire-sheet" | "drawing" | "iqc" | "pqc" | "oqc" | "cir" | "image" | "instruction" | "chart" | "parts-list" | "customers-list" | "stock-count" | "part-rows" | "unknown";
+export type Kind = "customer-po" | "our-po" | "invoice" | "challan" | "wire-sheet" | "drawing" | "iqc" | "pqc" | "oqc" | "cir" | "image" | "instruction" | "chart" | "parts-list" | "customers-list" | "stock-count" | "part-rows" | "dispatch-rows" | "unknown";
 export interface Guess { kind: Kind; sure: boolean; why: string; read?: ReadPo; wires?: number; /** Part codes in the file name, or else in the file. */ codes: string[]; /** Numbers that look like our purchase orders. */ orders: string[]; customer?: string; vendor?: string }
 export interface Known { customers: KnownCustomer[]; vendors: { id: string; name: string; gst_number?: string | null }[] }
 export interface Content { pages: Word[][]; scan: boolean; rows?: string[][] }
@@ -31,6 +32,9 @@ export function recognise(name: string, content: Content, known: Known): Guess {
   const wires = content.rows ? readWireSheet(content.rows).wires.length : content.pages.reduce((n, p) => n + readWireSheet(sheetGrid(p)).wires.length, 0);
   if (wires) return out("wire-sheet", true, `It has ${wires} wires with connectors, sequence and colours`, { wires });
 
+  // a packing list of ours: codes with boxes x pieces
+  const listed = /tax\s*invoice/i.test(text) ? [] : readPasted(content.rows ?? content.pages.flatMap(pageGrid)).filter((r) => r.code && r.quantity !== null), packed = listed.some((r) => r.packing) ? listed : [];
+  if (packed.length) return { ...out("dispatch-rows", true, `It has ${packed.length} product${packed.length === 1 ? "" : "s"} with boxes and pieces`), codes: packed.slice(0, 5).map((r) => r.code) };
   if (content.rows) { const rows = readPasted(content.rows).filter((r) => r.code && r.quantity !== null); if (rows.length) return out("part-rows", true, `It has ${rows.length} part code${rows.length === 1 ? "" : "s"} with quantities`); }
 
   // checklists and drawings come before orders: they can mention a PO

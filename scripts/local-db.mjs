@@ -340,6 +340,34 @@ const spots = await q("SELECT c.table_name t, c.column_name c FROM information_s
   for (const f of ["price_rises(jsonb,uuid)", "po_price_rises(uuid[])", "today_board()"]) ok(await val("SELECT NOT has_function_privilege('anon',$1,'EXECUTE')", ["public." + f]), `nobody without a login can call ${f.split("(")[0]}`);
 }
 
+// ── dispatch, ready stock, daily production: what is still to dispatch and to build ──
+{
+  const J = JSON.stringify, n = Number; await db.exec("SET session_replication_role = replica");
+  const FGX = await val("INSERT INTO parts (part_code, name, category, source_type, is_ccl) VALUES ('JA-990-PH','TEST SPEAKER','JA','FINISHED_GOOD',false) RETURNING id"), BD = await val("INSERT INTO parts (part_code, name, category, source_type, is_ccl) VALUES ('E-991','TEST BOARD','E','ASSEMBLED_STOCKED',false) RETURNING id"), PT = await val("INSERT INTO parts (part_code, name, category, source_type, is_ccl) VALUES ('C-991','TEST PART','C','PURCHASED',false) RETURNING id"), cu = await val("INSERT INTO customers (customer_code, name) VALUES ('C-91','UNIT THREE') RETURNING id");
+  for (const p of [FGX, BD]) await q("INSERT INTO bom (parent_part_id, child_part_id, quantity, is_active) VALUES ($1,$2,2,true)", [p, PT]); await db.exec("SET session_replication_role = origin");
+  const po = (no, p, qty, due) => as("sam", () => val("SELECT customer_po_save(NULL,$1,$2,'2026-12-01','',$3)", [cu, no, J([{ part_id: p, quantity: qty, due_on: due }])]));
+  const plan = (p, qty, on = "2027-01-28") => val("INSERT INTO production_plans (plant_id, part_id, quantity, needed_on, with_container) VALUES ($1,$2,$3,$4,false) RETURNING id", [PL, p, qty, on]);
+  const send = (lines, more = "") => as("sam", () => val(`SELECT dispatch_save($1,$2,NULL,$3${more})`, [PL, cu, J(lines)])), cover = async (id) => { const r = (await as("sam", () => q("SELECT * FROM plan_cover($1) WHERE plan_id = $2", [PL, id])))[0]; return [r.sent, r.from_ready, r.to_build].map(n).join(); };
+  const need = (id) => as("sam", () => val("SELECT coalesce(max(need), 0)::int FROM plan_lines($1) WHERE plan_id = $2 AND part_id = $3", [PL, id, PT])), prog = async (id) => { const r = (await as("sam", () => q("SELECT * FROM customer_po_progress($1) WHERE po_id = $2", [PL, id])))[0]; return [r.sent, r.left_to_send, r.ready, r.to_plan].map(n).join(); };
+  const link = (o, p, pl) => as("sam", () => q("SELECT customer_po_plan_set($1,$2,$3)", [o, p, pl]));
+  for (const [what, p] of [["a speaker", FGX], ["a board", BD]]) {
+    const a = await po(`D-1${what}`, p, 750, "2027-01-20"), pl = await plan(p, 750); await link(a, p, pl); ok((await cover(pl)) === "0,0,750" && (await need(pl)) === 1500, `${what}: a plan of 750 needs parts for 750`);
+    const d = await send([{ part_id: p, customer_po_id: a, quantity: 415, packing: "1 x 415" }]); ok(n(d.not_in_stock) === 415 && (await cover(pl)) === "415,0,335" && (await need(pl)) === 670 && (await prog(a)) === "415,335,0,0", `${what}: 415 dispatched before the ERP knew them: 335 left to dispatch, to build and to buy for`);
+    ok(/same products and quantities/.test(await fails("sam", () => q("SELECT dispatch_save($1,$2,NULL,$3)", [PL, cu, J([{ part_id: p, customer_po_id: a, quantity: 415 }])]))) || /Only 335/.test(await fails("sam", () => q("SELECT dispatch_save($1,$2,NULL,$3)", [PL, cu, J([{ part_id: p, customer_po_id: a, quantity: 415 }])]))), `${what}: the same dispatch twice is stopped`);
+    await as("sam", () => q("SELECT product_enter($1,$2,'COUNTED',100)", [PL, p])); ok((await cover(pl)) === "415,100,235" && (await prog(a)) === "415,335,100,0", `${what}: 100 ready are used first, 235 are left to build`);
+    const e = await as("sam", () => val("SELECT product_enter($1,$2,'MADE',50)", [PL, p])); ok((await cover(pl)) === "415,150,185", `${what}: 50 made today`); ok(/entered for this day already/.test(await fails("sam", () => q("SELECT product_enter($1,$2,'MADE',50)", [PL, p]))), `${what}: the same production twice is asked`);
+    const d2 = await send([{ part_id: p, customer_po_id: a, quantity: 120 }]); ok(n(d2.not_in_stock) === 0 && (await cover(pl)) === "535,30,185" && (await prog(a)) === "535,215,30,0", `${what}: dispatched from stock: what is left to build stays the same`);
+    ok(/left in the store|dispatched or counted/.test(await fails("sam", () => q("SELECT product_entry_cancel($1)", [e.id]))), `${what}: production that is gone cannot be taken back`);
+    await as("sam", () => q("SELECT dispatch_cancel($1)", [d2.id])); ok((await cover(pl)) === "415,150,185", `${what}: a cancelled dispatch puts the pieces back`); await as("sam", () => q("SELECT product_entry_cancel($1)", [e.id])); ok((await cover(pl)) === "415,100,235", `${what}: and the entry can be taken back`);
+    // a second order, planned after a part of it was sent and with ready stock: only the rest is planned
+    await as("sam", () => q("SELECT product_enter($1,$2,'COUNTED',435)", [PL, p])); const b = await po(`D-2${what}`, p, 500, "2027-02-20"); const w = (await prog(b)).split(",").map(n);
+    const pb = await plan(p, w[3] || 1, "2027-02-10"); if (w[3]) { await link(b, p, pb); const after = await as("sam", () => q("SELECT sum(to_build)::int AS t FROM plan_cover($1) WHERE part_id = $2", [PL, p])); ok(after[0].t === 335 + 500 - 435, `${what}: 835 to dispatch, 435 ready, so 400 to build in both plans together (${after[0].t})`); }
+  }
+  await q("INSERT INTO stock_ledger (plant_id, part_id, location_id, qty_delta, balance_after, movement_type) SELECT $1,$2,id,30,30,'OPENING_STOCK' FROM stock_locations WHERE plant_id=$1 AND code='MAIN'", [PL, PT]);
+  const u = await as("sam", () => val("SELECT product_enter($1,$2,'MADE',20,NULL,NULL,true)", [PL, BD])); ok(u.parts_used === 1 && u.missed.join() === "C-991" && n(await val("SELECT quantity FROM stock_balance WHERE part_id=$1 LIMIT 1", [PT])) === 0, "the parts are taken out of the store as far as they are there, and it says what was missing");
+  ok(/Only Sales, Store or Planning/.test(await fails("qc", () => q("SELECT dispatch_save($1,$2,NULL,$3)", [PL, cu, J([{ part_id: BD, quantity: 1 }])]))), "quality cannot enter a dispatch"); ok((await as("sam", () => q("SELECT * FROM product_position($1)", [PL]))).length >= 2, "the list of products");
+}
+
 // ── urgent tasks ──
 {
   const says = async (t) => val("SELECT says_urgent($1)", [t]); ok(await says("URGENT: call the vendor") && await says("Send it asap") && !(await says("This is not urgent")) && !(await says("Insurgent papers")), "urgent is recognised in words, not urgent is not");

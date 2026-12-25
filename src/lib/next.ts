@@ -16,4 +16,7 @@ export const NEXT = {
   received: (grn: string): Next => ({ done: `${grn} is made`, label: "Inspect it (IQC)", to: "/quality/iqc", who: "quality", otherwise: "Quality inspects it next" }),
   inspected: (): Next => ({ done: "The inspection is saved", label: "Count it into the store", to: "/store?tab=grn-receiving", who: "store", otherwise: "The store counts it in next" }),
   counted: (): Next => ({ done: "The material is in the store", label: "See what can be built", to: "/plans", who: "planning", otherwise: "Planning sees it as ready now" }),
+  invoiceLater: (n: string): Next => ({ done: `${n} is saved`, label: "Dispatches without an invoice", to: "/sales?tab=dispatch&show=bare", who: "commerce", otherwise: "The invoice can be added later" }),
+  dispatched: (n: string): Next => ({ done: `${n} is saved`, label: "What is still to dispatch", to: "/customer-pos", who: "commerce", otherwise: "The PO shows what is left" }),
+  dispatchedAll: (n: string, po: string): Next => ({ done: `${n} is saved. That PO is dispatched completely`, label: "Open the PO to close it", to: `/customer-pos?open=${po}`, who: "commerce", otherwise: "Planning or Sales can close the PO" }),
 };

@@ -49,9 +49,9 @@ const PlanningEnhanced: React.FC = () => {
   const { data: progress } = usePlanProgress();
   // Open production plans are scheduled the same way as projections, so they are listed in the same shape.
   const projections = useMemo(() => {
-    const done = new Map((progress ?? []).map((g) => [g.plan_id, Number(g.vouchered)]));
+    const done = new Map((progress ?? []).map((g) => [g.plan_id, g]));
     const fromPlans = progress ? plans.filter((p) => p.status === "OPEN").map((p) => ({
-      id: p.id, is_plan: true, part_id: p.part_id, quantity: p.quantity, scheduled_quantity: done.get(p.id) ?? 0,
+      id: p.id, is_plan: true, part_id: p.part_id, quantity: p.quantity, scheduled_quantity: (() => { const g = done.get(p.id); return !g ? 0 : g.to_build === null ? Number(g.vouchered) : Number(p.quantity) - g.to_build; })(),
       month: p.needed_on, customers: { name: p.plan_number }, parts: p.parts,
     })) : [];
     return [...fromPlans, ...(allProjections as any[]).filter((p) => p.status !== "CANCELLED")];

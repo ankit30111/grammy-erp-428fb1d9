@@ -2,6 +2,9 @@
 import { useState } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { ReadyStock } from "@/components/Dispatch/ReadyStock";
+import { useEntries, usePositions } from "@/hooks/useDispatch";
+import { num, today as day } from "@/hooks/usePlans";
 import { KPICard } from "@/components/Dashboard/KPICard";
 import { ChartWidget } from "@/components/Dashboard/ChartWidget";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +18,7 @@ import { AccessDenied } from "@/components/Auth/AccessDenied";
 import { toast } from "sonner";
 
 const FinishedGoods = () => {
+  const { data: positions = [] } = usePositions(), { data: entries = [] } = useEntries();
   const { data: finishedGoodsData, isLoading } = useQuery({
     queryKey: ['finished-goods-dashboard'],
     queryFn: async () => {
@@ -112,21 +116,22 @@ const FinishedGoods = () => {
         title="Finished Goods"
       />
       <div className="space-y-6">
+        <ReadyStock />
         {/* KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <KPICard
             title="Total Finished Goods Stock"
-            value={finishedGoodsData?.totalStock?.toLocaleString() || 0}
+            value={num(positions.reduce((n, p) => n + Number(p.ready), 0))}
             icon={Package}
             isLoading={isLoading}
-            subtitle="Units in FG store"
+            subtitle="Pieces ready now"
           />
           <KPICard
             title="Daily Production Inflow"
-            value={finishedGoodsData?.todayProduction || 0}
+            value={num(Number(finishedGoodsData?.todayProduction ?? 0) + entries.filter((e) => e.kind === "MADE" && e.made_on === day()).reduce((n, e) => n + Number(e.quantity), 0))}
             icon={TrendingUp}
             isLoading={isLoading}
-            subtitle="Units received today"
+            subtitle="Pieces finished today"
           />
           <KPICard
             title="Daily Outflow"
@@ -163,7 +168,7 @@ const FinishedGoods = () => {
         {/* Inventory Table */}
         <Card className="border-none shadow-none">
           <CardHeader>
-            <CardTitle>Current Finished Goods Inventory</CardTitle>
+            <CardTitle>Finished goods by lot</CardTitle>
           </CardHeader>
           <CardContent>
             {finishedGoodsData?.inventory?.length ? (

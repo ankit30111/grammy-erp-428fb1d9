@@ -33,6 +33,8 @@ export interface PlanProgress {
   to_order: number; count_first: number; no_source: number; no_vendor: number; not_counted: number;
   pos_to_approve: number; po_lines_open: number; po_lines_late: number; iqc_lines: number; count_lines: number;
   vouchered: number; built: number; passed: number; fg_ready: number;
+  /** Dispatched for it, taken from ready stock, and what is left to build after both. */
+  sent: number; from_ready: number; to_build: number | null;
 }
 export interface OldStock { part_id: string; quantity: number; known: boolean; note: string | null; parts: { part_code: string; name: string; category: string | null; uom: string | null } }
 
@@ -87,7 +89,18 @@ const rpcQuery = <T,>(key: string, fn: string) => () => {
 };
 /** Worked out in the database each time it is read, so everybody sees the same figures. */
 export const usePlanLines = rpcQuery<PlanLine>("plan-lines", "plan_lines");
-export const usePlanProgress = rpcQuery<PlanProgress>("plan-progress", "plan_progress");
+export const usePlanProgress = () => {
+  const plantId = usePlantId();
+  return useQuery({
+    queryKey: ["plan-progress", plantId], enabled: !!plantId,
+    queryFn: async (): Promise<PlanProgress[]> => {
+      const [a, b] = await Promise.all([db.rpc("plan_progress", { p_plant: plantId }), db.rpc("plan_cover", { p_plant: plantId })]);
+      if (a.error ?? b.error) throw a.error ?? b.error;
+      const cover = new Map<string, any>((b.data ?? []).map((c: any) => [c.plan_id, c]));
+      return (a.data ?? []).map((g: any) => { const c = cover.get(g.plan_id); return { ...g, sent: Number(c?.sent ?? 0), from_ready: Number(c?.from_ready ?? 0), to_build: c ? Number(c.to_build) : null }; });
+    },
+  });
+};
 
 export const useOldStock = () => {
   const plantId = usePlantId();

@@ -80,6 +80,7 @@ else, `ask_names()` gives the names a question can contain. A changed view has t
 | `hourly_production` | Hourly output report of a voucher; sums into production_orders.produced_quantity. | production_lines, production_orders |
 | `production_lines` | A production line or sub-assembly cell of a plant. | plants |
 | `production_order_lines` | Which production line(s) a voucher runs on. | parts, production_lines, production_orders |
+| `product_entries` | Finished pieces entered by hand: MADE adds the production of a day, COUNTED says how many are ready right now. | parts, plants, finished_goods_inventory |
 | `production_orders` | The production voucher (PV-...). parent_order_id = the voucher a sub-assembly is built for. | parts, plants, production_schedules, projections |
 | `serial_number_assignments` | Serial number ranges given to a voucher. | plants, production_orders |
 
@@ -130,8 +131,9 @@ else, `ask_names()` gives the names a question can contain. A changed view has t
 
 | Table | What one row is | Links to |
 |---|---|---|
+| `dispatch_lines` | What went out on a dispatch: product, pieces, packing, and the customer PO it is for. `from_stock` is what was taken out of the ready stock. | dispatch_orders, parts, customer_pos |
 | `dispatch_order_items` | Finished-goods lots on a dispatch. | dispatch_orders, finished_goods_inventory |
-| `dispatch_orders` | A dispatch of finished goods to a customer. | customer_warehouses, customers, plants |
+| `dispatch_orders` | A dispatch to a customer. The invoice number may be added later. | customer_warehouses, customers, plants |
 | `spare_order_items` | One part on a spare order. | parts, spare_orders |
 | `spare_orders` | An order for spare parts. | customers, plants |
 

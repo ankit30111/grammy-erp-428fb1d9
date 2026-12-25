@@ -21,9 +21,9 @@ const AREAS: [string, string[]][] = [
   ["Planning", ["projections", "production_plans", "customer_pos", "customer_po_lines", "customer_po_plans", "production_schedules", "shortages"]],
   ["Purchase", ["purchase_orders", "purchase_order_items", "po_wire_details", "import_containers", "container_materials", "import_container_events", "grn", "grn_items", "grn_variance_resolutions"]],
   ["Stock", ["stock_ledger", "stock_balance", "stock_to_confirm", "stock_locations", "stock_holds", "kit_preparation", "kit_items", "kit_feedback", "kit_returns", "material_requests", "material_movement_log", "finished_goods_inventory"]],
-  ["Production", ["production_orders", "production_order_lines", "hourly_production", "serial_number_assignments"]],
+  ["Production", ["product_entries", "production_orders", "production_order_lines", "hourly_production", "serial_number_assignments"]],
   ["Quality", ["pqc_reports", "line_rejections", "capa", "rca_reports", "vendor_notifications", "customer_complaints", "customer_complaint_parts", "complaint_receipts", "complaint_receipt_items", "complaint_repair_parts"]],
-  ["Sales", ["dispatch_orders", "dispatch_order_items", "spare_orders", "spare_order_items"]],
+  ["Sales", ["dispatch_orders", "dispatch_lines", "dispatch_order_items", "spare_orders", "spare_order_items"]],
   ["HR", ["employees", "attendance", "payroll", "performance_reviews", "skills", "employee_skills", "training_programs", "employee_training"]],
   ["Access", ["user_accounts", "departments", "department_permissions", "user_departments", "user_plants", "team_tasks", "task_heads", "approval_workflows", "audit_logs", "ask_log", "file_bin"]],
 ];
