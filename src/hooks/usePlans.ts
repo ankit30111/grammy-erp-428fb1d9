@@ -12,7 +12,9 @@ export interface Plan {
   parts_days: number; iqc_days: number; status: "OPEN" | "CLOSED" | "CANCELLED"; notes: string | null; created_at: string;
   /** What was really made, once the plan is closed. May differ from the planned quantity. */
   closed_quantity?: number | null; closed_at?: string | null;
-  parts: { part_code: string; name: string; source_type: string; /** False: its shortages cannot be worked out yet. */ has_parts_list?: boolean } | null;
+  parts: { part_code: string; name: string; source_type: string } | null;
+  /** False: the product has no parts list yet, so its shortages cannot be worked out. */
+  has_parts_list?: boolean;
 }
 export interface PlanLine {
   plan_id: string; part_id: string; part_code: string; name: string; category: string | null; uom: string;
@@ -44,7 +46,7 @@ export const partsBy = (p: Pick<Plan, "needed_on" | "parts_days">) => shiftDate(
 export const iqcBy = (p: Pick<Plan, "needed_on" | "iqc_days">) => shiftDate(p.needed_on, -p.iqc_days);
 /** What a plan builds, and its name in lists: the number first, as on a PO. */
 /** A plan may exist before the parts list of its product. */
-export const noPartsList = (p?: Plan | null) => p?.parts?.has_parts_list === false;
+export const noPartsList = (p?: Plan | null) => p?.has_parts_list === false;
 export const partsListLink = (part: string) => `/management/parts?bom=${part}`;
 export const planWork = (p: Plan) => `${(p.parts?.name ?? "").trim()}, ${num(p.quantity)} pcs`;
 export const planName = (p?: Plan | null) => (p ? `${p.plan_number}, ${planWork(p)}` : "No plan");
@@ -55,15 +57,24 @@ export const useRefreshPlans = () => {
   return (more: string[] = []) => { for (const k of [...PLAN_KEYS, ...more]) qc.invalidateQueries({ queryKey: [k] }); };
 };
 
+/** Which products have a parts list. One that has it is not asked for again. */
+const listed = new Set<string>();
+const checkLists = (parts: string[]) => Promise.all([...new Set(parts)].filter((p) => !listed.has(p)).map(async (p) => {
+  const { count, error } = await db.from("bom").select("id", { count: "exact", head: true }).eq("parent_part_id", p).eq("is_active", true);
+  if (error) throw error;
+  if (count) listed.add(p);
+}));
 const live = { refetchInterval: 30_000, refetchOnWindowFocus: true } as const;
 export const usePlans = () => {
   const plantId = usePlantId();
   return useQuery({
     queryKey: ["plans", plantId], enabled: !!plantId, ...live,
     queryFn: async (): Promise<Plan[]> => {
-      const { data, error } = await db.from("production_plans").select("*, parts ( part_code, name, source_type, has_parts_list )").eq("plant_id", plantId).neq("status", "CANCELLED").order("needed_on").order("created_at");
+      const { data, error } = await db.from("production_plans").select("*, parts ( part_code, name, source_type )").eq("plant_id", plantId).neq("status", "CANCELLED").order("needed_on").order("created_at");
       if (error) throw error;
-      return data ?? [];
+      const plans: Plan[] = data ?? [];
+      await checkLists(plans.filter((p) => p.status === "OPEN").map((p) => p.part_id));
+      return plans.map((p) => (p.status === "OPEN" ? { ...p, has_parts_list: listed.has(p.part_id) } : p));
     },
   });
 };

@@ -176,10 +176,10 @@ ok(lp3 && /only a PO for that product/.test(await fails("sam", () => lk("NULL", 
 // a board without a parts list: planned for a customer's PO all the same, and the ERP says why nothing is short
 const cb = await as("sam", () => val(`SELECT customer_po_save(NULL,'${CU}','GE/61','2026-12-01','','[{"part_id":"${SA9}","quantity":750,"due_on":"2027-01-20"}]')`));
 await as("sam", () => q("SELECT customer_po_plan_set($1,$2,$3)", [cb, SA9, lp3])); ok((await val("SELECT quantity::int FROM customer_po_plans WHERE production_plan_id=$1", [lp3])) === 750, "a sub-assembly on a customer PO goes to its own plan");
-const pl9 = (sql) => as("sam", () => val(sql, [lp3])), has = "SELECT has_parts_list(p) FROM parts p JOIN production_plans l ON l.part_id=p.id WHERE l.id=$1", short9 = "SELECT count(*)::int FROM plan_lines() WHERE plan_id=$1";
-ok((await pl9(has)) === false && (await pl9(short9)) === 0, "a plan works without a parts list, and the ERP knows that it has none"); ok(/no BOM yet/.test(await fails("sam", () => q("SELECT schedule_plan($1,10,'2027-03-01')", [lp3]))), "a voucher still waits for the parts list");
+const pl9 = (sql) => as("sam", () => val(sql, [lp3])), short9 = "SELECT count(*)::int FROM plan_lines() WHERE plan_id=$1";
+ok((await pl9(short9)) === 0, "a plan works without a parts list"); ok(/no BOM yet/.test(await fails("sam", () => q("SELECT schedule_plan($1,10,'2027-03-01')", [lp3]))), "a voucher still waits for the parts list");
 await db.exec("SET session_replication_role = replica"); await db.query("INSERT INTO bom (parent_part_id, child_part_id, quantity, is_active) VALUES ($1,$2,2,true)", [SA9, P["Z-015"]]); await db.exec("SET session_replication_role = origin");
-ok((await pl9(has)) === true && (await val("SELECT need::int FROM plan_lines() WHERE plan_id=$1", [lp3]).catch(() => null) ?? await pl9("SELECT need::int FROM plan_lines() WHERE plan_id=$1")) === 200, "with the parts list its shortages are worked out at once");
+ok((await val("SELECT need::int FROM plan_lines() WHERE plan_id=$1", [lp3]).catch(() => null) ?? await pl9("SELECT need::int FROM plan_lines() WHERE plan_id=$1")) === 200, "with the parts list its shortages are worked out at once");
 await db.query("DELETE FROM customer_pos WHERE id=$1", [cb]); await db.query("DELETE FROM bom WHERE parent_part_id=$1", [SA9]);
 await db.query("DELETE FROM production_plans WHERE id=$1", [lp3]); await db.exec("SET session_replication_role = replica"); await db.query("DELETE FROM parts WHERE id=$1", [SA9]); await db.exec("SET session_replication_role = origin");
 await as("sam", () => lk(0, lp2)); await as("sam", () => lk(750)); ok((await lkq()) === "750", "a link can be changed and taken away");
