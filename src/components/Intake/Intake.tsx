@@ -70,7 +70,7 @@ export function Intake() {
   const next = items.find((x) => !x.guess), busy = useRef(0);
   useEffect(() => {
     if (!next || busy.current === next.id || !c1 || !c2) return; busy.current = next.id; const { id, file } = next;
-    look(file, (step) => change(id, { step })).then((d) => { const guess = recognise(file.name, d, { customers: customers as any[], vendors }); change(id, { guess, kind: guess.kind, picture: d.picture, pages: d.pages.some((p) => p.length) ? d.pages : undefined }); }, (e) => change(id, { guess: { kind: "unknown", sure: false, why: e?.message ?? "The file could not be opened", codes: [], orders: [] }, kind: "unknown" }));
+    look(file, (step) => change(id, { step })).then((d) => { const guess = recognise(file.name, d, { customers: customers as any[], vendors }); change(id, { guess, kind: guess.kind, picture: d.picture, pages: d.pages.some((p) => p.length) ? d.pages : undefined }); }, (e) => { const said = recognise(file.name, { pages: [], scan: false }, { customers: [], vendors: [] }), why = e?.message ?? "The file could not be opened"; change(id, { guess: { ...said, sure: false, why: said.kind === "unknown" ? why : `${why}. ${said.why}` }, kind: said.kind }); });
   }, [next, c1, c2, customers, vendors]);
 
   // anywhere in the window. A place on the page that takes files itself comes first.

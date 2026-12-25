@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Option, Pick } from "@/components/Plans/fields";
-import type { TaskDraft, TeamTask } from "@/hooks/useTeamTasks";
+import { saysUrgent, type TaskDraft, type TeamTask } from "@/hooks/useTeamTasks";
 
 const OTHER = "other";
 
@@ -12,7 +12,7 @@ const OTHER = "other";
 export function AddSubTask({ task, steps, people, saving, onAdd }: { task: TeamTask; steps: TeamTask[]; people: { id: string; full_name: string }[]; saving: boolean; onAdd: (d: TaskDraft, done: (id: string) => void) => void }) {
   const [f, set] = useState({ title: "", who: "", name: "", due: "", after: "" });
   const person = people.find((p) => p.id === f.who), name = f.who === OTHER ? f.name.trim() : person?.full_name ?? "", ok = !!f.title.trim() && !!name;
-  const add = () => onAdd({ title: f.title.trim(), assignee_id: f.who === OTHER ? null : f.who, assignee_name: name, due_date: f.due || null, status: "OPEN", remarks: null, parent_id: task.id, depends_on: f.after || null },
+  const add = () => onAdd({ title: f.title.trim(), assignee_id: f.who === OTHER ? null : f.who, assignee_name: name, due_date: f.due || null, status: "OPEN", remarks: null, is_urgent: saysUrgent(f.title), parent_id: task.id, depends_on: f.after || null },
     // In a chain the next step usually follows the one just added.
     (id) => set({ title: "", who: "", name: "", due: "", after: f.after ? id : "" }));
   return (

@@ -340,6 +340,14 @@ const spots = await q("SELECT c.table_name t, c.column_name c FROM information_s
   for (const f of ["price_rises(jsonb,uuid)", "po_price_rises(uuid[])", "today_board()"]) ok(await val("SELECT NOT has_function_privilege('anon',$1,'EXECUTE')", ["public." + f]), `nobody without a login can call ${f.split("(")[0]}`);
 }
 
+// ── urgent tasks ──
+{
+  const says = async (t) => val("SELECT says_urgent($1)", [t]); ok(await says("URGENT: call the vendor") && await says("Send it asap") && !(await says("This is not urgent")) && !(await says("Insurgent papers")), "urgent is recognised in words, not urgent is not");
+  await q("INSERT INTO task_heads (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [U.sam]);
+  const got = await as("sam", () => val("SELECT team_tasks_import('m-urgent','Test',current_date,$1)", [JSON.stringify([{ key: "0", title: "Send the sample", urgent: true }, { key: "1", title: "Urgent: check the mould" }, { key: "2", title: "Paint the gate" }])])); ok(got.added.length === 3 && (await q("SELECT title FROM team_tasks WHERE meeting_id = 'm-urgent' AND is_urgent")).length === 2, "tasks of a meeting arrive marked as urgent when it was said");
+  const id = await val("SELECT id FROM team_tasks WHERE title = 'Paint the gate'"); ok(/Only a head/.test(await fails("store", () => q("SELECT team_task_urgent($1,true)", [id]))), "only a head marks somebody else's task"); await as("sam", () => q("SELECT team_task_urgent($1,true)", [id])); ok(await val("SELECT is_urgent FROM team_tasks WHERE id = $1", [id]), "a head marks it with one click");
+}
+
 // ── ask the ERP ──
 const { build } = await import("esbuild"), mod = async (f) => import(`data:text/javascript;base64,${Buffer.from((await build({ entryPoints: [f], bundle: true, write: false, format: "esm" })).outputFiles[0].text).toString("base64")}`);
 const { LIBRARY } = await mod("src/lib/ask/library.ts"), { read, ready } = await mod("src/lib/ask/understand.ts"), askErp = (who, sql) => as(who, () => val("SELECT ask_erp($1)", [sql]));

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, ChevronDown, Copy, ListTree, Pencil, Plus } from "lucide-react";
+import { CheckCircle2, ChevronDown, Copy, Flag, ListTree, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAsked } from "@/hooks/useAsked";
 import { useTeamTasks, type TaskStatus, type TeamTask } from "@/hooks/useTeamTasks";
+import { Badge } from "@/components/ui/badge";
+import { Option, Pick } from "@/components/Plans/fields";
 import { AddSubTask } from "./SubTasks";
 import { STATUS_LABEL, TaskDialog } from "./TaskDialog";
 import { Loading } from "@/components/ui/meter";
@@ -15,16 +17,21 @@ import { Loading } from "@/components/ui/meter";
 const ORDER: TaskStatus[] = ["OPEN", "IN_PROGRESS", "CLOSED"];
 const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const day = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const first = (name: string) => name.split(" ")[0];
 
-/** Late and dated tasks first, then those without a date; closed ones last. */
-const byDue = (a: TeamTask, b: TeamTask) =>
-  Number(a.status === "CLOSED") - Number(b.status === "CLOSED") ||
-  (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || a.title.localeCompare(b.title);
+const SORTS: Option[] = [["due", "Due date, earliest first"], ["due-last", "Due date, latest first"], ["new", "Newest added first"], ["old", "Oldest added first"]];
+type Compare = (a: TeamTask, b: TeamTask) => number;
+/** Closed ones last, urgent ones on top whatever is chosen, then the chosen order. A task without a due date comes after those that have one. */
+const sorter = (sort: string, hot: (t: TeamTask) => boolean): Compare => (a, b) =>
+  Number(a.status === "CLOSED") - Number(b.status === "CLOSED") || Number(hot(b)) - Number(hot(a)) ||
+  (sort === "new" ? b.created_at.localeCompare(a.created_at) : sort === "old" ? a.created_at.localeCompare(b.created_at)
+    : Number(!a.due_date) - Number(!b.due_date) || (sort === "due-last" ? -1 : 1) * (a.due_date ?? "").localeCompare(b.due_date ?? "")) || a.title.localeCompare(b.title);
+const KEPT = "task-sort", kept = () => { try { return localStorage.getItem(KEPT) || "due"; } catch { return "due"; } };
 
 /** The person's open tasks as one WhatsApp message. */
 const whatsapp = (name: string, tasks: TeamTask[]) =>
-  [`${first(name)}, your open tasks (${fmt(today())}):`, "", ...tasks.map((t, i) => `${i + 1}. ${t.title}${t.due_date ? ` - *${fmt(t.due_date)}*` : ""}${t.remarks ? ` (_${t.remarks.replace(/\s+/g, " ")}_)` : ""}`)].join("\n");
+  [`${first(name)}, your open tasks (${fmt(today())}):`, "", ...tasks.map((t, i) => `${i + 1}. ${t.is_urgent ? "🔴 *URGENT* " : ""}${t.title}${t.due_date ? ` - *${fmt(t.due_date)}*` : ""}${t.remarks ? ` (_${t.remarks.replace(/\s+/g, " ")}_)` : ""}`)].join("\n");
 
 /** Steps in the order they are done: a step comes after the one it waits for. */
 const inOrder = (steps: TeamTask[]) => {
@@ -41,7 +48,8 @@ const inOrder = (steps: TeamTask[]) => {
  */
 export function TeamTasks() {
   const { user } = useAuth();
-  const { isHead, people, tasks, context, isLoading, error, progress, save, remove } = useTeamTasks();
+  const { isHead, people, tasks, context, isLoading, error, progress, save, urgent, remove } = useTeamTasks();
+  const [sort, setSort] = useState(kept), order = (v: string) => { setSort(v); try { localStorage.setItem(KEPT, v); } catch { /* only for this visit */ } };
   const [who, setWho] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
   const [editing, setEditing] = useState<TeamTask | "new" | null>(null);
@@ -55,6 +63,8 @@ export function TeamTasks() {
 
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const stepsOf = (id: string) => tasks.filter((t) => t.parent_id === id);
+  /** Urgent itself, or one of its open steps is. */
+  const hot = (t: TeamTask) => t.status !== "CLOSED" && (t.is_urgent || stepsOf(t.id).some((s) => s.is_urgent && s.status !== "CLOSED")), inSort = sorter(sort, hot);
   /** A sub-task is shown inside its task; on its own only to a person who cannot see the task. */
   const top = tasks.filter((t) => !t.parent_id || !byId.has(t.parent_id));
   const mine = tasks.find((t) => t.assignee_id === user?.id)?.assignee_name;
@@ -62,7 +72,7 @@ export function TeamTasks() {
     .sort((a, b) => Number(b === mine) - Number(a === mine) || a.localeCompare(b));
   const chosen = who && owners.includes(who) ? who : null;
   const rows = top.filter((t) => (showClosed || t.status !== "CLOSED")
-    && (!chosen || t.assignee_name === chosen || stepsOf(t.id).some((s) => s.assignee_name === chosen && (showClosed || s.status !== "CLOSED")))).sort(byDue);
+    && (!chosen || t.assignee_name === chosen || stepsOf(t.id).some((s) => s.assignee_name === chosen && (showClosed || s.status !== "CLOSED")))).sort(inSort);
   const now = today();
   const canSplit = (t: TeamTask) => !t.parent_id && (isHead || t.assignee_id === user?.id);
   const canChange = (t: TeamTask) => isHead || (!!t.parent_id && byId.get(t.parent_id)?.assignee_id === user?.id);
@@ -80,20 +90,21 @@ export function TeamTasks() {
   const goTo = (id: string) => setEditing(byId.get(id) ?? null);
   const copy = async () => {
     if (!chosen) return;
-    try { await navigator.clipboard.writeText(whatsapp(chosen, tasks.filter((t) => t.assignee_name === chosen && t.status !== "CLOSED" && !t.waiting).sort(byDue))); toast.success("Copied. Paste it in WhatsApp."); }
+    try { await navigator.clipboard.writeText(whatsapp(chosen, tasks.filter((t) => t.assignee_name === chosen && t.status !== "CLOSED" && !t.waiting).sort(inSort))); toast.success("Copied. Paste it in WhatsApp."); }
     catch { toast.error("Could not copy"); }
   };
 
   const line = (t: TeamTask, step?: number) => {
     const closed = t.status === "CLOSED", late = !closed && !!t.due_date && t.due_date < now, steps = stepsOf(t.id), done = steps.filter((s) => s.status === "CLOSED").length;
     const ctx = context.find((c) => c.id === t.id), after = t.depends_on ? byId.get(t.depends_on)?.title ?? ctx?.after_title : null, yours = !closed && !t.waiting && !!t.ready_at;
+    const red = !closed && t.is_urgent, stepRed = !red && hot(t), mayMark = !closed && canChange(t);
     const next = ORDER[(ORDER.indexOf(t.status) + 1) % 3];
     return (
-      <div className={cn("flex items-start gap-3 px-3 py-2.5 hover:bg-muted/50", step !== undefined && "pl-4 sm:pl-10")}>
+      <div data-urgent={red || undefined} className={cn("flex items-start gap-3 border-l-4 border-l-transparent px-3 py-2.5 hover:bg-muted/50", red && "border-l-destructive bg-destructive-wash hover:bg-destructive-wash", step !== undefined && "pl-4 sm:pl-10")}>
         <Checkbox className="mt-0.5" checked={closed} disabled={progress.isPending || t.waiting || (!closed && done < steps.length)} aria-label={`${closed ? "Reopen" : "Close"}: ${t.title}`}
           onCheckedChange={(v) => setStatus(t, v === true ? "CLOSED" : "OPEN")} />
         <div className="min-w-0 flex-1">
-          <p className={cn("text-sm font-medium", closed && "text-muted-foreground line-through", t.waiting && "text-muted-foreground")}>{t.title}</p>
+          <p className={cn("text-sm font-medium", closed && "text-muted-foreground line-through", t.waiting && "text-muted-foreground")}>{red && <Badge variant="destructive" className="mr-2 align-[1px]">Urgent</Badge>}{t.title}</p>
           {ctx && !byId.has(t.parent_id!) && <p className="text-xs text-muted-foreground">Part of: {ctx.parent_title} ({ctx.owner_name}, {ctx.steps_done}/{ctx.steps} done)</p>}
           {t.remarks && <p className="whitespace-pre-line text-sm text-muted-foreground">{t.remarks}</p>}
           <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
@@ -101,6 +112,8 @@ export function TeamTasks() {
             {t.waiting && after && <span className="font-medium text-warning">Waits for: {after}</span>}
             {yours && <span className="font-medium text-primary">{t.assignee_id === user?.id ? "Your turn now" : "Their turn now"}</span>}
             {t.due_date && <span className={cn(late && "font-medium text-destructive")}>{late ? "Late, was due" : "Due"} {fmt(t.due_date)}</span>}
+            {stepRed && <span className="font-medium text-destructive">A sub-task is urgent</span>}
+            <span>Added {fmt(day(t.created_at))}</span>
             {t.source === "MEETING" && <span>Meeting{t.meeting_date ? ` ${fmt(t.meeting_date)}` : ""}{t.meeting_title ? `: ${t.meeting_title}` : ""}</span>}
           </p>
           {steps.length > 0 && (
@@ -116,6 +129,7 @@ export function TeamTasks() {
         <Button size="sm" variant={t.status === "IN_PROGRESS" ? "secondary" : "outline"} className="h-7 shrink-0 px-2 text-xs" disabled={progress.isPending || t.waiting}
           aria-label={`Status ${t.waiting ? "Waiting" : STATUS_LABEL[t.status]}.${t.waiting ? "" : ` Change to ${STATUS_LABEL[next]}`}`}
           onClick={() => setStatus(t, next)}>{t.waiting ? "Waiting" : STATUS_LABEL[t.status]}</Button>
+        {mayMark && <Button size="icon" variant="ghost" className={cn("h-7 w-7 shrink-0", red ? "text-destructive" : "text-muted-foreground")} aria-pressed={red} disabled={urgent.isPending} title={red ? "Not urgent any more" : "Mark as urgent"} aria-label={`${red ? "Not urgent any more" : "Mark as urgent"}: ${t.title}`} onClick={() => urgent.mutate({ id: t.id, urgent: !red })}><Flag className={cn("h-3.5 w-3.5", red && "fill-current")} /></Button>}
         <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label={`Change: ${t.title}`} onClick={() => setEditing(t)}><Pencil className="h-3.5 w-3.5" /></Button>
       </div>
     );
@@ -127,6 +141,7 @@ export function TeamTasks() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">{isHead ? "Tasks given to people" : "Tasks given to you"}</h2>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="w-52"><Pick small label="Sort tasks" value={sort} onChange={order} options={SORTS} /></div>
             <label className="flex min-h-9 items-center gap-2 text-sm text-muted-foreground">
               <Checkbox checked={showClosed} onCheckedChange={(v) => setShowClosed(v === true)} /> Show closed
             </label>

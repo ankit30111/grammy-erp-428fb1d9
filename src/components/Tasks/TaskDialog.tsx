@@ -8,7 +8,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useSafeClose } from "@/hooks/useSafeClose";
-import type { TaskDraft, TaskStatus, TeamTask } from "@/hooks/useTeamTasks";
+import { Checkbox } from "@/components/ui/checkbox";
+import { saysUrgent, type TaskDraft, type TaskStatus, type TeamTask } from "@/hooks/useTeamTasks";
+import { cn } from "@/lib/utils";
 
 export const STATUS_LABEL: Record<TaskStatus, string> = { OPEN: "Open", IN_PROGRESS: "In progress", CLOSED: "Closed" };
 const OTHER = "other";
@@ -49,18 +51,20 @@ function TaskForm({ task, people, full, steps, saving, hasNext, onDirty, onClose
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? "OPEN");
   const [remarks, setRemarks] = useState(task?.remarks ?? "");
   const [after, setAfter] = useState(task?.depends_on ?? "");
+  // Ticked by itself when the text says urgent, until somebody decides otherwise.
+  const [marked, setMarked] = useState<boolean | null>(task ? task.is_urgent : null), hot = marked ?? saysUrgent(`${title} ${remarks}`);
   const [askDelete, setAskDelete] = useState(false);
 
   const person = people.find((p) => p.id === owner);
   const name = owner === OTHER ? ownerName.trim() : person?.full_name ?? task?.assignee_name ?? "";
   const ready = !!title.trim() && !!owner && !!name;
 
-  const dirty = JSON.stringify([title, owner, ownerName, due, status, remarks, after]) !== JSON.stringify([task?.title ?? "", task ? task.assignee_id ?? OTHER : "", task && !task.assignee_id ? task.assignee_name : "", task?.due_date ?? "", task?.status ?? "OPEN", task?.remarks ?? "", task?.depends_on ?? ""]);
+  const dirty = JSON.stringify([title, owner, ownerName, due, status, remarks, after, hot]) !== JSON.stringify([task?.title ?? "", task ? task.assignee_id ?? OTHER : "", task && !task.assignee_id ? task.assignee_name : "", task?.due_date ?? "", task?.status ?? "OPEN", task?.remarks ?? "", task?.depends_on ?? "", task?.is_urgent ?? false]);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = (andNext: boolean) => {
     if (!ready || saving) return;
-    onSave({ title: title.trim(), assignee_id: owner === OTHER ? null : owner, assignee_name: name, due_date: due || null, status, remarks: remarks.trim(), ...(steps ? { depends_on: after || null } : {}) }, andNext);
+    onSave({ title: title.trim(), assignee_id: owner === OTHER ? null : owner, assignee_name: name, due_date: due || null, status, remarks: remarks.trim(), is_urgent: hot, ...(steps ? { depends_on: after || null } : {}) }, andNext);
   };
 
   return (
@@ -101,6 +105,7 @@ function TaskForm({ task, people, full, steps, saving, hasNext, onDirty, onClose
                   </Select>
                 </div>
               )}
+              <label className={cn("flex w-fit cursor-pointer items-center gap-2.5 rounded-md text-sm", hot && "font-medium text-destructive")}><Checkbox checked={hot} onCheckedChange={(v) => setMarked(v === true)} /> Urgent, keep it on top</label>
               {owner === OTHER && (
                 <div className="space-y-1.5">
                   <Label htmlFor="task-name">Name</Label>

@@ -343,7 +343,7 @@ function buildServer(db: Db, user: { id: string; email?: string }) {
       meeting_id: z.string().optional().describe("Only tasks added from this meeting"),
     }),
     handler: async ({ owner, include_closed, meeting_id }) => {
-      let q = db.from("team_tasks").select("id, title, assignee_name, due_date, status, remarks, source, meeting_id, meeting_title, meeting_date").order("due_date", { ascending: true, nullsFirst: false }).limit(1000);
+      let q = db.from("team_tasks").select("id, title, is_urgent, assignee_name, due_date, status, remarks, source, meeting_id, meeting_title, meeting_date").order("is_urgent", { ascending: false }).order("due_date", { ascending: true, nullsFirst: false }).limit(1000);
       if (owner) q = q.ilike("assignee_name", `%${owner.trim()}%`);
       if (!include_closed) q = q.neq("status", "CLOSED");
       if (meeting_id) q = q.eq("meeting_id", meeting_id);
@@ -369,6 +369,7 @@ function buildServer(db: Db, user: { id: string; email?: string }) {
         owner: z.string().optional().describe("Full name as in the meeting, e.g. 'Akshay Malhotra'. Leave out if unclear"),
         due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Only if a date was said"),
         remarks: z.string().max(1000).optional(),
+        urgent: z.boolean().optional().describe("true only if it was explicitly said to be urgent"),
       })).min(1).max(200),
     }),
     handler: async ({ meeting_id, meeting_title, meeting_date, tasks }) => {
@@ -384,10 +385,12 @@ function buildServer(db: Db, user: { id: string; email?: string }) {
       id: z.string().min(1).describe("Task id from list_team_tasks"),
       status: z.enum(["OPEN", "IN_PROGRESS", "CLOSED"]),
       remarks: z.string().max(1000).optional().describe("Replaces the remarks; leave out to keep them"),
+      urgent: z.boolean().optional().describe("Marks the task as urgent or takes the mark off (task heads); leave out to keep it"),
     }),
-    handler: async ({ id, status, remarks }) => {
+    handler: async ({ id, status, remarks, urgent }) => {
       const { error } = await db.rpc("team_task_progress", { p_id: id, p_status: status, p_remarks: remarks ?? null });
       if (error) return fail(`Not saved: ${error.message}`);
+      if (urgent !== undefined) { const { error: e } = await db.rpc("team_task_urgent", { p_id: id, p_urgent: urgent }); if (e) return fail(`Status saved, urgent not: ${e.message}`); }
       return text({ saved: true });
     },
   });

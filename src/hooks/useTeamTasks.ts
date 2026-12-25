@@ -15,10 +15,15 @@ export interface TeamTask {
   /** Kept by the database: true while depends_on is not closed. */
   waiting: boolean;
   ready_at: string | null;
+  /** Red and above all others. */
+  is_urgent: boolean;
 }
-export type TaskDraft = Pick<TeamTask, "title" | "assignee_id" | "assignee_name" | "due_date" | "status" | "remarks"> & { parent_id?: string; depends_on?: string | null };
+export type TaskDraft = Pick<TeamTask, "title" | "assignee_id" | "assignee_name" | "due_date" | "status" | "remarks"> & { is_urgent?: boolean; parent_id?: string; depends_on?: string | null };
 /** For a sub-task given to me: the task it belongs to and the step before it. */
 export interface TaskContext { id: string; parent_title: string; owner_name: string; after_title: string | null; after_name: string | null; steps: number; steps_done: number }
+
+/** The text itself says that it is urgent ("not urgent" does not). The same rule as says_urgent() in the database. */
+export const saysUrgent = (s: string) => /\b(urgent|urgently|asap|top priority|high priority|highest priority)\b/.test(s.toLowerCase().replace(/\b(not|non|no longer|isn.t)[ -]+(so |very |that )?(urgent|asap)\b/g, ""));
 
 const db = supabase as any;
 const must = async (q: PromiseLike<{ data: any; error: any }>) => {
@@ -41,7 +46,7 @@ export function useTeamTasks() {
   const tasks = useQuery({
     queryKey: ["team-tasks", user?.id], enabled, refetchInterval: 30_000, refetchOnWindowFocus: true,
     queryFn: async () => (await must(db.from("team_tasks")
-      .select("id, title, assignee_id, assignee_name, due_date, status, remarks, source, meeting_title, meeting_date, created_at, parent_id, depends_on, waiting, ready_at")
+      .select("id, title, assignee_id, assignee_name, due_date, status, remarks, source, meeting_title, meeting_date, created_at, parent_id, depends_on, waiting, ready_at, is_urgent")
       .order("created_at", { ascending: false }).limit(2000))) as TeamTask[],
   });
   const ownsOne = !!tasks.data?.some((t) => !t.parent_id && t.assignee_id === user?.id);
@@ -72,10 +77,11 @@ export function useTeamTasks() {
     },
     onSuccess: (_id, v) => { done(); toast.success(v.parent_id && !v.id ? "Sub-task added" : "Task saved"); }, onError: failed,
   });
+  const urgent = useMutation({ mutationFn: (v: { id: string; urgent: boolean }) => must(db.rpc("team_task_urgent", { p_id: v.id, p_urgent: v.urgent })), onSuccess: done, onError: failed });
   const remove = useMutation({
     mutationFn: (id: string) => must(db.from("team_tasks").delete().eq("id", id)),
     onSuccess: () => { done(); toast.success("Task deleted"); }, onError: failed,
   });
 
-  return { isHead, people: people.data ?? [], tasks: tasks.data ?? [], context: context.data ?? [], isLoading: tasks.isLoading || head.isLoading, error: tasks.error ?? head.error, progress, save, remove };
+  return { isHead, people: people.data ?? [], tasks: tasks.data ?? [], context: context.data ?? [], isLoading: tasks.isLoading || head.isLoading, error: tasks.error ?? head.error, progress, save, urgent, remove };
 }
