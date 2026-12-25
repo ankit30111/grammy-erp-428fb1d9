@@ -1,3 +1,5 @@
+import { readSpreadsheetFile } from "@/lib/xlsxLite";
+import { useHanded } from "@/lib/intake/hand";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
@@ -270,7 +272,7 @@ const StockReconciliation = () => {
   };
 
   const uploadSheet = async (file: File) => {
-    const rows = parseCsv(await file.text());
+    const rows = /\.xlsx$/i.test(file.name) ? await readSpreadsheetFile(file).catch(() => []) : parseCsv(await file.text());
     if (rows.length < 2) return toast.error("The sheet is empty");
     const h = rows[0].map((x) => x.trim().toLowerCase());
     const col = (...names: string[]) => h.findIndex((x) => names.includes(x));
@@ -303,6 +305,7 @@ const StockReconciliation = () => {
     if (bad.length) msgs.push(`Not a number: ${bad.slice(0, 8).join(", ")}${bad.length > 8 ? ` +${bad.length - 8} more` : ""}`);
     (unknown.length || bad.length ? toast.warning : toast.success)(msgs.join(" · "), { duration: 10000 });
   };
+  useHanded("stock-count", ([file]) => uploadSheet(file), !partsLoading);
 
   const canPost = changes.length > 0 && missingReason.length === 0 && invalid.length === 0 && !post.isPending;
 
@@ -358,9 +361,9 @@ const StockReconciliation = () => {
             <Download /> Download sheet ({filtered.length})
           </Button>
           <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-            <Upload /> Upload counts (CSV)
+            <Upload /> Upload counts
           </Button>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden"
+          <input ref={fileRef} type="file" accept=".csv,.xlsx,text/csv" className="hidden"
                  onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadSheet(f); e.target.value = ""; }} />
           {unfilled > 0 && <Button variant="outline" size="sm" onClick={fillOld}>Old figure is right for {plural(unfilled, "part")}</Button>}
           {lines.length > 0 && (

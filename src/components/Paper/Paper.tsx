@@ -47,10 +47,23 @@ export function PaperPicture({ file, doc, busy, problem, what }: { file: File; d
   );
 }
 
-/** Choose the sheet, or take its photo with the phone. */
-export function PaperButton({ label, name, onFile, size = "sm", className }: { label: string; name: string; onFile: (f: File) => void; size?: "sm" | "default"; className?: string }) {
+/** The files that are fit to be opened. What is wrong with the others is said. */
+export const goodFiles = (list: Iterable<File> | null | undefined, extra: string[] = []) => [...(list ?? [])].filter((f) => { const p = docFileProblem(f, extra); if (p) toast.error(`${f.name}: ${p}`); return !p; });
+
+/** Many papers for one form: the first is open, the others wait. After each save the next one opens by itself. */
+export function usePaperStack(open: (f: File | undefined) => void) {
+  const [waiting, setWaiting] = useState<File[]>([]), [total, setTotal] = useState(0);
+  const next = () => { open(waiting[0]); setWaiting(waiting.slice(1)); if (!waiting.length) setTotal(0); };
+  return { waiting, at: total - waiting.length, total, next, choose: (files: File[], busy: boolean) => { if (!files.length) return; if (busy) { setWaiting([...waiting, ...files]); setTotal(Math.max(total, 1) + files.length); } else { open(files[0]); setWaiting(files.slice(1)); setTotal(files.length); } }, stop: () => { setWaiting([]); setTotal(0); open(undefined); } };
+}
+export const StackBar = ({ stack, what }: { stack: ReturnType<typeof usePaperStack>; what: string }) => stack.total < 2 ? null : (
+  <div data-paper-stack className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-primary/10 px-3 py-2 text-sm"><b className="font-medium">{what} {stack.at} of {stack.total}</b><span className="min-w-0 flex-1 truncate text-muted-foreground">{stack.waiting.length ? `Next: ${stack.waiting[0].name}` : "The last one"}</span>
+    <button type="button" className="underline underline-offset-2" onClick={stack.next}>{stack.waiting.length ? "Skip this one" : "Leave it out"}</button><button type="button" className="text-muted-foreground underline underline-offset-2" onClick={stack.stop}>Stop</button></div>);
+
+/** Choose the sheets, one or many, or take a photo with the phone. */
+export function PaperButton({ label, name, onFiles, size = "sm", className }: { label: string; name: string; onFiles: (f: File[]) => void; size?: "sm" | "default"; className?: string }) {
   return (
     <Button asChild size={size} variant="outline" className={cn("cursor-pointer", className)}><label><FileUp className="h-4 w-4" /> {label}
-      <input type="file" className="sr-only" accept={DOC_ACCEPT} aria-label={name} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const p = docFileProblem(f); if (p) toast.error(p); else onFile(f); }} /></label></Button>
+      <input type="file" multiple className="sr-only" accept={DOC_ACCEPT} aria-label={name} onChange={(e) => { const f = goodFiles(e.target.files); e.target.value = ""; if (f.length) onFiles(f); }} /></label></Button>
   );
 }

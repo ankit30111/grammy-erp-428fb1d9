@@ -1,3 +1,4 @@
+import { useHanded } from "@/lib/intake/hand";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -12,7 +13,7 @@ import { useBomTree, type BomTreeNode } from "@/hooks/useBOM";
 import { RECEIPT_TYPES, RECEIVED_AT, type ReceiptType, useComplaintMutations } from "@/hooks/useComplaints";
 import { usePlantId } from "@/hooks/usePlantId";
 import { cn } from "@/lib/utils";
-import { Note, PaperButton, PaperPicture, usePaper } from "@/components/Paper/Paper";
+import { Note, PaperButton, PaperPicture, StackBar, usePaper, usePaperStack } from "@/components/Paper/Paper";
 import { matchCustomer, matchProducts, readPo, type ReadPo } from "@/lib/po/readPo";
 
 const db = supabase as any;
@@ -82,6 +83,8 @@ export function ComplaintReceiptForm() {
   // From the customer's return challan: customer, its number and the products with their quantities.
   const [file, setFile] = useState<File>(), [read, setRead] = useState<ReadPo | null>(null);
   const { busy, doc, problem } = usePaper(file, (d) => setRead(readPo(d.pages.map((p) => p.words), d.scan, "invoice")));
+  const stack = usePaperStack((f) => { setRead(null); setLines([blank(Date.now())]); setHead((h) => ({ ...h, customer_reference: "" })); setFile(f); });
+  useHanded("challan", (f) => stack.choose(f, false));
   useEffect(() => {
     if (!read || !customers.length || !products.length) return;
     const customer_id = matchCustomer(read, customers as any[], new Map());
@@ -112,7 +115,7 @@ export function ComplaintReceiptForm() {
         receipt: { ...head, plant_id: plantId ?? "" },
         items: lines.map((l) => ({ part_id: l.part_id, faulty_part_id: partsOnly ? l.faulty_part_id : "", quantity: Number(l.quantity), symptom: l.symptom, serial_numbers: l.serial_numbers })),
       },
-      { onSuccess: () => { setFile(undefined); setRead(null); setLines([blank(Date.now())]); setHead((h) => ({ ...h, customer_reference: "", purchase_date: "", notes: "" })); } },
+      { onSuccess: () => { setHead((h) => ({ ...h, purchase_date: "", notes: "" })); if (stack.waiting.length) stack.next(); else stack.stop(); } },
     );
   };
 
@@ -120,8 +123,9 @@ export function ComplaintReceiptForm() {
     <Card>
       <CardHeader className="pb-3"><CardTitle>Receive complaint</CardTitle></CardHeader>
       <CardContent className="space-y-5">
+        <StackBar stack={stack} what="Challan" />
         <div className="space-y-1.5 rounded-lg border border-dashed p-3">
-          <div className="flex flex-wrap items-center gap-3"><PaperButton size="default" label={file ? "Another file" : "Fill from the challan"} name="Challan of the customer" onFile={(f) => { setRead(null); setFile(f); }} />{file ? <button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => { setFile(undefined); setRead(null); }}>Remove the file</button> : <span className="text-sm text-muted-foreground">PDF or photo of the customer's return challan. You check it and save.</span>}</div>
+          <div className="flex flex-wrap items-center gap-3"><PaperButton size="default" label={stack.total > 1 ? "Add files" : file ? "Another file" : "Fill from challans"} name="Challan of the customer" onFiles={(f) => stack.choose(f, stack.total > 1)} />{file ? <button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => { setFile(undefined); setRead(null); }}>Remove the file</button> : <span className="text-sm text-muted-foreground">PDF or photo of the customer's return challan. You check it and save.</span>}</div>
           {read && !busy && <>{!read.lines.length ? <Note>No products could be read on this paper. Type them in, the picture is below.</Note> : doc?.scan && <Note>This is a scan or photo. Compare every number with the paper before you save.</Note>}{!head.customer_id && <Note>The customer could not be read. Choose the customer.</Note>}{!read.number && <Note>The number of the paper was not found. Type it in.</Note>}</>}
           {file && <PaperPicture file={file} doc={doc} busy={busy} problem={problem} what="challan" />}
         </div>

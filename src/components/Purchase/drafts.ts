@@ -5,7 +5,7 @@ import { ShortageRow } from "@/hooks/useShortages";
 /** A PO line being prepared. plan_id is empty for parts ordered for projections, or by hand. */
 export interface Draft { id: string; plan_id: string; part_id: string; code: string; name: string; uom: string; vendor_id: string; qty: number; price: number; imported?: boolean }
 /** What is said about a whole PO, by its group (see groupDrafts). */
-export interface PoOptions { date?: string; imported?: boolean; origin?: string; loading?: string; currency?: string; note?: string }
+export interface PoOptions { date?: string; imported?: boolean; origin?: string; loading?: string; currency?: string; note?: string; again?: boolean }
 
 /** Kept in this browser tab until the POs are created, also when another page is opened in between. */
 function useKept<T>(key: string, empty: T) {

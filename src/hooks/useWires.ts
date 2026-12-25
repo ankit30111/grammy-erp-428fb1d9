@@ -20,6 +20,12 @@ export interface WireDetails {
 /** What is typed in the Wire Maker. */
 export interface WireSpec { end1: string; seq1: string; colours1: string[]; tt1: string; length: string; gauge: string; od: string; type: string; branched: string; end2: string; seq2: string; colours2: string[]; tt2: string; length2: string }
 export const EMPTY_SPEC: WireSpec = { end1: "", seq1: "", colours1: [], tt1: "", length: "", gauge: "", od: "", type: "", branched: "", end2: "", seq2: "", colours2: [], tt2: "", length2: "" };
+/** Something was typed that a wire can be compared with. */
+export const hasDetail = (s: WireSpec) => !!(s.end1 || s.end2 || positions(s.seq1).length || positions(s.seq2).length || s.length || s.gauge || s.od || s.type || s.colours1.some(Boolean) || s.colours2.some(Boolean));
+const text = (v: unknown) => (v == null ? "" : String(v));
+/** A stored wire as the form shows it. */
+export const specOf = (d: WireDetails): WireSpec => ({ end1: text(d.end1_id), seq1: text(d.seq1), colours1: d.colours1 ?? [], tt1: text(d.tt1), length: text(d.length), gauge: text(d.gauge), od: text(d.od), type: text(d.type), branched: text(d.branched),
+  end2: text(d.end2_id), seq2: text(d.seq2), colours2: d.colours2 ?? [], tt2: text(d.tt2), length2: d.length2 != null && d.length2 !== d.length ? text(d.length2) : "" });
 export interface Match {
   part_id: string; part_code: string; name: string; details: WireDetails; turned: boolean; differences: { field: string; state: string; text: string | null }[]; length_diff: number | null; very_close: boolean;
   blocked: boolean; needs_check: boolean; identical: boolean; used_in: string | null; used_count: number; stock: number; lifecycle: string; place: number;
@@ -37,7 +43,7 @@ export const wiresIn = (seq: string) => positions(seq).filter((v) => v !== "x");
 const list = <T,>(key: unknown[], fn: () => Promise<T>, more: object = {}) => ({ queryKey: ["wires", ...key], queryFn: fn, ...more });
 export const useConnectors = () => useQuery(list(["connectors"], async () => { const { data, error } = await db.from("wire_connectors").select("*").order("family").order("pins"); if (error) throw error; return data as Connector[]; }, { staleTime: 5 * 60_000 }));
 export const useCloseMm = () => useQuery(list(["close"], async () => { const { data, error } = await db.from("wire_settings").select("close_mm").single(); if (error) throw error; return Number(data.close_mm); }));
-export const useMatches = (spec: WireSpec, wide: boolean) => useQuery(list(["match", spec, wide], () => call("wire_match", { p_spec: spec, p_wide: wide }) as Promise<Match[]>, { enabled: !!spec.end1 || !!spec.end2, placeholderData: (old: any) => old }));
+export const useMatches = (spec: WireSpec, wide: boolean) => useQuery(list(["match", spec, wide], () => call("wire_match", { p_spec: spec, p_wide: wide }) as Promise<Match[]>, { enabled: hasDetail(spec), placeholderData: (old: any) => old }));
 export const useMissing = (spec: WireSpec) => useQuery(list(["missing", spec], async () => (await call("wire_missing", { p_spec: spec }))[0] as { missing: string[]; new_name: string | null }, { placeholderData: (old: any) => old }));
 export const useWireList = () => useQuery(list(["list"], () => call("wire_list") as Promise<WireRow[]>));
 export const useWireSets = (enabled = true) => useQuery(list(["sets"], () => call("wire_set_list") as Promise<WireSet[]>, { enabled }));
@@ -53,6 +59,11 @@ export function useWireChange<A, R = any>(fn: (a: A) => Promise<R>) {
   return useMutation({ mutationFn: fn, onError: (e: any) => { toast.error(e?.message ?? "Could not save"); },
     onSuccess: () => { qc.invalidateQueries({ predicate: (q) => /^(wires|ecns|ecn-|parts|bom|raw|my-tasks|stock|buyable|inventory)/.test(String(q.queryKey[0] ?? "")) }); } });
 }
+/** The closest three for every wire of a specification sheet. */
+export const useMatchMany = (specs: WireSpec[]) => useQuery(list(["many", specs], async () => { const rows = (await call("wire_match_many", { p_specs: specs })) as { line: number; matches: Match[] }[]; return specs.map((_, i) => rows.find((x) => x.line === i)?.matches ?? []); }, { enabled: specs.length > 0, placeholderData: (old: any) => old }));
+export interface SavedDetails { part_code: string; filled: string[]; corrected: string[]; details: WireDetails }
+export const saveDetails = (a: { part: string; spec: WireSpec; checked: boolean; reason?: string }) => call("wire_save_details", { p_part: a.part, p_spec: a.spec, p_checked: a.checked, p_reason: a.reason || null }) as Promise<SavedDetails>;
+export const useSaveDetails = () => useWireChange(saveDetails);
 export const useMakeWire = () => useWireChange((a: { spec: WireSpec; reason: string; shown: string[] }) => call("wire_make", { p_spec: a.spec, p_reason: a.reason || null, p_shown: a.shown }) as Promise<{ id: string; part_code: string; approval_status: string }>);
 export const useUseWire = () => useWireChange((a: { part: string; spec: WireSpec; checked: boolean; shown: string[] }) => call("wire_use", { p_part: a.part, p_spec: a.spec, p_checked: a.checked, p_shown: a.shown }) as Promise<{ id: string; part_code: string; ecn_no: string | null }>);
 export const useReplaceWire = () => useWireChange((a: { old: string; spec: WireSpec; reason: string; items: string[]; production: string[]; sets: string[]; shown: string[] }) =>

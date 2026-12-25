@@ -183,3 +183,12 @@ A file deleted on the Files page moves to the table `file_bin`: it stays in its 
 | `performance_reviews` | Performance review of an employee. | employees |
 | `skills` | Skill catalogue. | — |
 | `training_programs` | A training programme. | — |
+
+## Completing wires and no double entries (26 Dec 2026)
+
+- `wire_save_details()` fills missing details of a Y code. R&D may fill what is unknown or unchecked; a known detail is corrected only by
+  somebody who may approve, with a reason, as the next revision. `wire_text_issues.settled_at` marks a name that no longer disagrees.
+- `wire_match()` compares from the first detail that is known. `wire_match_many()` does it for every line of an uploaded sheet.
+- `doc_key()` makes one number out of every way of writing it. `customer_po_save()` compares with it, so a customer's PO cannot be entered twice.
+- `po_twins()`, `customer_po_twins()`, `invoice_twins()` find the same order, the same PO under another number, and an invoice received before.
+  `plan_create_pos()` refuses an identical open order unless it is sent with `again: true`.

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useHanded } from "@/lib/intake/hand";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
@@ -65,6 +66,9 @@ export default function DataImportExport() {
     finally { setBusy(null); }
   };
 
+  const [handed, setHanded] = useState<File | null>(null);
+  useHanded("import-list", ([file], which) => { setKind(which as ImportKind); setHanded(file); });
+  useEffect(() => { if (handed) { setHanded(null); pickFile(handed); } }, [handed, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickFile = async (file: File) => {
     setReading(true); setPlan(null); setFileName(file.name); setShow("all");
     try {

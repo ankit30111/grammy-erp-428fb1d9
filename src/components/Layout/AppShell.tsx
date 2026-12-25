@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { CalendarRange, Menu, Search } from "lucide-react";
 import { Sidebar } from "@/components/Navigation/Sidebar";
+import { Intake, IntakeButton } from "@/components/Intake/Intake";
 import { GlobalSearch } from "@/components/Search/GlobalSearch";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -109,12 +110,14 @@ export function AppShell() {
                 <Link to="/projection" aria-label="Open the projections"><CalendarRange className="h-4 w-4" /> <span className="hidden sm:inline">Projections</span></Link>
               </Button>
             )}
+            <span className="mr-1"><IntakeButton /></span>
             <ThemeToggle />
             <TaskBell />
             <UserProfileDropdown />
           </div>
         </header>
 
+        <Intake />
         <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
 
         <ClockWarning />

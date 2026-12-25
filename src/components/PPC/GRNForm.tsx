@@ -1,3 +1,4 @@
+import { useHanded } from "@/lib/intake/hand";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,7 +11,9 @@ import { ReceivedWires } from "@/components/Wires/WireText";
 import GRNItemsTable from "./GRNItemsTable";
 import { EmptyState, Loading } from "@/components/ui/meter";
 import { plural, today } from "@/hooks/usePlans";
-import { Note, PaperButton, PaperPicture, usePaper } from "@/components/Paper/Paper";
+import { Note, PaperButton, PaperPicture, StackBar, usePaper, usePaperStack } from "@/components/Paper/Paper";
+import { InvoiceTwin } from "@/components/Paper/InvoiceTwin";
+import { useInvoiceTwins } from "@/hooks/useTwins";
 import { useVendors } from "@/hooks/useVendors";
 import { type InvoiceLine, type InvoiceMatch, matchInvoice, type OpenPo, readPo, type ReadPo } from "@/lib/po/readPo";
 import { cn } from "@/lib/utils";
@@ -80,6 +83,10 @@ const GRNForm = () => {
   }, [read, isLoading, vendors.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const choosePO = (id: string) => { const po = openPos().find((p) => p.id === id); if (read && po) { const m = matchInvoice(read, [po], vendors as any[]), one = m.po ? m : { ...m, po, ...{ found: new Map() } }; setMatch({ ...one, po, how: null }); handlePOSelection(id, one.found); } else handlePOSelection(id); };
   const clearPaper = () => { setFile(undefined); setRead(null); setMatch(null); };
+  // Many invoices at once: each is opened, compared and saved, then the next one.
+  const stack = usePaperStack((f) => { setRead(null); setMatch(null); setSelectedPO(""); setGRNItems([]); setInvoiceNumber(""); setAgain(false); setFile(f); });
+  useHanded("invoice", (f) => stack.choose(f, false), !isLoading);
+  const [again, setAgain] = useState(false), vendorOf = (purchaseOrders?.find((p) => p.id === selectedPO)?.vendor_id as string) || match?.vendor_id || "", { data: twins = [] } = useInvoiceTwins(vendorOf, invoiceNumber, selectedPO);
   const empty = !!read && !read.number && !read.lines.length;
 
   // Opened from a purchase order ("Receive material"): that PO is chosen already.
@@ -102,6 +109,8 @@ const GRNForm = () => {
       });
       return;
     }
+
+    if (twins.length && !again) { toast({ title: "This invoice is received already", description: `${twins[0].grn_number}. Tick that this is other material if it is meant.`, variant: "destructive" }); return; }
 
     // Check if any items have been received
     const hasReceivedItems = grnItems.some(item => item.received_quantity > 0);
@@ -142,10 +151,11 @@ const GRNForm = () => {
       setInvoiceNumber("");
       setGRNItems([]);
       setReceivedDate(today());
-      clearPaper();
+      setAgain(false);
 
-      // Refresh PO data to update pending quantities
-      refetchPOs();
+      // Refresh PO data to update pending quantities: the next invoice may be for the same PO
+      await refetchPOs();
+      if (stack.waiting.length) stack.next(); else { clearPaper(); stack.stop(); }
 
     } catch (error) {
       console.error('Error in GRN submission:', error);
@@ -177,7 +187,8 @@ const GRNForm = () => {
       <CardContent className={cn("space-y-6", file && "grid gap-4 space-y-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]")}>
         {file && <PaperPicture file={file} doc={doc} busy={busy} problem={problem} what="invoice" />}
         <div className="min-w-0 space-y-5">
-        {!selectedPO && !file && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3"><PaperButton size="default" label="Fill from the invoice" name="Invoice of the vendor" onFile={setFile} /><span className="text-sm text-muted-foreground">PDF or photo of the vendor's invoice or challan. It finds the PO and fills in what came. You check it and save.</span></div>}
+        <StackBar stack={stack} what="Invoice" />
+        {!selectedPO && !file && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3"><PaperButton size="default" label="Fill from invoices" name="Invoice of the vendor" onFiles={(f) => stack.choose(f, false)} /><span className="text-sm text-muted-foreground">PDF or photo of the vendor's invoice or challan, one or many at once. It finds the PO and fills in what came. You check it and save.</span></div>}
         {file && !busy && (
           <div className="space-y-1.5 rounded-md border bg-muted/30 px-3 py-2 text-sm">
             {problem && doc && <Note>{problem}</Note>}
@@ -189,7 +200,7 @@ const GRNForm = () => {
               {read!.notes.map((n) => <Note key={n}>{n}</Note>)}
               {match.po && match.rest.map((l, i) => <Note key={i}>Not found on this PO: {l.text}{l.quantity !== null && `, ${l.quantity.toLocaleString("en-IN")}`}</Note>)}
             </>}
-            <div className="flex gap-2 pt-1"><PaperButton label="Another file" name="Invoice of the vendor" onFile={(f) => { setRead(null); setMatch(null); setSelectedPO(""); setGRNItems([]); setInvoiceNumber(""); setFile(f); }} /><button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={clearPaper}>Remove the file</button></div>
+            <div className="flex gap-2 pt-1"><PaperButton label={stack.total > 1 ? "Add files" : "Another file"} name="Invoice of the vendor" onFiles={(f) => stack.choose(f, stack.total > 1)} /><button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => (stack.total > 1 ? stack.next() : clearPaper())}>Remove the file</button></div>
           </div>
         )}
         <GRNFormInputs
@@ -201,6 +212,8 @@ const GRNForm = () => {
           onReceivedDateChange={setReceivedDate}
           availablePOs={availablePOs}
         />
+
+        <InvoiceTwin vendor={vendorOf} invoice={invoiceNumber} po={selectedPO} again={again} onAgain={setAgain} />
 
         {grnItems.length > 0 && (
           <GRNItemsTable

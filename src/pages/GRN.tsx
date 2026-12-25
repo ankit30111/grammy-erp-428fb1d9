@@ -1,3 +1,4 @@
+import { useOnItsWay } from "@/lib/intake/hand";
 
 import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
@@ -9,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Edit, Search, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { useGRN, useDeleteGRN } from "@/hooks/useGRN";
@@ -43,6 +44,7 @@ const GRN = () => {
   // A link can open the right way to receive: /grn?mode=container
   const [params] = useSearchParams();
   const [grnMode, setGrnMode] = useState<"po" | "container" | "none">(() => { const m = params.get("mode"); return m === "container" || m === "none" ? m : "po"; });
+  const coming = useOnItsWay(); useEffect(() => { if (coming === "invoice" || coming === "invoice-no-po") { setActiveTab("create"); setGrnMode(coming === "invoice" ? "po" : "none"); } }, [coming]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [grnToDelete, setGrnToDelete] = useState<any>(null);
   

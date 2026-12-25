@@ -1,5 +1,6 @@
 import { NoticeBar } from "@/components/Wires/WireText";
 import { useWireWarnings } from "@/hooks/useWires";
+import { PoTwin, usePoTwins } from "@/hooks/useTwins";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -12,7 +13,7 @@ import { QtyInput } from "@/components/ui/qty-input";
 import { EmptyState } from "@/components/ui/meter";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Field, Option, Panel, PartText, Pick, SearchPick } from "@/components/Plans/fields";
-import { num, partsBy, planName, plural, today, useCreatePlanPos, usePlans, useVendorList } from "@/hooks/usePlans";
+import { dmy, num, partsBy, planName, plural, today, useCreatePlanPos, usePlans, useVendorList } from "@/hooks/usePlans";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { Draft, draftId, groupDrafts, PoOptions, usePoOptions } from "./drafts";
@@ -37,6 +38,13 @@ const useBuyParts = () => useQuery({
 function DraftWires({ parts }: { parts: string[] }) {
   const { data = [] } = useWireWarnings(parts);
   return <><NoticeBar parts={parts} className="m-4" />{data.length > 0 && <ul data-wire-warnings className="space-y-1 border-b bg-warning-wash px-4 py-3 text-sm">{data.map((w) => <li key={w.message}>{w.message}.</li>)}</ul>}</>;
+}
+
+/** An order that is there already. The whole order again needs a tick; single lines are only said. */
+export function PoTwins({ twins, again, onAgain }: { twins: PoTwin[]; again?: boolean; onAgain?: (v: boolean) => void }) {
+  const whole = twins.filter((t) => t.whole), lines = twins.filter((t) => !t.whole);
+  return <>{whole.length > 0 && <div role="alert" data-po-twin className="space-y-2 border-b bg-warning-wash px-4 py-3 text-sm"><p><b className="font-medium">{whole.map((t) => t.po_number).join(", ")}</b> of {dmy(whole[0].po_date)} is the same order: {whole[0].parts}.</p>{onAgain && <label className="flex cursor-pointer items-center gap-2.5"><Checkbox checked={!!again} onCheckedChange={(v) => onAgain(v === true)} /> This is a second order, on purpose</label>}</div>}
+    {lines.length > 0 && <ul data-po-twin-lines className="space-y-1 border-b bg-warning-wash px-4 py-3 text-sm">{lines.slice(0, 5).map((t) => <li key={t.po_id}>{t.po_number} of {dmy(t.po_date)} has {t.parts} already, with the same vendor.</li>)}</ul>}</>;
 }
 
 /** A part that is on no shortage list: consumables, spares, a second vendor for the same part. */
@@ -75,6 +83,9 @@ export function CreatePo({ drafts, setDrafts }: { drafts: Draft[]; setDrafts: (d
     const p = plan(l[0].plan_id), by = p ? partsBy(p) : "", o = options[k] ?? {}, imported = o.imported ?? (l.length > 0 && l.every((d) => d.imported));
     return { date: o.date ?? (by > today() ? by : ""), imported, origin: o.origin ?? (imported ? "China" : ""), loading: o.loading ?? "", currency: o.currency ?? (imported ? "USD" : "INR"), note: o.note ?? "" };
   };
+  // The same parts and quantities are on an open PO of this vendor already: only as a second order that is meant.
+  const found = usePoTwins(good.map(([, l]) => ({ vendor: l[0].vendor_id, plan: l[0].plan_id || null, items: l.filter((d) => d.qty > 0).map((d) => ({ part_id: d.part_id, quantity: d.qty })) }))), twinsOf = (k: string) => found[good.findIndex(([x]) => x === k)] ?? [];
+  const doubled = good.filter(([k]) => twinsOf(k).some((t) => t.whole) && !options[k]?.again);
   const worth = (l: Draft[]) => Math.round(l.reduce((n, d) => n + d.qty * d.price, 0) * 100) / 100;
   const say = (k: string, v: PoOptions) => setOptions({ ...options, [k]: { ...options[k], ...v } });
   const edit = (id: string, v: Partial<Draft>) => setDrafts(drafts.map((d) => (d.id === id ? { ...d, ...v } : d)));
@@ -82,7 +93,7 @@ export function CreatePo({ drafts, setDrafts }: { drafts: Draft[]; setDrafts: (d
   const submit = async () => {
     const numbers = await create.mutateAsync(good.map(([k, l]) => { const a = about(k, l); return {
       vendor_id: l[0].vendor_id, plan_id: l[0].plan_id || null, delivery_date: a.date || null, notes: a.note.trim() || null, is_import: a.imported, currency: a.imported ? a.currency : "INR",
-      origin_country: a.imported ? a.origin.trim() || null : null, loading_date: a.imported ? a.loading || null : null,
+      origin_country: a.imported ? a.origin.trim() || null : null, loading_date: a.imported ? a.loading || null : null, again: !!options[k]?.again,
       items: l.filter((d) => d.qty > 0).map((d) => ({ part_id: d.part_id, quantity: d.qty, unit_price: d.price })) }; }));
     setDrafts(drafts.filter((d) => !d.vendor_id));
     setOptions({});
@@ -95,7 +106,7 @@ export function CreatePo({ drafts, setDrafts }: { drafts: Draft[]; setDrafts: (d
         <p className="min-w-[14rem] flex-1 text-sm text-muted-foreground">{groups.length > 0 && "One PO for each vendor and plan. What you leave out stays in the shortage list."}</p>
         {drafts.length > 0 && <Button variant="ghost" onClick={() => { const was = drafts; setDrafts([]); toast("All parts left out", { action: { label: "Undo", onClick: () => setDrafts(was) } }); }}>Leave out all</Button>}
         <Button variant="outline" onClick={() => setHand(true)}><Plus className="h-4 w-4" /> Add a part by hand</Button>
-        {groups.length > 0 && <Button disabled={!good.length || create.isPending} onClick={() => submit().catch(() => undefined)}><ShoppingCart className="h-4 w-4" /> {create.isPending ? "Creating…" : `Create ${plural(good.length, "PO")}`}</Button>}
+        {groups.length > 0 && <Button disabled={!good.length || create.isPending || doubled.length > 0} title={doubled.length ? "One of these orders exists already" : undefined} onClick={() => submit().catch(() => undefined)}><ShoppingCart className="h-4 w-4" /> {create.isPending ? "Creating…" : `Create ${plural(good.length, "PO")}`}</Button>}
       </div>
       {!groups.length && <Panel><EmptyState title="No PO is being prepared" hint="Choose the parts in Material Shortages, for a production plan or for the projections, or add a part by hand." action={<Button variant="outline" onClick={() => nav("/purchase?tab=material-shortages")}>Open Material Shortages</Button>} /></Panel>}
       {groups.map(([k, l]) => { const none = k === "none", a = none ? null : about(k, l), on = open === k; return (
@@ -112,6 +123,7 @@ export function CreatePo({ drafts, setDrafts }: { drafts: Draft[]; setDrafts: (d
               </div>
             </div>
           )}
+          {!none && <PoTwins twins={twinsOf(k)} again={!!options[k]?.again} onAgain={(again) => say(k, { again })} />}
           <DraftWires parts={l.map((d) => d.part_id)} />
           <Table><TableHeader><TableRow><TableHead>Part</TableHead>{none && <TableHead className="hidden sm:table-cell">Vendor</TableHead>}<TableHead className="text-right">Quantity</TableHead><TableHead className="hidden text-right sm:table-cell">Price, if known</TableHead><TableHead className="w-12" /></TableRow></TableHeader>
             <TableBody>{l.map((d) => (

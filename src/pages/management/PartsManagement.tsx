@@ -1,3 +1,5 @@
+import { useHanded } from "@/lib/intake/hand";
+import { BulkFiles } from "@/components/Parts/BulkFiles";
 import { WorkFileButtons } from "@/components/Parts/WorkFiles";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
@@ -37,7 +39,7 @@ import {
 } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { Search, Plus, Layers, FileText, Package, Upload, Edit, Trash2, Download, Eye, ExternalLink, Loader2, Check, ChevronsUpDown, ArrowUp, ArrowDown, ArrowUpDown, RotateCcw, ArrowLeft } from "lucide-react";
+import { FileUp, Search, Plus, Layers, FileText, Package, Upload, Edit, Trash2, Download, Eye, ExternalLink, Loader2, Check, ChevronsUpDown, ArrowUp, ArrowDown, ArrowUpDown, RotateCcw, ArrowLeft } from "lucide-react";
 import { TabBar } from "@/components/shell/TabBar";
 import { RecordNav } from "@/components/shell/RecordNav";
 import { Loading } from "@/components/ui/meter";
@@ -123,6 +125,8 @@ const RawMaterialsManagement = () => {
 
   // Use the existing hooks
   const { rawMaterials, isLoading, updateRawMaterial, deleteRawMaterial, reactivatePart } = useRawMaterials();
+  const [bulkFiles, setBulkFiles] = useState<{ files: File[]; as?: string } | null>(null);
+  useHanded("part-files", (files, as) => setBulkFiles({ files, as }), !isLoading);
   const [showInactive, setShowInactive] = useState(false);
   const [onlyMark, setOnlyMark] = useState<MarkFilter>("");
   // Ticked parts can be marked together: CCL, India, China.
@@ -416,6 +420,7 @@ const RawMaterialsManagement = () => {
             {exportBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             {exportBusy ? "Building Excel…" : "Export to Excel"}
           </Button>
+          {canEditMasters && <Button variant="outline" onClick={() => setBulkFiles({ files: [] })}><FileUp className="h-4 w-4" /> Upload files</Button>}
           {canEditMasters && <Button onClick={() => setIsAddDialogOpen(true)}><Plus className="h-4 w-4" /> New part code</Button>}
         </div>
       )} />
@@ -1140,6 +1145,7 @@ const RawMaterialsManagement = () => {
       </div>
       </>
       )}
+      {bulkFiles && <BulkFiles parts={(rawMaterials as any[]).filter((p) => p.is_active !== false)} first={bulkFiles.files} as={bulkFiles.as} onClose={() => setBulkFiles(null)} />}
     </DashboardLayout>
   );
 };

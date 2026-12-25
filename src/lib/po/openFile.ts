@@ -17,11 +17,13 @@ function readScan(image: ImageBitmap): Promise<Word[]> {
 }
 const toPicture = (c: HTMLCanvasElement) => new Promise<string>((done, fail) => c.toBlob((b) => (b ? done(URL.createObjectURL(b)) : fail(new Error("The page could not be shown"))), "image/jpeg", 0.85));
 const MAX_PAGES = 10;
+/** Words of a scan by file and page, so that a file that was dropped is not read a second time by the page that opens it. */
+const seenBefore = new WeakMap<File, Map<number, Word[]>>();
 
 /** Opens a PDF or a photo. say() tells what is going on; pages come back even when their words could not be read. */
 export async function openPoFile(file: File, say: (s: string) => void): Promise<PoFile & { problem?: string }> {
   let problem: string | undefined;
-  const scanned = async (c: HTMLCanvasElement) => { say("Reading the scan. The first time takes a little longer."); try { return await readScan(await createImageBitmap(c)); } catch (e: any) { problem = e.message; return []; } };
+  const scanned = async (c: HTMLCanvasElement, page = 0) => { const kept = seenBefore.get(file)?.get(page); if (kept) return kept; say("Reading the scan. The first time takes a little longer."); try { const words = await readScan(await createImageBitmap(c)); if (!seenBefore.has(file)) seenBefore.set(file, new Map()); seenBefore.get(file)!.set(page, words); return words; } catch (e: any) { problem = e.message; return []; } };
   if (!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)) {
     const img = await createImageBitmap(file).catch(() => { throw new Error("This picture cannot be opened"); }), f = Math.min(1, 2400 / Math.max(img.width, img.height)), c = document.createElement("canvas");
     c.width = Math.round(img.width * f); c.height = Math.round(img.height * f); c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
@@ -40,7 +42,7 @@ export async function openPoFile(file: File, say: (s: string) => void): Promise<
       const text = await page.getTextContent();
       let words: Word[] = (text.items as any[]).filter((i) => i.str?.trim()).map((i) => { const h = Math.hypot(i.transform[2], i.transform[3]) || i.height, [x, y] = size.convertToViewportPoint(i.transform[4], i.transform[5]); return { t: i.str, x, y: y - h, w: i.width, h }; });
       const picture = await toPicture(c);
-      if (words.reduce((k, w) => k + w.t.length, 0) < 40) { const seen = await scanned(c); if (seen.length) { words = seen; scan = true; } }
+      if (words.reduce((k, w) => k + w.t.length, 0) < 40) { const seen = await scanned(c, n); if (seen.length) { words = seen; scan = true; } }
       pages.push({ picture, words });
     }
     return { pages, scan, problem };

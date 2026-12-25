@@ -89,6 +89,8 @@ function valueFor(rows: Row[], label: RegExp, take: (s: string) => string, skip:
 }
 const takeNumber = (s: string) => {
   const t = s.split(/\s+(?:dt\.?|dated?|rev|amend)\b/i)[0].trim(), w = (t.match(/^[A-Z0-9][A-Z0-9/\-_.()]*(?:\s*[/-]\s*[A-Z0-9]+)*/i)?.[0] ?? "").replace(/[.\-/(]+$/, "").replace(/\s+/g, "");
+  // "INV 77": a short prefix, a space, then the number
+  const apart = /\d/.test(w) ? null : t.match(/^(?!date|dt|page|qty|sl|rs|inr|state|pin)([A-Z]{1,6})\s+(\d[A-Z0-9/-]*)$/i); if (apart && !findDate(apart[2])) return `${apart[1]} ${apart[2]}`;
   return w.length >= 3 && w.length <= 40 && /\d/.test(w) && !findDate(w) && !new RegExp(`^${GSTIN.source}$`).test(w) ? w : "";
 };
 const NUMBER_LABELS = [/\b(?:p\.?\s?[o0]\.?|purchase order)\s*(?:no|num(?:ber)?|#)\b\.?/i, /\bvoucher\s*no\b\.?/i, /\border\s*(?:no|num(?:ber)?|#|id)\b\.?/i, /^(?:p\.?\s?[o0]\.?|purchase order)\s*[:#]/i, /\bref(?:erence)?\s*no\b\.?(?:\s*&\s*date\.?)?/i];

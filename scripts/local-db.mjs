@@ -321,6 +321,16 @@ const spots = await q("SELECT c.table_name t, c.column_name c FROM information_s
   ok(+now.length_mm === 320 && now.revision === 2 && now.drawing_pending, "approved: same code, longer, next revision, drawing to update"); ok((await as("store", () => q("SELECT * FROM part_notices_for($1)", [[set]]))).length === 1, "its wire set shows the notice");
 }
 
+// ── completing a wire, and nothing entered twice ──
+{
+  const J = JSON.stringify, con = Object.fromEntries((await q("SELECT name, id FROM wire_connectors")).map((c) => [c.name, c.id])), a = (await q("SELECT part_id, length_mm FROM wires WHERE length_mm = 320 LIMIT 1"))[0];
+  const save = (who, sp, why = null) => as(who, () => val("SELECT wire_save_details($1,$2,true,$3)", [a.part_id, J(sp), why]));
+  const now = (await as("sam", () => q("SELECT * FROM wire_match($1,false)", [J({ end1: con["2 Pin 201"] })]))); ok(now.length > 0, "wires are recommended from the first detail that is known");
+  ok(!!(await fails("rnd", () => q("SELECT wire_save_details($1,$2,true,NULL)", [a.part_id, J({ length: 400 })]))), "R&D cannot change a known length without approval"); ok(!!(await fails("store", () => q("SELECT wire_save_details($1,$2,true,NULL)", [a.part_id, J({ od: 1.3 })]))), "the store cannot change a wire");
+  await save("sam", { length: 330 }, "Measured again on the sample"); const w = (await q("SELECT length_mm, revision FROM wires WHERE part_id = $1", [a.part_id]))[0]; ok(+w.length_mm === 330 && w.revision === 3, "a head corrects it with a reason, as the next revision");
+  ok((await val("SELECT doc_key('GE/PO-2701-59') = doc_key('ge po 2701 59')")) === true, "one number, however it is written");
+}
+
 // ── ask the ERP ──
 const { build } = await import("esbuild"), mod = async (f) => import(`data:text/javascript;base64,${Buffer.from((await build({ entryPoints: [f], bundle: true, write: false, format: "esm" })).outputFiles[0].text).toString("base64")}`);
 const { LIBRARY } = await mod("src/lib/ask/library.ts"), { read, ready } = await mod("src/lib/ask/understand.ts"), askErp = (who, sql) => as(who, () => val("SELECT ask_erp($1)", [sql]));

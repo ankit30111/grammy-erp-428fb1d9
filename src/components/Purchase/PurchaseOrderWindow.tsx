@@ -17,6 +17,8 @@ import { pendingOf, useApprovePos, usePurchaseOrder, useRejectPo, useSavePo } fr
 import { useSafeClose } from "@/hooks/useSafeClose";
 import { downloadPurchaseOrder, purchaseOrderExcel, viewPurchaseOrder } from "@/lib/purchaseOrderPdf";
 import { NoticeBar, PoWireLines } from "@/components/Wires/WireText";
+import { PoTwins } from "@/components/Purchase/CreatePo";
+import { usePoTwins } from "@/hooks/useTwins";
 import { useAddPoWires, usePoWires, useWireWarnings } from "@/hooks/useWires";
 import { cn } from "@/lib/utils";
 
@@ -56,6 +58,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
   const [reason, setReason] = useState<string | null>(null), [sure, setSure] = useState(""), [reminder, setReminder] = useState(""), [busy, setBusy] = useState("");
 
   const { data: wires = [] } = usePoWires(id), { data: warnings = [] } = useWireWarnings((po?.purchase_order_items ?? []).map((i: any) => i.part_id)), addWires = useAddPoWires();
+  const [twins] = usePoTwins([{ vendor: po?.status === "PENDING_APPROVAL" ? po.vendor_id : "", plan: (po?.purchase_order_items as any[])?.[0]?.production_plan_id ?? null, items: ((po?.purchase_order_items ?? []) as any[]).map((i) => ({ part_id: i.part_id, quantity: Number(i.quantity) })), except: id }]);
 
   if (!po) return <><DialogHeader><DialogTitle className="sr-only">Purchase order</DialogTitle></DialogHeader>{isLoading ? <Loading className="justify-center py-24" /> : <p className="py-16 text-center text-sm">{(error as any)?.message ?? "This purchase order is not here any more."}</p>}</>;
 
@@ -160,6 +163,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
 
       {!form && po.status !== "CANCELLED" && <>
         {(waiting || unsaved) && <NoticeBar parts={items.map((i) => i.part_id)} />}
+        {waiting && twins.length > 0 && <div className="overflow-hidden rounded-md [&>*]:border-0"><PoTwins twins={twins} /></div>}
         {waiting && warnings.length > 0 && <ul data-wire-warnings className="space-y-1 rounded-md bg-warning-wash px-4 py-3 text-sm">{warnings.map((w) => <li key={w.message}>{w.message}.</li>)}</ul>}
         {unsaved && canEdit && <div className="flex flex-wrap items-center gap-3 rounded-md border px-4 py-3 text-sm"><span className="min-w-0 flex-1">This PO was approved before its wire set had contents. Add them once, so the vendor sees every wire. Price, quantity and approval stay.</span><Button size="sm" variant="outline" disabled={addWires.isPending} onClick={() => addWires.mutate(id, { onSuccess: () => { toast.success("The wire details are on this PO now"); } })}>Add the wire details</Button></div>}
         <PoWireLines lines={waiting ? wires : wires.filter((w) => w.saved_at)} />

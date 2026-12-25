@@ -1,7 +1,7 @@
+import { useHanded } from "@/lib/intake/hand";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { Fragment, useState } from "react";
-import { toast } from "sonner";
 import { ChevronDown, FileText, FileUp, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,9 @@ import { PlanForm } from "@/components/Plans/PlanForm";
 import { PoPlans } from "@/components/Plans/PlanPos";
 import { useAsked } from "@/hooks/useAsked";
 import { showRow } from "@/lib/showRow";
-import { DOC_ACCEPT, docFileProblem } from "@/lib/uploads";
+import { DOC_ACCEPT } from "@/lib/uploads";
+import { goodFiles } from "@/components/Paper/Paper";
+import { CustomerPoStack } from "@/components/Projections/CustomerPoStack";
 import { cn } from "@/lib/utils";
 import { CustomerPoForm } from "@/components/Projections/CustomerPoForm";
 import { Loading } from "@/components/ui/meter";
@@ -26,23 +28,22 @@ export const useCanPlanSales = () => { const { canAccessModule } = useAuth() as 
 export function CustomerPos() {
   const { data: pos = [], isLoading, error } = useCustomerPos(), status = useCustomerPoStatus(), canEdit = useCanPlanSales(), { data: plans = [] } = usePlans(), { canAccessModule } = useAuth() as any, canPlan = canAccessModule("planning") || canAccessModule("purchase");
   const [plan, setPlan] = useState<{ part: string; qty: number; po: { id: string; number: string; due: string } } | null>(null);
-  const [customer, setCustomer] = useState(""), [show, setShow] = useState("OPEN"), [q, setQ] = useState(""), [open, setOpen] = useState(""), [form, setForm] = useState<CustomerPo | "new" | null>(null), [sure, setSure] = useState(""), [file, setFile] = useState<File | undefined>(), [over, setOver] = useState(false);
-  const upload = (f?: File | null) => { if (!f) return; const problem = docFileProblem(f); if (problem) { toast.error(problem); return; } setFile(f); setForm("new"); };
+  const [customer, setCustomer] = useState(""), [show, setShow] = useState("OPEN"), [q, setQ] = useState(""), [open, setOpen] = useState(""), [form, setForm] = useState<CustomerPo | "new" | null>(null), [sure, setSure] = useState(""), [file, setFile] = useState<File | undefined>();
+  const [many, setMany] = useState<File[]>([]), upload = (list?: Iterable<File> | null) => { const f = goodFiles(list); if (f.length > 1) setMany(f); else if (f.length) { setFile(f[0]); setForm("new"); } };
   const closeForm = () => { setForm(null); setFile(undefined); };
   useAsked("open", (id) => { setShow("all"); setOpen(id); showRow(id); }, !isLoading);
-  useAsked("new", () => setForm("new"), canEdit);
+  useAsked("new", () => setForm("new"), canEdit); useHanded("customer-po", upload, canEdit);
   const customers = [...new Map(pos.map((p) => [p.customer_id, p.customers?.name ?? ""])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const { rows, close } = find(pos.filter((p) => (!customer || p.customer_id === customer) && (show === "all" || p.status === show)), q, (p) => `${p.po_number} ${p.customers?.name} ${p.lines.map((l) => `${l.parts?.part_code} ${l.parts?.name}`).join(" ")}`);
   const total = (p: CustomerPo) => p.lines.reduce((n, l) => n + Number(l.quantity), 0), due = (p: CustomerPo) => p.lines.map((l) => l.due_on).sort()[0];
   return (
-    <div className={cn("space-y-4 rounded-lg", over && "outline-dashed outline-2 outline-offset-8 outline-primary")}
-         {...(canEdit ? { onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }, onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }, onDrop: (e: React.DragEvent) => { e.preventDefault(); setOver(false); if (!form) upload(e.dataTransfer.files[0]); } } : {})}>
+    <div className="space-y-4">
       <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
         <SearchPick label="Customer" value={customer} onChange={setCustomer} options={[["", "All customers"], ...(customers as Option[])]} />
         <Pick label="Show" value={show} onChange={setShow} options={[["OPEN", "Confirmed"], ["CLOSED", "Closed"], ["CANCELLED", "Cancelled"], ["all", "All"]]} />
         <Field className="col-span-2 lg:col-span-1" label="Search" placeholder="PO number, customer or product" value={q} onChange={(e) => setQ(e.target.value)} />
         {canEdit && <div className="col-span-2 flex gap-2 lg:col-span-1">
-          <Button asChild className="h-10 flex-1 cursor-pointer whitespace-nowrap"><label><FileUp className="h-4 w-4" /> Upload PO<input type="file" className="sr-only" accept={DOC_ACCEPT} aria-label="Upload PO" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; upload(f); }} /></label></Button>
+          <Button asChild className="h-10 flex-1 cursor-pointer whitespace-nowrap"><label><FileUp className="h-4 w-4" /> Upload POs<input type="file" multiple className="sr-only" accept={DOC_ACCEPT} aria-label="Upload PO" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; upload(f); }} /></label></Button>
           <Button variant="outline" className="h-10 flex-1 whitespace-nowrap" onClick={() => setForm("new")}><Plus className="h-4 w-4" /> Log a PO</Button>
         </div>}
       </div>
@@ -51,7 +52,7 @@ export function CustomerPos() {
       <Card><CardContent className="p-0"><Table>
         <TableHeader><TableRow><TableHead className="w-8 pr-0" /><TableHead>PO</TableHead><TableHead className="hidden sm:table-cell">Customer</TableHead><TableHead className="hidden sm:table-cell">First delivery</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
         <TableBody>
-          {!rows.length && <Empty cols={6}>{error ? (error as any).message : isLoading ? <Loading className="justify-center" /> : pos.length ? "No PO matches." : "No customer PO is logged yet. Upload one, or drop the file here."}</Empty>}
+          {!rows.length && <Empty cols={6}>{error ? (error as any).message : isLoading ? <Loading className="justify-center" /> : pos.length ? "No PO matches." : "No customer PO is logged yet. Upload one or many, or drop the files here."}</Empty>}
           {rows.map((p) => { const on = open === p.id; return (
             <Fragment key={p.id}>
               <TableRow className="cursor-pointer" data-cpo={p.po_number} data-row={p.id} onClick={() => setOpen(on ? "" : p.id)}>
@@ -68,6 +69,7 @@ export function CustomerPos() {
             </Fragment>); })}
         </TableBody>
       </Table></CardContent></Card>
+      {many.length > 0 && <CustomerPoStack files={many} onClose={() => setMany([])} />}
       {form && <CustomerPoForm po={form === "new" ? undefined : form} file={file} onClose={closeForm} />}
       {plan && <PlanForm preset={plan} onClose={() => setPlan(null)} />}
     </div>

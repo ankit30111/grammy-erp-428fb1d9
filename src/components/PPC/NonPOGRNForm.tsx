@@ -1,3 +1,4 @@
+import { useHanded } from '@/lib/intake/hand';
 import { PartCode } from "@/components/Parts/PartMarks";
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,9 @@ import { RawMaterialDropdown } from './RawMaterialDropdown';
 import { useCreateGRN } from '@/hooks/useGRN';
 import { useToast } from '@/hooks/use-toast';
 import { useRawMaterials } from '@/hooks/useRawMaterials';
-import { Note, PaperButton, PaperPicture, usePaper } from '@/components/Paper/Paper';
+import { Note, PaperButton, PaperPicture, StackBar, usePaper, usePaperStack } from '@/components/Paper/Paper';
+import { InvoiceTwin } from '@/components/Paper/InvoiceTwin';
+import { useInvoiceTwins } from '@/hooks/useTwins';
 import { useVendors } from '@/hooks/useVendors';
 import { type InvoiceLine, lay, matchInvoice, readPo, type ReadPo } from '@/lib/po/readPo';
 import { useEffect } from 'react';
@@ -45,6 +48,9 @@ export const NonPOGRNForm = () => {
   // From the vendor's invoice or challan: vendor, number and every line whose part is recognised.
   const { vendors } = useVendors(), [file, setFile] = useState<File>(), [read, setRead] = useState<ReadPo | null>(null), [rest, setRest] = useState<InvoiceLine[]>([]), [said, setSaid] = useState<Record<string, InvoiceLine & { sure: boolean }>>({});
   const { busy, doc, problem } = usePaper(file, (d) => setRead(readPo(d.pages.map((p) => p.words), d.scan, 'invoice')));
+  const [again, setAgain] = useState(false), { data: twins = [] } = useInvoiceTwins(vendorId, invoiceNumber);
+  const stack = usePaperStack((f) => { setRead(null); setItems([]); setRest([]); setSaid({}); setVendorId(''); setInvoiceNumber(''); setAgain(false); setFile(f); });
+  useHanded('invoice-no-po', (f) => stack.choose(f, false));
   useEffect(() => {
     if (!read || !rawMaterials.length || !vendors.length) return;
     if (read.number) setInvoiceNumber(read.number);
@@ -119,6 +125,11 @@ export const NonPOGRNForm = () => {
       return;
     }
 
+    if (twins.length && !again) {
+      toast({ title: "This invoice is received already", description: `${twins[0].grn_number}. Tick that this is other material if it is meant.`, variant: "destructive" });
+      return;
+    }
+
     if (items.length === 0) {
       toast({
         title: "No Items",
@@ -165,7 +176,8 @@ export const NonPOGRNForm = () => {
         setVendorId('');
         setInvoiceNumber('');
         setReceivedDate(new Date().toISOString().split('T')[0]);
-        setItems([]); setFile(undefined); setRead(null); setRest([]); setSaid({});
+        setItems([]); setRead(null); setRest([]); setSaid({}); setAgain(false);
+        if (stack.waiting.length) stack.next(); else stack.stop();
         setNewItem({
           part_id: '',
           expected_quantity: 0,
@@ -217,10 +229,12 @@ export const NonPOGRNForm = () => {
       <CardContent className={file ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]" : undefined}>
         {file && <PaperPicture file={file} doc={doc} busy={busy} problem={problem} what="invoice" />}
         <div className="min-w-0 space-y-6">
+        <StackBar stack={stack} what="Invoice" />
         <div className="space-y-1.5 rounded-lg border border-dashed p-3">
-          <div className="flex flex-wrap items-center gap-3"><PaperButton size="default" label={file ? "Another file" : "Fill from the invoice"} name="Invoice of the vendor" onFile={(f) => { setRead(null); setItems([]); setRest([]); setSaid({}); setFile(f); }} />{!file && <span className="text-sm text-muted-foreground">PDF or photo of the vendor's invoice or challan. You check it and save.</span>}</div>
+          <div className="flex flex-wrap items-center gap-3"><PaperButton size="default" label={stack.total > 1 ? "Add files" : file ? "Another file" : "Fill from invoices"} name="Invoice of the vendor" onFiles={(f) => stack.choose(f, stack.total > 1)} />{!file && <span className="text-sm text-muted-foreground">PDF or photo of the vendor's invoice or challan, one or many at once. You check each and save.</span>}</div>
           {read && !busy && <>{!read.lines.length && <Note>No lines could be read on this paper. Type them in beside the picture.</Note>}{doc?.scan && read.lines.length > 0 && <Note>This is a scan or photo. Compare every number with the paper before you save.</Note>}{!vendorId && <Note>The vendor could not be read. Choose the vendor.</Note>}{!read.number && <Note>The invoice number was not found. Type it in.</Note>}{rest.map((l, i) => <Note key={i}>Choose the part for: {l.text}{l.quantity !== null && `, ${l.quantity.toLocaleString("en-IN")}`}</Note>)}</>}
         </div>
+        <InvoiceTwin vendor={vendorId} invoice={invoiceNumber} again={again} onAgain={setAgain} />
         {/* Basic Information */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-2">

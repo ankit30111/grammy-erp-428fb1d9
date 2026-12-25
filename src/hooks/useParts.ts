@@ -62,7 +62,7 @@ export interface PartInput {
   purchase_factor?: number;
 }
 
-const uploadDoc = async (folder: string, file: File, prefix?: string) => {
+export const uploadDoc = async (folder: string, file: File, prefix?: string) => {
   const fileName = `${folder}/${prefix ? `${prefix}_` : ""}${Date.now()}_${file.name}`;
   const { error } = await supabase.storage
     .from("raw-material-documents")

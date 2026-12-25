@@ -184,7 +184,7 @@ export const CreatePartDialog = ({ open, onOpenChange, forProduct, onCreated }: 
   // both the category and the brand are chosen.
   const chooseCategory = async (prefix: string, brandLetter = brand) => {
     // A wire is compared with the wires that exist before it gets a code.
-    if (prefix === "Y") { onOpenChange(false); toast.info("New wires are made in the Wire Maker. It shows the close ones first."); navigate("/rnd?tab=wires"); return; }
+    if (prefix === "Y") { onOpenChange(false); navigate("/rnd?tab=wires&new=1"); return; }
     setCategoryPrefix(prefix);
     setPartCode("");
     if (isFinished) return;

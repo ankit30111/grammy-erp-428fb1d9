@@ -9,7 +9,8 @@ import { Field, Option, SearchPick } from "@/components/Plans/fields";
 import { CustomerPo, useCustomerPos, useSaveCustomerPo } from "@/hooks/useCustomerPos";
 import { useAddCustomer, useCustomers } from "@/hooks/useCustomers";
 import { useAuth } from "@/contexts/AuthContext";
-import { today } from "@/hooks/usePlans";
+import { dmy, today } from "@/hooks/usePlans";
+import { docKey, useCustomerPoTwins } from "@/hooks/useTwins";
 import { useFinishedGoodParts } from "@/hooks/useProducts";
 import { useSafeClose } from "@/hooks/useSafeClose";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,7 +23,10 @@ interface Row { key: number; part_id: string; quantity: string; due_on: string; 
 
 
 /** Log a confirmed PO, by hand or from its file, or change one that is logged. */
-export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: CustomerPo; preset?: Preset; file?: File; onClose: () => void }) {
+/** One of many files that were uploaded together (CustomerPoStack): the form without its window, telling how far it is. */
+export interface InStack { shown: boolean; say: (s: StackState) => void; onSaved: () => void; onSkip: () => void }
+export interface StackState { reading: boolean; ok: boolean; /** Read without a doubt: may be saved together with the others. */ clear: boolean; twin: boolean; number: string; customer: string; customerName: string; about: string; submit: () => Promise<unknown> }
+export function CustomerPoForm({ po, preset, file: first, onClose, stack }: { po?: CustomerPo; preset?: Preset; file?: File; onClose: () => void; stack?: InStack }) {
   const save = useSaveCustomerPo(), { data: customers = [] } = useCustomers(), { data: products = [], isSuccess: haveProducts } = useFinishedGoodParts(), { data: logged = [], isSuccess: haveLogged } = useCustomerPos();
   const [f, setF] = useState({ customer: po?.customer_id ?? preset?.customer_id ?? "", number: po?.po_number ?? "", date: po?.po_date ?? today(), notes: po?.notes ?? "" });
   const [rows, setRows] = useState<Row[]>(() => (po ? po.lines.map((l, i) => ({ key: i, part_id: l.part_id, quantity: String(l.quantity), due_on: l.due_on, item: l.customer_item ?? undefined })) : [{ key: 0, part_id: preset?.part_id ?? "", quantity: preset?.quantity ? String(preset.quantity) : "", due_on: preset?.due_on ?? "" }]));
@@ -64,16 +68,18 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
   }, [read, learned, byCode, products, haveProducts, haveLogged, codes, isFetched]);
 
   const options = useMemo(() => { const all = new Map<string, string>(); for (const p of products as KnownPart[]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of [...byCode, ...boards]) all.set(p.id, `${p.part_code} ${p.name.trim()}`); for (const p of logged) if (p.customer_id === f.customer || p.id === po?.id) for (const l of p.lines) if (l.parts && !all.has(l.part_id)) all.set(l.part_id, `${l.parts.part_code} ${l.parts.name.trim()}`); return [...all] as Option[]; }, [products, byCode, boards, logged, f.customer, po]);
-  const twin = logged.find((p) => p.id !== po?.id && p.customer_id === f.customer && f.number.trim() && p.po_number.toUpperCase() === f.number.trim().toUpperCase());
+  const twin = logged.find((p) => p.id !== po?.id && p.customer_id === f.customer && f.number.trim() && docKey(p.po_number) === docKey(f.number));
   const filled = rows.filter((r) => r.part_id || r.quantity || r.item), ok = !!f.customer && !!f.number.trim() && !!f.date && !twin && !busy && filled.length > 0 && filled.every((r) => r.part_id && +r.quantity > 0 && r.due_on);
-  const submit = () => save.mutate({ id: po?.id, customer_id: f.customer, po_number: f.number, po_date: f.date, notes: f.notes, file, gstin: read?.gstins.length === 1 ? read.gstins[0] : undefined, lines: filled.map((r) => ({ part_id: r.part_id, quantity: +r.quantity, due_on: r.due_on, customer_item: r.item })) }, { onSuccess: onClose });
+  const like = useCustomerPoTwins(f.customer, ok ? filled.map((r) => ({ part_id: r.part_id, quantity: +r.quantity, due_on: r.due_on })) : [], po?.id).data?.[0];
+  const what = () => ({ id: po?.id, customer_id: f.customer, po_number: f.number, po_date: f.date, notes: f.notes, file, gstin: read?.gstins.length === 1 ? read.gstins[0] : undefined, lines: filled.map((r) => ({ part_id: r.part_id, quantity: +r.quantity, due_on: r.due_on, customer_item: r.item })) }), submit = () => save.mutate(what(), { onSuccess: stack ? stack.onSaved : onClose });
   const choose = (x?: File | null) => { if (!x) return; const p = docFileProblem(x); if (p) toast.error(p); else { setRead(null); setFile(x); } };
   const empty = !!read && !read.number && !read.lines.length;
+  const doubt = !read || !!doc?.scan || !!problem || !!read.notes.length || !!like || !read.number || !read.date || filled.some((r) => r.unsure || !!r.warn?.length);
+  const state: StackState = { reading: !!busy || (!read && !problem), ok, clear: ok && !doubt, twin: !!twin, number: f.number.trim(), customer: f.customer, customerName: (customers as any[]).find((c) => c.id === f.customer)?.name ?? "", about: `${filled.filter((r) => r.part_id).length} of ${filled.length} products, ${filled.reduce((n, r) => n + (+r.quantity || 0), 0).toLocaleString("en-IN")} pcs`, submit: () => save.mutateAsync(what()) };
+  const told = JSON.stringify(state) + save.isPending;
+  useEffect(() => { stack?.say(state); }, [told]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
-    <Dialog open onOpenChange={(o) => !o && close()}><DialogContent className={cn("max-h-[94vh] overflow-y-auto", file ? "max-w-6xl" : "max-w-3xl")}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); choose(e.dataTransfer.files[0]); } }}>
-      <DialogHeader><DialogTitle>{po ? `Change PO ${po.po_number}` : "Log a customer PO"}</DialogTitle><DialogDescription>{read && !empty ? "Filled from the file. Compare it with the PO, then save." : "A confirmed order. It is shown next to the projection for the same product and month."}</DialogDescription></DialogHeader>
+  const body = (
       <div className={cn("grid gap-4", file && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]")}>
         {file && <PaperPicture file={file} doc={doc} busy={busy} problem={problem} what="PO" />}
         <form className="min-w-0 space-y-4" onSubmit={(e) => { e.preventDefault(); if (ok && !save.isPending) submit(); }}>
@@ -95,7 +101,7 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
                 : <div className="flex items-end gap-2"><Field className="flex-1" label="Name of the new customer" value={fresh} autoFocus onChange={(e) => setFresh(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (fresh.trim().length > 2) addCustomer(); } }} /><Button type="button" disabled={fresh.trim().length < 3 || add.isPending} onClick={addCustomer}>Add</Button><Button type="button" variant="ghost" onClick={() => setFresh(null)}>Cancel</Button></div>)}
             </div>
             <div className="space-y-1"><Field label="PO number" value={f.number} onChange={(e) => set({ number: e.target.value })} />
-              {twin ? <Note className="text-destructive">This PO is already logged.</Note> : read && !empty && !read.number && <Note>Not found on the PO</Note>}</div>
+              {twin ? <Note className="text-destructive">{twin.po_number} of {dmy(twin.po_date)} is logged already. It cannot be entered twice.</Note> : read && !empty && !read.number && <Note>Not found on the PO</Note>}</div>
             <div className="space-y-1"><Field label="PO date" type="date" max={today()} value={f.date} onChange={(e) => set({ date: e.target.value })} />{read && !empty && !read.date && <Note>Not found on the PO, today is filled in</Note>}</div>
           </div>
           <div className="space-y-2">
@@ -119,13 +125,21 @@ export function CustomerPoForm({ po, preset, file: first, onClose }: { po?: Cust
             {read && !empty && !read.lines.length && <Note>The products could not be read. Type them in beside the PO.</Note>}
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" onClick={() => setRows([...rows, { key: Date.now(), part_id: "", quantity: "", due_on: rows[rows.length - 1]?.due_on ?? "" }])}><Plus className="h-4 w-4" /> Add product</Button>
-              <PaperButton label={file || po?.file_path ? "Another file" : isNew ? "Fill from the PO file" : "Attach the PO"} name="PO file" onFile={(x) => { setRead(null); setFile(x); }} />
+              <PaperButton label={file || po?.file_path ? "Another file" : isNew ? "Fill from the PO file" : "Attach the PO"} name="PO file" onFiles={([x]) => { setRead(null); setFile(x); }} />
             </div>
           </div>
+          {like && !twin && <div role="alert" className="rounded-md border border-warning/40 bg-warning-wash px-3 py-2"><Note>{like.po_number} of {dmy(like.po_date)} has the same products, quantities and dates. Save this one only if it is a second order.</Note></div>}
           <Field label="Note" value={f.notes} onChange={(e) => set({ notes: e.target.value })} />
-          <DialogFooter sticky className="gap-2"><Button type="button" variant="outline" onClick={close}>Cancel</Button><Button type="submit" disabled={!ok || save.isPending}>{save.isPending ? "Saving…" : "Save PO"}</Button></DialogFooter>
+          <DialogFooter sticky className="gap-2"><Button type="button" variant="outline" onClick={stack ? stack.onSkip : close}>{stack ? "Leave out" : "Cancel"}</Button><Button type="submit" disabled={!ok || save.isPending}>{save.isPending ? "Saving…" : stack ? "Save and next" : "Save PO"}</Button></DialogFooter>
         </form>
       </div>
+  );
+  if (stack) return <div hidden={!stack.shown}>{body}</div>;
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}><DialogContent className={cn("max-h-[94vh] overflow-y-auto", file ? "max-w-6xl" : "max-w-3xl")}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); choose(e.dataTransfer.files[0]); } }}>
+      <DialogHeader><DialogTitle>{po ? `Change PO ${po.po_number}` : "Log a customer PO"}</DialogTitle><DialogDescription>{read && !empty ? "Filled from the file. Compare it with the PO, then save." : "A confirmed order. It is shown next to the projection for the same product and month."}</DialogDescription></DialogHeader>
+      {body}
     </DialogContent></Dialog>
   );
 }

@@ -155,7 +155,7 @@ export const useClosePlan = () => useChange<{ id: string; made: number; pos: str
 export const useReopenPlan = () => useChange<string, void>((id) => call("plan_reopen", { p_plan: id }), ["customer-pos"]);
 /** Which plan builds a product of a customer's PO. No quantity: what no other plan builds yet. 0: take the link away. */
 export const useLinkPo = () => useChange<{ po: string; part: string; plan: string; quantity?: number }, void>((x) => call("customer_po_plan_set", { p_po: x.po, p_part: x.part, p_plan: x.plan, p_quantity: x.quantity ?? null }), ["customer-pos"]);
-export interface NewPo { vendor_id: string; plan_id: string | null; delivery_date: string | null; notes: string | null; is_import: boolean; currency: string; origin_country: string | null; loading_date: string | null; items: { part_id: string; quantity: number; unit_price: number }[] }
+export interface NewPo { vendor_id: string; plan_id: string | null; delivery_date: string | null; notes: string | null; is_import: boolean; currency: string; origin_country: string | null; loading_date: string | null; again?: boolean; items: { part_id: string; quantity: number; unit_price: number }[] }
 export const useCreatePlanPos = () => useChange<NewPo[], string[]>((orders, plantId) => call("plan_create_pos", { p_plant: plantId, p_orders: orders }));
 export const useSetPoLine = () => useChange<{ id: string; plan_id?: string | null; close?: boolean }, void>((x) => call("po_line_set", { p_item: x.id, p_plan: x.plan_id ?? null, p_link: x.plan_id !== undefined, p_close: !!x.close }));
 export type EntryKind = "REJECTED" | "CONSUMED" | "SPARE_IN" | "SPARE_OUT";

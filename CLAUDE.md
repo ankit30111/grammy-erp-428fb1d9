@@ -18,7 +18,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | All purchase orders: sort, by plan or container | `/purchase?tab=purchase-orders` (`PurchaseOrderRegister.tsx`) | Plans link to it with `plan=` |
 | One purchase order: approve, reject, change, PDF, remind, close short | `PurchaseOrderWindow.tsx` | Opened by Approvals and by Purchase |
 | A container's number and dates | `/container-tracking` | A linked plan follows by trigger |
-| A wire (Y code): new, use an old one, replace one | `/rnd?tab=wires` (`Wires/WireMaker.tsx`). The database compares (`wire_match`) and a person decides | Choosing category Y in the new-part form leads there. A longer length and a replacement are ECNs |
+| A wire (Y code): new, use an old one, replace one | `/rnd?tab=wires` (`Wires/WiresTab.tsx`; new and edit in `WireWindow.tsx`, spec sheets from Excel, PDF or photo in `WireUpload.tsx`, read by `lib/wireSheet.ts`). The database compares (`wire_match`) and a person decides | Choosing category Y in the new-part form leads there. Missing details are filled in directly (`wire_save_details`); a longer length and a replacement are ECNs |
 | What is inside a wire set (C code) | `/rnd?tab=wires&view=sets` (`Wires/WireSets.tsx`) | PO, PDF, Excel, GRN and IQC show it with `PoWireLines`, from the copy saved when the PO was approved |
 | Software of a product, per IC | R&D, the model's Versions & brands (`PLM/Software.tsx`) | Finished goods and the production voucher show and download it (`Parts/ModelSoftware.tsx`) |
 | ICs, chipsets, and the PC tools that load software | `/rnd/ics`, tabs Components and Software tools | "ICs used" on a product picks from it |
@@ -33,6 +33,9 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | CRS of a product | R&D, the product's CRS tab (`PLM/CrsTab.tsx`) | The Claude connector fills the same fields (`get_crs`, `fill_crs`). After a change to `crsFields.json` copy it to `supabase/functions/erp-mcp` and run `node scripts/check-connector.mjs` |
 | A new customer or vendor | Their own page (Customers, Vendors) | Only administrators may also add one from inside another form (the customer PO has it). Everybody else is sent to the page |
 | Filling a form from a printed sheet (PDF or photo) | `components/Paper/Paper.tsx` with `readPo.ts` | Used by the customer PO, both GRN forms (vendor's invoice) and Receive complaint (return challan). A form that is typed from paper gets the same: read, show beside the picture, the person saves |
+| Dropping, pasting or uploading any file | `components/Intake/Intake.tsx`, everywhere | It reads the file, says what it is (`lib/intake/what.ts`, rules only) and hands it to the page that works with it (`useHanded`). A new kind of file: a rule, a line in `WORK`, `useHanded` on its page. Then run `node scripts/check-intake.mjs` |
+| Is this entered already? | `useTwins.ts` with `po_twins`, `customer_po_twins`, `invoice_twins`, `wire_match` | A form that can be filled twice from the same paper asks one of these |
+| Many files at once | `usePaperStack` (one form after the other), `CustomerPoStack`, `BulkFiles` (files of parts), `WireUpload` | Every file input that fills a form is `multiple` |
 | Finding anything | The search box (Ctrl K): `search_everything()`, `search_files()` and `src/components/Search/places.tsx` | |
 
 ## Screens
