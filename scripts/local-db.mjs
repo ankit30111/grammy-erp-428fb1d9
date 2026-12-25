@@ -331,6 +331,15 @@ const spots = await q("SELECT c.table_name t, c.column_name c FROM information_s
   ok((await val("SELECT doc_key('GE/PO-2701-59') = doc_key('ge po 2701 59')")) === true, "one number, however it is written");
 }
 
+// ── today, and prices that went up ──
+{
+  const J = JSON.stringify, o = (await q("SELECT o.id, i.part_id, i.unit_price, o.currency, p.part_code FROM purchase_orders o JOIN purchase_order_items i ON i.purchase_order_id = o.id JOIN parts p ON p.id = i.part_id WHERE o.status IN ('APPROVED','PARTIALLY_RECEIVED','RECEIVED') AND i.unit_price > 0 ORDER BY o.po_date DESC, o.created_at DESC LIMIT 1"))[0];
+  if (o) { const at = async (f) => as("sam", () => q("SELECT * FROM price_rises($1)", [J([{ part_id: o.part_id, price: +o.unit_price * f, currency: o.currency }])]));
+    const up = await at(1.1), same = await at(1), down = await at(0.9); ok(up.length === 1 && +up[0].percent === 10 && !same.length && !down.length, "a price 10 % above the last order is said, the same or a lower one is not"); } else ok(false, "no priced order to compare with");
+  const board = await as("sam", () => q("SELECT * FROM today_board()")); ok(board.every((b) => ["LATE", "SHORT", "COMING"].includes(b.kind) && b.link.startsWith("/")), `the day at a glance: ${board.length} lines`);
+  for (const f of ["price_rises(jsonb,uuid)", "po_price_rises(uuid[])", "today_board()"]) ok(await val("SELECT NOT has_function_privilege('anon',$1,'EXECUTE')", ["public." + f]), `nobody without a login can call ${f.split("(")[0]}`);
+}
+
 // ── ask the ERP ──
 const { build } = await import("esbuild"), mod = async (f) => import(`data:text/javascript;base64,${Buffer.from((await build({ entryPoints: [f], bundle: true, write: false, format: "esm" })).outputFiles[0].text).toString("base64")}`);
 const { LIBRARY } = await mod("src/lib/ask/library.ts"), { read, ready } = await mod("src/lib/ask/understand.ts"), askErp = (who, sql) => as(who, () => val("SELECT ask_erp($1)", [sql]));
