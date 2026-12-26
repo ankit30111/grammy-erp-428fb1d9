@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 
 const BIN = "Deleted";
 /** The folders in the order in which they are looked for most. A new kind of file still shows, at the end. */
-const ORDER = ["Software", "PC tools", "Work instructions", "Specification sheets", "Checklists", "Part photos", "IC datasheets", "Customer POs", "Invoices to customers", "IQC reports", "RCA and CAPA", "R&D documents", "Vendor documents", "Customer documents", "Training", "Employee photos", "DASH documents", "Templates", "Old product documents", "Other files"];
+const ORDER = ["Software", "PC tools", "Work instructions", "Specification sheets", "Checklists", "Part photos", "IC datasheets", "Customer POs", "Invoices to customers", "Delivery notes", "IQC reports", "RCA and CAPA", "R&D documents", "Vendor documents", "Customer documents", "Training", "Employee photos", "DASH documents", "Templates", "Old product documents", "Other files"];
 const ICONS: Record<string, typeof FileText> = { Software: Cpu, "PC tools": Wrench, "Work instructions": BookOpen, Checklists: ClipboardCheck, "Part photos": Image, "Employee photos": User, "IQC reports": PackageCheck, "IC datasheets": Cpu, Training: BookOpen };
 const iconOf = (f: ErpFile) => ICONS[f.folder] ?? (canShow(f) === "image" ? Image : FileText);
 const size = (n: number | null) => (n === null ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);

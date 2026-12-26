@@ -146,9 +146,11 @@ const withTax = (a: number, b: number) => [1, 1.05, 1.12, 1.18, 1.28, 1.4].some(
 
 /** A vendor's invoice or delivery challan: the same table, other labels for its number and date. */
 const INVOICE_LABELS = [/\b(?:tax\s*)?inv(?:oice)?\s*(?:no|num(?:ber)?|#)\b\.?/i, /\b(?:delivery\s*)?(?:challan|dc|d\.c\.)\s*(?:no|num(?:ber)?|#)\b\.?/i, /\bbill\s*(?:no|num(?:ber)?|#)\b\.?/i, /\b(?:document|doc)\s*(?:no|num(?:ber)?)\b\.?/i, /\bvoucher\s*no\b\.?/i];
+/** Our delivery note, packing list or challan. On some of them the number is called "Invoice No". */
+const NOTE_LABELS = [/\b(?:delivery\s*note|packing\s*(?:list|slip)|gate\s*pass)\s*(?:no|num(?:ber)?|#)\b\.?/i, INVOICE_LABELS[1], /\bd\.?\s?n\.?\s*(?:no|#)\b\.?/i, INVOICE_LABELS[3], INVOICE_LABELS[0], INVOICE_LABELS[4]];
 const INVOICE_DATES = [/\b(?:inv(?:oice)?|challan|bill|document|doc)\s*(?:date|dt)(?![a-z])\.?/i, /^dated?(?![a-z])/i, /\bdt(?![a-z])\.?/i, /\bdated(?![a-z])/i];
 
-export function readPo(pages: Word[][], scan = false, kind: "po" | "invoice" = "po"): ReadPo {
+export function readPo(pages: Word[][], scan = false, kind: "po" | "invoice" | "note" = "po"): ReadPo {
   const out: ReadPo = { number: "", date: "", delivery: "", buyers: [], billed: [], gstins: [], lines: [], total: null, notes: [], words: "" };
   const all = pages.map((p) => toRows(scan ? straighten(p) : p, scan)), skip = new Set<Row>(); out.words = all.flat().map(textOf).join("\n");
 
@@ -184,8 +186,8 @@ export function readPo(pages: Word[][], scan = false, kind: "po" | "invoice" = "
 
   // the head of the PO
   const pick = (labels: RegExp[], take: (s: string) => string) => { for (const l of labels) for (const p of all) { const v = valueFor(p, l, take, skip); if (v) return v; } return ""; };
-  out.number = pick(kind === "invoice" ? INVOICE_LABELS : NUMBER_LABELS, takeNumber);
-  out.date = pick(kind === "invoice" ? INVOICE_DATES : DATE_LABELS, findDate);
+  out.number = pick(kind === "note" ? NOTE_LABELS : kind === "invoice" ? INVOICE_LABELS : NUMBER_LABELS, takeNumber);
+  out.date = pick(kind !== "po" ? INVOICE_DATES : DATE_LABELS, findDate);
   out.delivery = pick([DELIVERY, DELIVERY_ANY], findDate);
 
   // who sent it: everything that is not under "Supplier" or "Vendor"
