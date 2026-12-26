@@ -371,7 +371,7 @@ const spots = await q("SELECT c.table_name t, c.column_name c FROM information_s
 // ── the invoice of a dispatch as a file ──
 {
   const J = JSON.stringify, cu = await val("SELECT id FROM customers WHERE customer_code = 'C-91'"), BD = await val("SELECT id FROM parts WHERE part_code = 'E-991'"), store = async (n) => val("INSERT INTO storage.objects (bucket_id, name) VALUES ('dispatch-invoices',$1) RETURNING id", [n]);
-  const row = (id) => one("SELECT invoice_number, invoice_date::text AS day, vehicle_number, invoice_path FROM dispatch_orders WHERE id = $1", [id]), sql = ["20261229090000_dispatch_invoice_file.sql", "20261229100000_dispatch_delivery_note.sql"].map((f) => fs.readFileSync(MIGRATIONS + f, "utf8")).join("\n");
+  const row = (id) => one("SELECT invoice_number, invoice_date::text AS day, vehicle_number, invoice_path FROM dispatch_orders WHERE id = $1", [id]), sql = ["20261229090000_dispatch_invoice_file.sql", "20261229100000_dispatch_delivery_note.sql"].map((f) => fs.readFileSync(MIGRATIONS + f, "utf8")).join("\n").replace("VIEW public.erp_files WITH", (await val("SELECT to_regclass('public.erp_files_stored') IS NULL")) ? "VIEW public.erp_files WITH" : "VIEW public.erp_files_stored WITH");
   await db.exec("BEGIN;\n" + sql + "\n;COMMIT;"); await db.exec("RESET ROLE; SET search_path = public, extensions");
   ok((await val("SELECT count(*)::int FROM pg_proc WHERE proname IN ('dispatch_save','dispatch_details') AND pronamespace = 'public'::regnamespace")) === 2, "run twice: still one version of each function, so nothing is ambiguous");
   // exactly what the website sends that is live now

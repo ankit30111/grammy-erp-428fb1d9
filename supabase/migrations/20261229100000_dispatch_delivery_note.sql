@@ -1,5 +1,5 @@
 -- The delivery note a dispatch is entered from: its number, and its file kept with the dispatch. Both optional.
--- Only adds. Needs 20261229090000_dispatch_invoice_file.sql before it, and comes before 20270103090000_files_like_a_drive.sql. Run it as a whole.
+-- Only adds. Needs 20261229090000_dispatch_invoice_file.sql before it. Run it as a whole.
 ALTER TABLE public.dispatch_orders ADD COLUMN IF NOT EXISTS delivery_note_number text, ADD COLUMN IF NOT EXISTS delivery_note_path text;
 COMMENT ON COLUMN public.dispatch_orders.delivery_note_number IS 'Number of our delivery note, packing list or challan for this dispatch.';
 COMMENT ON COLUMN public.dispatch_orders.delivery_note_path IS 'The delivery note this dispatch was entered from, in the storage bucket dispatch-notes.';
@@ -106,7 +106,9 @@ LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
          ('employee_training','answer_sheet_path'), ('training_sessions','attendance_path'), ('training_modules','video_url')
 $$;
 
-CREATE OR REPLACE VIEW public.erp_files WITH (security_invoker = true) AS
+-- 20270103090000_files_like_a_drive.sql calls this list erp_files_stored: then it is changed there.
+DO $do$ BEGIN EXECUTE format($view$
+CREATE OR REPLACE VIEW public.%I WITH (security_invoker = true) AS
 WITH o AS MATERIALIZED (  -- every store is read once: its access rule is asked for every file
   SELECT s.id, s.bucket_id AS b, s.name AS path, s.created_at, (s.metadata->>'size')::bigint AS size,
          split_part(s.name, '/', 1) AS top, split_part(s.name, '/', 2) AS second, f.base,
@@ -151,18 +153,18 @@ WITH o AS MATERIALIZED (  -- every store is read once: its access rule is asked 
     FROM o LEFT JOIN software s ON s.path = o.path LEFT JOIN pa ON pa.id = coalesce(s.part_id, s.model_id)
    WHERE o.b = 'software-releases'
   UNION ALL  -- RCA and CAPA of a complaint, a vendor or a raised inspection
-  SELECT o.id, 'RCA and CAPA', CASE WHEN o.base ILIKE 'rca%' THEN 'RCA' ELSE 'CAPA' END, CASE WHEN c.id IS NOT NULL THEN 'complaint' WHEN pa.id IS NOT NULL THEN 'part' END, coalesce(c.id, pa.id),
+  SELECT o.id, 'RCA and CAPA', CASE WHEN o.base ILIKE 'rca%%' THEN 'RCA' ELSE 'CAPA' END, CASE WHEN c.id IS NOT NULL THEN 'complaint' WHEN pa.id IS NOT NULL THEN 'part' END, coalesce(c.id, pa.id),
          coalesce(c.complaint_number, pa.part_code, CASE WHEN o.top = 'complaints' THEN o.second END), pa.name, NULL, NULL, NULL
     FROM o LEFT JOIN public.customer_complaints c ON o.top = 'complaints' AND c.complaint_number = o.second
     LEFT JOIN public.iqc_flags f ON f.capa_path = o.path LEFT JOIN pa ON pa.id = f.part_id
-   WHERE o.b = 'capa-documents' OR (o.b = 'iqc-reports' AND o.base NOT LIKE 'iqc-report%')
+   WHERE o.b = 'capa-documents' OR (o.b = 'iqc-reports' AND o.base NOT LIKE 'iqc-report%%')
   UNION ALL  -- IQC report of a received part
   SELECT o.id, 'IQC reports', 'IQC report', CASE WHEN g.id IS NOT NULL THEN 'grn' END, g.id, coalesce(g.grn_number, substring(o.base from '^iqc-report-(.+)-[0-9a-f]{8}-[0-9a-f]{4}-')),
          concat_ws(' ', pa.part_code, pa.name), CASE WHEN g.id IS NULL THEN 'GRN no longer here' END, NULL, NULL
     FROM o LEFT JOIN public.grn_items gi ON gi.id = o.uid LEFT JOIN public.grn g ON g.id = gi.grn_id LEFT JOIN pa ON pa.id = gi.part_id
-   WHERE o.b = 'iqc-reports' AND o.base LIKE 'iqc-report%'
+   WHERE o.b = 'iqc-reports' AND o.base LIKE 'iqc-report%%'
   UNION ALL
-  SELECT o.id, CASE o.b WHEN 'vendor-documents' THEN 'Vendor documents' ELSE 'Customer documents' END, coalesce(c.what, CASE WHEN o.base ILIKE 'gst%' THEN 'GST certificate' WHEN o.base ILIKE 'msme%' THEN 'MSME certificate' ELSE 'Document' END),
+  SELECT o.id, CASE o.b WHEN 'vendor-documents' THEN 'Vendor documents' ELSE 'Customer documents' END, coalesce(c.what, CASE WHEN o.base ILIKE 'gst%%' THEN 'GST certificate' WHEN o.base ILIKE 'msme%%' THEN 'MSME certificate' ELSE 'Document' END),
          c.kind, c.id, c.code, c.name, CASE WHEN c.id IS NULL THEN CASE o.b WHEN 'vendor-documents' THEN 'Not on any vendor' ELSE 'Not on any customer' END END, NULL, NULL
     FROM o LEFT JOIN public.certificate_files() c ON c.path = o.path
    WHERE o.b IN ('vendor-documents', 'customer-documents')
@@ -202,7 +204,7 @@ WITH o AS MATERIALIZED (  -- every store is read once: its access rule is asked 
     FROM o LEFT JOIN public.employees e ON e.employee_code = o.top
    WHERE o.b = 'employee-photos'
   UNION ALL
-  SELECT o.id, CASE WHEN o.b = 'product-documents' THEN 'Old product documents' WHEN o.b LIKE 'dash%' THEN 'DASH documents' ELSE 'Other files' END, 'Document', NULL, NULL, NULL, NULL, NULL,
+  SELECT o.id, CASE WHEN o.b = 'product-documents' THEN 'Old product documents' WHEN o.b LIKE 'dash%%' THEN 'DASH documents' ELSE 'Other files' END, 'Document', NULL, NULL, NULL, NULL, NULL,
          regexp_replace(o.base, '(_url)?_[0-9]{13}', ''), NULL
     FROM o
    WHERE o.b NOT IN ('raw-material-documents', 'software-releases', 'capa-documents', 'iqc-reports', 'vendor-documents', 'customer-documents', 'customer-pos', 'dispatch-invoices', 'dispatch-notes', 'npd-specifications', 'ic-datasheets', 'training-materials', 'employee-photos')
@@ -223,6 +225,7 @@ SELECT f.id, 'Work instructions', CASE f.kind WHEN 'WORK_INSTRUCTION' THEN 'Work
        CASE WHEN pa.source_type = 'MODEL' THEN 'model' ELSE 'part' END, pa.id,
        CASE WHEN EXISTS (SELECT 1 FROM public.part_work_files n WHERE n.kind = f.kind AND n.created_at > f.created_at
                           AND n.part_id IN (f.part_id, (SELECT m.model_id FROM public.parts m WHERE m.id = f.part_id))) THEN 'Older copy' END, 'work-files', f.paths, f.sha256, f.file_size, f.created_at
-  FROM public.part_work_files f JOIN pa ON pa.id = f.part_id;
+  FROM public.part_work_files f JOIN pa ON pa.id = f.part_id
+$view$, CASE WHEN to_regclass('public.erp_files_stored') IS NULL THEN 'erp_files' ELSE 'erp_files_stored' END); END $do$;
 
 NOTIFY pgrst, 'reload schema';
