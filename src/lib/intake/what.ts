@@ -1,5 +1,6 @@
 import { matchCustomer, readPo, type KnownCustomer, type ReadPo, type Word } from "@/lib/po/readPo";
 import { pageGrid } from "@/lib/intake/grid";
+import { itemsOf } from "@/lib/intake/items";
 import { readPasted } from "@/lib/intake/pasted";
 import { readWireSheet, sheetGrid } from "@/lib/wireSheet";
 
@@ -33,7 +34,7 @@ export function recognise(name: string, content: Content, known: Known): Guess {
   if (wires) return out("wire-sheet", true, `It has ${wires} wires with connectors, sequence and colours`, { wires });
 
   // a packing list of ours: codes with boxes x pieces
-  const listed = /tax\s*invoice/i.test(text) ? [] : readPasted(content.rows ?? content.pages.flatMap(pageGrid)).filter((r) => r.code && r.quantity !== null), packed = listed.some((r) => r.packing) ? listed : [];
+  const listed = /tax\s*invoice/i.test(text) ? [] : readPasted(content.rows ?? content.pages.flatMap((p) => itemsOf(p)?.rows ?? pageGrid(p))).filter((r) => r.code && r.quantity !== null), packed = listed.some((r) => r.packing) ? listed : [];
   if (packed.length) return { ...out("dispatch-rows", true, `It has ${packed.length} product${packed.length === 1 ? "" : "s"} with boxes and pieces`), codes: packed.slice(0, 5).map((r) => r.code) };
   if (content.rows) { const rows = readPasted(content.rows).filter((r) => r.code && r.quantity !== null); if (rows.length) return out("part-rows", true, `It has ${rows.length} part code${rows.length === 1 ? "" : "s"} with quantities`); }
 
