@@ -97,8 +97,8 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
 
   if (!models.length) return null;
 
-  const th = "border-b border-border px-3 py-2.5 text-left group-title";
-  const num = "px-3 py-2 text-right tabular-nums";
+  const th = "border-b border-border px-2 py-2 text-left group-title first:px-3 last:pr-3";
+  const num = "px-2 py-1 text-right tabular-nums last:pr-3";
 
   const sum = (list?: CellItem[]) => (list ?? []).reduce((s, c) => s + c.quantity, 0);
   /** The grid without its total rows: two columns for each month, what is projected and what is confirmed. */
@@ -126,19 +126,24 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
                 <tr key={b.part.part_code} className={cn("border-b border-hairline", i === 0 && "border-t border-border")}>
                   {i === 0 && (
                     <td rowSpan={model.brands.length + (model.brands.length > 1 ? 1 : 0)}
-                      className="sticky left-0 z-10 border-r border-hairline bg-card px-3 py-2 align-top">
-                      <span className="block whitespace-nowrap font-mono text-sm font-semibold">{model.code}</span>
-                      {model.name && <span className="block whitespace-nowrap text-xs text-muted-foreground">{model.name}</span>}
+                      className="sticky left-0 z-10 border-r border-hairline bg-card px-3 py-1.5 align-top">
+                      {/* A battery's or board's name is long: it wraps, so that every month fits beside it. */}
+                      <div className="w-[7rem] sm:w-[9.5rem]">
+                        <span className="block whitespace-nowrap font-mono text-sm font-semibold">{model.code}</span>
+                        {model.name && <span className="line-clamp-2 break-words text-xs text-muted-foreground" title={model.name}>{model.name}</span>}
+                      </div>
                     </td>
                   )}
-                  <td className="px-3 py-2">
-                    <span className="block whitespace-nowrap font-medium">{model.group ? ["", "Sub-assembly", "Bought part"][model.group] : brandName(b.part.brand) || "No brand"}</span>
-                    <span className="block whitespace-nowrap text-xs text-muted-foreground" title={[...b.customers.values()].join(", ")}>
-                      {model.group ? [...b.customers.values()].join(", ") : <>{b.part.part_code} · {b.part.name}</>}
+                  <td className="px-2 py-1">
+                    <div className="w-[9rem] sm:w-[14.5rem]">
+                    <span className="block font-medium">{model.group ? ["", "Sub-assembly", "Bought part"][model.group] : brandName(b.part.brand) || "No brand"}</span>
+                    <span className="line-clamp-2 break-words text-xs text-muted-foreground" title={[...b.customers.values()].join(", ")}>
+                      {model.group ? [...b.customers.values()].join(", ") : <><span className="whitespace-nowrap">{b.part.part_code}</span> · {b.part.name}</>}
                     </span>
+                    </div>
                   </td>
                   {months.map((m) => (
-                    <td key={m} className="px-1 py-1 text-right align-middle tabular-nums">
+                    <td key={m} className="px-0 py-0.5 text-right align-middle tabular-nums">
                       <ProjectionCell part={{ id: b.part.id, code: b.part.part_code, name: b.part.name }} month={m} monthName={monthLabel(m)}
                         items={b.cells[m] ?? []} confirmed={b.po[m] ?? 0} pos={b.pos[m]} alone={model.group > 0} customers={[...b.customers].map(([id, name]): [string, string] => [id, name])}
                         canEdit={can.edit && !model.group} canLogPo={can.logPo && !model.group} canPlan={can.plan && model.group < 2}
@@ -154,9 +159,9 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
               ))}
               {model.brands.length > 1 && (
                 <tr className="border-b border-border bg-muted/30">
-                  <td className="px-3 py-1.5 group-title">{model.code} total</td>
-                  {months.map((m) => <td key={m} className={cn(num, "py-1.5 font-semibold")}>{fmt(model.cells[m] ?? 0)}</td>)}
-                  <td className={cn(num, "py-1.5 font-semibold")}>{fmt(model.total)}</td>
+                  <td className="px-2 py-1 group-title">{model.code} total</td>
+                  {months.map((m) => <td key={m} className={cn(num, "font-semibold")}>{fmt(model.cells[m] ?? 0)}</td>)}
+                  <td className={cn(num, "font-semibold")}>{fmt(model.total)}</td>
                 </tr>
               )}
             </Fragment>
@@ -165,7 +170,7 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
         <tfoot>
           <tr className="border-t-2 border-border bg-surface-2 font-semibold">
             <td className="sticky left-0 z-10 bg-surface-2 px-3 py-2">Total</td>
-            <td className="px-3 py-2 text-xs font-normal text-muted-foreground">{[["model", "models"], ["sub-assembly", "sub-assembly"], ["bought part", "bought parts"]].map(([one, many], g) => { const k = models.filter((x) => x.group === g).length; return k ? `${k} ${k === 1 ? one : many}` : ""; }).filter(Boolean).join(", ")}</td>
+            <td className="px-2 py-1 text-xs font-normal text-muted-foreground"><div className="w-[9rem] sm:w-[14.5rem]">{[["model", "models"], ["sub-assembly", "sub-assembly"], ["bought part", "bought parts"]].map(([one, many], g) => { const k = models.filter((x) => x.group === g).length; return k ? `${k} ${k === 1 ? one : many}` : ""; }).filter(Boolean).join(", ")}</div></td>
             {months.map((m) => (
               <td key={m} className={num}>
                 {fmt(monthTotal[m] ?? 0)}
