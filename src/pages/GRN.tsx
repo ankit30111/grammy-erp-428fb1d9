@@ -18,6 +18,8 @@ import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { useGRN, useDeleteGRN } from "@/hooks/useGRN";
 import GRNForm from "@/components/PPC/GRNForm";
+import { SameDelivery } from "@/components/PPC/ReceiveSplit";
+import { PurchaseOrderWindow } from "@/components/Purchase/PurchaseOrderWindow";
 import { NonPOGRNForm } from "@/components/PPC/NonPOGRNForm";
 import { ContainerGRNForm } from "@/components/PPC/ContainerGRNForm";
 import { Input } from "@/components/ui/input";
@@ -46,6 +48,7 @@ const GRN = () => {
 
   const [selectedGRN, setSelectedGRN] = useState<string | null>(null);
   const [editingGRN, setEditingGRN] = useState<any>(null);
+  const [seePo, setSeePo] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   // A link can open the right way to receive: /grn?mode=container
   const [params] = useSearchParams();
@@ -209,10 +212,11 @@ const GRN = () => {
                 <DialogDescription>{opened.vendors?.name ?? "No vendor"}, received {dmy(opened.received_date)}</DialogDescription>
               </DialogHeader>
               <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
-                <div><dt className="text-muted-foreground">PO</dt><dd className="font-medium">{opened.purchase_orders?.po_number || "Without a PO"}</dd></div>
+                <div><dt className="text-muted-foreground">PO</dt><dd className="font-medium">{opened.purchase_orders ? <button type="button" title="See the PO" className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setSeePo(opened.purchase_orders.id)}>{opened.purchase_orders.po_number}</button> : "Without a PO"}</dd></div>
                 <div><dt className="text-muted-foreground">Invoice</dt><dd className="font-medium">{opened.invoice_number ? `${opened.invoice_number}${opened.invoice_date ? `, ${dmy(opened.invoice_date)}` : ""}` : "—"}</dd></div>
                 {opened.notes && <div className="col-span-2 sm:col-span-1"><dt className="text-muted-foreground">Note</dt><dd>{opened.notes}</dd></div>}
               </dl>
+              <SameDelivery grn={opened} />
               <div className="overflow-x-auto rounded-md border">
                 <Table>
                   <TableHeader><TableRow><TableHead>Part</TableHead><TableHead className="text-right">On the PO</TableHead><TableHead className="text-right">Received</TableHead><TableHead>IQC</TableHead></TableRow></TableHeader>
@@ -232,6 +236,7 @@ const GRN = () => {
           </Dialog>
         )}
 
+        {seePo && <PurchaseOrderWindow id={seePo} ids={[seePo]} onGo={setSeePo} onClose={() => setSeePo("")} />}
         {editingGRN && <GRNEditDialog grn={editingGRN} onClose={() => { setEditingGRN(null); refetch(); }} />}
 
         {/* Delete Confirmation Dialog */}
@@ -242,6 +247,7 @@ const GRN = () => {
               <AlertDialogDescription>
                 Delete GRN {grnToDelete?.grn_number}? Its lines go too, and the stock it put into quarantine is taken back out. This can't be undone.
               </AlertDialogDescription>
+              <SameDelivery grn={grnToDelete ?? undefined} />
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
