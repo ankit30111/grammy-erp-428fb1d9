@@ -1,11 +1,21 @@
 import { PDFGenerator } from './pdfGenerator';
+import { loadLetters } from '@/lib/paper';
 import { format } from 'date-fns';
+
+/** 3 Nov 2026 as 03-11-2026. A plain date is taken as it is written, a moment in the time of this computer. */
+const day = (d: string) => format(new Date(d.length === 10 ? `${d}T00:00:00` : d), 'dd-MM-yyyy');
+/** All the decimals that were entered, without the tail of a calculation (0.1 x 3 is 0.3). */
+const exact = (n: number) => Number(Number(n).toFixed(6));
+const qty = (n: number) => exact(n).toString();
+const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** An amount the way its currency is written: 1,20,500.00 in rupees, 120,500.00 in others. */
+const figure = (n: number, currency: string, decimals = 2) => n.toLocaleString(currency === 'INR' ? 'en-IN' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: decimals });
 
 export interface ProductionVoucherData {
   voucherNumber: string;
   productName: string;
   productionQuantity: number;
-  scheduledDate: string;
+  scheduledDate: string | null;
   materials: Array<{
     materialCode: string;
     materialName: string;
@@ -16,16 +26,20 @@ export interface ProductionVoucherData {
     sourceType: string;
   }>;
   dispatchedBy?: string;
-  dispatchedAt: string;
+  /** When it was sent, never the moment of printing. */
+  dispatchedAt: string | null;
 }
 
 export interface PurchaseOrderData {
   wireSets?: { title: string; lines: { no: number; head: string; qty: string; end1: string; end2: string; body: string }[] }[];
   poNumber: string;
   vendorName: string;
-  vendorAddress: string;
-  vendorContact: string;
-  expectedDeliveryDate: string;
+  /** Left out of the paper when it is not known. */
+  vendorAddress: string | null;
+  vendorContact: string | null;
+  /** The date that was agreed; null when there is none. */
+  expectedDeliveryDate: string | null;
+  currency: string;
   items: Array<{
     materialCode: string;
     materialName: string;
@@ -36,11 +50,11 @@ export interface PurchaseOrderData {
   totalAmount: number;
   notes?: string;
   createdBy?: string;
-  createdAt: string;
+  orderDate: string;
 }
 
-export const generateProductionVoucherPDF = (data: ProductionVoucherData): PDFGenerator => {
-  const pdf = new PDFGenerator();
+export const generateProductionVoucherPDF = async (data: ProductionVoucherData): Promise<PDFGenerator> => {
+  const pdf = new PDFGenerator(await loadLetters());
   
   // Header
   pdf.addCompanyHeader();
@@ -53,12 +67,14 @@ export const generateProductionVoucherPDF = (data: ProductionVoucherData): PDFGe
   pdf.addKeyValuePairs([
     { label: 'Voucher Number', value: data.voucherNumber },
     { label: 'Product Name', value: data.productName },
-    { label: 'Production Quantity', value: data.productionQuantity.toString() },
-    { label: 'Scheduled Date', value: format(new Date(data.scheduledDate), 'dd/MM/yyyy') },
+    { label: 'Production Quantity', value: qty(data.productionQuantity) },
+    ...(data.scheduledDate ? [{ label: 'Scheduled Date', value: day(data.scheduledDate) }] : []),
     { label: 'Dispatched By', value: data.dispatchedBy || 'Store Department' },
-    { label: 'Dispatch Date & Time', value: format(new Date(data.dispatchedAt), 'dd/MM/yyyy HH:mm') }
+    ...(data.dispatchedAt ? [{ label: 'Dispatch Date & Time', value: format(new Date(data.dispatchedAt), 'dd-MM-yyyy HH:mm') }] : [])
   ], 2);
   
+  const isComplete = (m: { dispatchedQuantity: number; requiredQuantity: number }) => exact(m.dispatchedQuantity) >= exact(m.requiredQuantity);
+
   // Group materials by BOM type
   const groupedMaterials = data.materials.reduce((acc, material) => {
     // Was bom_type (sub_assembly / main_assembly / accessory), a column the rebuild
@@ -91,31 +107,32 @@ export const generateProductionVoucherPDF = (data: ProductionVoucherData): PDFGe
     
     const rows = materials.map(material => [
       material.materialCode,
-      material.materialName.length > 25 ? material.materialName.substring(0, 25) + '...' : material.materialName,
+      material.materialName,
       material.category,
-      material.requiredQuantity.toString(),
-      material.dispatchedQuantity.toString(),
-      material.currentStock.toString(),
-      material.dispatchedQuantity >= material.requiredQuantity ? 'Complete' : 'Partial'
+      qty(material.requiredQuantity),
+      qty(material.dispatchedQuantity),
+      qty(material.currentStock),
+      isComplete(material) ? 'Complete' : 'Partial'
     ]);
     
-    pdf.addTable(headers, rows, { fontSize: 7 });
+    pdf.addTable(headers, rows, { fontSize: 7, widths: [24, 52, 22, 19, 20, 18, 15] });
   });
   
   // Summary section
   pdf.addSectionHeader('Dispatch Summary');
   const totalMaterials = data.materials.length;
-  const completeMaterials = data.materials.filter(m => m.dispatchedQuantity >= m.requiredQuantity).length;
+  const completeMaterials = data.materials.filter(isComplete).length;
   const totalDispatched = data.materials.reduce((sum, m) => sum + m.dispatchedQuantity, 0);
   
   pdf.addKeyValuePairs([
     { label: 'Total Materials', value: totalMaterials.toString() },
     { label: 'Complete Dispatches', value: completeMaterials.toString() },
     { label: 'Partial Dispatches', value: (totalMaterials - completeMaterials).toString() },
-    { label: 'Total Quantity Dispatched', value: totalDispatched.toString() }
+    { label: 'Total Quantity Dispatched', value: qty(totalDispatched) }
   ], 2);
   
   // Terms and conditions
+  pdf.keepRoom(50);
   pdf.addSectionHeader('Terms & Conditions');
   const terms = [
     '1. All materials are dispatched as per BOM requirements and production schedule.',
@@ -125,9 +142,7 @@ export const generateProductionVoucherPDF = (data: ProductionVoucherData): PDFGe
     '5. This voucher serves as authorization for material usage in production.'
   ];
   
-  terms.forEach(term => {
-    pdf.addKeyValuePairs([{ label: '', value: term }], 1);
-  });
+  pdf.addText(terms);
   
   // Signatures
   pdf.addSectionHeader('Authorizations');
@@ -144,9 +159,14 @@ export const generateProductionVoucherPDF = (data: ProductionVoucherData): PDFGe
   return pdf;
 };
 
-export const generatePurchaseOrderPDF = (data: PurchaseOrderData): PDFGenerator => {
-  const pdf = new PDFGenerator();
-  
+export const generatePurchaseOrderPDF = async (data: PurchaseOrderData): Promise<PDFGenerator> => {
+  const pdf = new PDFGenerator(await loadLetters()), sign = data.currency === 'INR' ? '₹' : data.currency;
+  // Rounded first and added then, so the three sums below add up to the paisa.
+  const subtotal = cents(data.totalAmount), gst = cents(subtotal * 0.18), grandTotal = cents(subtotal + gst); // 18% GST
+  const amount = (n: number) => `${sign} ${figure(n, data.currency)}`;
+  /** Without a single price there is no total: 0.00 would read like an agreed price. */
+  const priced = data.items.some((i) => i.unitPrice > 0);
+
   // Header
   pdf.addCompanyHeader();
   
@@ -157,18 +177,18 @@ export const generatePurchaseOrderPDF = (data: PurchaseOrderData): PDFGenerator 
   pdf.addSectionHeader('Vendor Information');
   pdf.addKeyValuePairs([
     { label: 'Vendor Name', value: data.vendorName },
-    { label: 'Address', value: data.vendorAddress },
-    { label: 'Contact', value: data.vendorContact },
-    { label: 'Expected Delivery', value: format(new Date(data.expectedDeliveryDate), 'dd/MM/yyyy') }
+    ...(data.vendorAddress ? [{ label: 'Address', value: data.vendorAddress }] : []),
+    ...(data.vendorContact ? [{ label: 'Contact', value: data.vendorContact }] : []),
+    { label: 'Expected Delivery', value: data.expectedDeliveryDate ? day(data.expectedDeliveryDate) : 'To be agreed' }
   ], 2);
   
   // Order details
   pdf.addSectionHeader('Order Information');
   pdf.addKeyValuePairs([
     { label: 'PO Number', value: data.poNumber },
-    { label: 'Order Date', value: format(new Date(data.createdAt), 'dd/MM/yyyy') },
+    { label: 'Order Date', value: day(data.orderDate) },
     { label: 'Created By', value: data.createdBy || 'Purchase Department' },
-    { label: 'Total Amount', value: `₹ ${data.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
+    ...(priced ? [{ label: 'Total Amount', value: amount(subtotal) }] : [])
   ], 2);
   
   // Items table
@@ -179,44 +199,41 @@ export const generatePurchaseOrderPDF = (data: PurchaseOrderData): PDFGenerator 
     'Material Code',
     'Material Name',
     'Quantity',
-    'Unit Price (₹)',
-    'Total Price (₹)'
+    `Unit Price (${sign})`,
+    `Total Price (${sign})`
   ];
   
   const rows = data.items.map((item, index) => [
     (index + 1).toString(),
     item.materialCode,
-    item.materialName.length > 30 ? item.materialName.substring(0, 30) + '...' : item.materialName,
-    item.quantity.toString(),
-    item.unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 }),
-    item.totalPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })
+    item.materialName,
+    qty(item.quantity),
+    item.unitPrice > 0 ? figure(item.unitPrice, data.currency, 6) : '-',
+    item.unitPrice > 0 ? figure(item.totalPrice, data.currency, 4) : '-'
   ]);
   
-  pdf.addTable(headers, rows, { fontSize: 8 });
+  pdf.addTable(headers, rows, { fontSize: 8, widths: [11, 27, 60, 22, 25, 25] });
   // Information for the vendor: these lines have no price and are not in the total.
   data.wireSets?.forEach((set) => pdf.addWireSet(set.title, set.lines));
   
-  if (data.wireSets?.length) pdf.keepRoom(45);
   // Total summary
-  pdf.addSectionHeader('Order Summary');
-  const subtotal = data.totalAmount;
-  const gst = subtotal * 0.18; // 18% GST
-  const grandTotal = subtotal + gst;
-  
-  pdf.addKeyValuePairs([
-    { label: 'Subtotal', value: `₹ ${subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` },
-    { label: 'GST (18%)', value: `₹ ${gst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` },
-    { label: 'Grand Total', value: `₹ ${grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
-  ], 2);
-  
+  if (priced) {
+    pdf.addSectionHeader('Order Summary');
+    pdf.addKeyValuePairs([
+      { label: 'Subtotal', value: amount(subtotal) },
+      { label: 'GST (18%)', value: amount(gst) },
+      { label: 'Grand Total', value: amount(grandTotal) }
+    ], 2);
+  }
+
   // Notes
   if (data.notes) {
     pdf.addSectionHeader('Special Instructions');
-    pdf.addKeyValuePairs([{ label: '', value: data.notes }], 1);
+    pdf.addText([data.notes]);
   }
   
-  // The wires push this down, so it starts on a new page when it does not fit as a whole.
-  if (data.wireSets?.length) pdf.keepRoom(165);
+  // Starts on a new page when it does not fit as a whole.
+  pdf.keepRoom(55);
   // Terms and conditions
   pdf.addSectionHeader('Terms & Conditions');
   const terms = [
@@ -228,9 +245,7 @@ export const generatePurchaseOrderPDF = (data: PurchaseOrderData): PDFGenerator 
     '6. This purchase order is subject to our standard terms and conditions.'
   ];
   
-  terms.forEach(term => {
-    pdf.addKeyValuePairs([{ label: '', value: term }], 1);
-  });
+  pdf.addText(terms);
   
   // Signatures
   pdf.addSectionHeader('Authorizations');
