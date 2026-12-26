@@ -1,4 +1,7 @@
-
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { CloseNote } from "@/components/ui/close-note";
 import { find, textOf } from "@/lib/find";
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -36,6 +39,8 @@ const ALL = "all";
 type Filters = { brand: string; category: string; month: string; customer: string; search: string };
 const NO_FILTERS: Filters = { brand: ALL, category: ALL, month: ALL, customer: ALL, search: "" };
 
+const leftOf = (r: any) => Math.max(0, Number(r.quantity) - (Number(r.scheduled_quantity) || 0));
+
 const Projection = () => {
   const [editingProjection, setEditingProjection] = useState<any>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -67,16 +72,18 @@ const Projection = () => {
     };
   }, [projections, customerPos]);
 
+  const [sort, setSort] = useState("");
   // Earliest month first (the list arrives in that order); within a month, by finished good code.
-  const shown = useMemo(() => {
-    return [...find(((projections ?? []) as any[])
+  const { shown, close } = useMemo(() => {
+    const { rows, close } = find(((projections ?? []) as any[])
       .filter((r) =>
         (filters.brand === ALL || r.parts?.brand === filters.brand) &&
         (filters.category === ALL || r.parts?.category === filters.category) &&
         (filters.month === ALL || String(r.month ?? "").startsWith(filters.month)) &&
-        (filters.customer === ALL || r.customers?.id === filters.customer)), filters.search, (r) => textOf(r.parts?.part_code, r.parts?.name)).rows]
-      .sort((a, b) => String(a.month).localeCompare(String(b.month)) || String(a.parts?.part_code ?? "").localeCompare(String(b.parts?.part_code ?? "")));
-  }, [projections, filters]);
+        (filters.customer === ALL || r.customers?.id === filters.customer)), filters.search, (r) => textOf(r.parts?.part_code, r.parts?.name));
+    const byMonth = [...rows].sort((a, b) => String(a.month).localeCompare(String(b.month)) || String(a.parts?.part_code ?? "").localeCompare(String(b.parts?.part_code ?? "")));
+    return { close, shown: sortRows(byMonth, sort, (r, key) => (key === "customer" ? r.customers?.name : key === "code" ? r.parts?.part_code : key === "projected" ? Number(r.quantity) : key === "remaining" ? leftOf(r) : key === "status" ? r.status : r.month)) };
+  }, [projections, filters, sort]);
   // A cancelled projection stays in the list and counts for nothing.
   const active = useMemo(() => shown.filter((r) => r.status !== "CANCELLED"), [shown]);
   const shownQty = active.reduce((n, r) => n + (Number(r.quantity) || 0), 0);
@@ -204,6 +211,7 @@ const Projection = () => {
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            <CloseNote show={close && shown.length > 0} q={filters.search} />
             {projectionsLoading ? (
               <Loading className="justify-center py-4">Loading projections…</Loading>
             ) : view === "grid" && (active.length > 0 || confirmed.length > 0) ? (
@@ -212,18 +220,21 @@ const Projection = () => {
                 onPlan={(part, month, qty) => setPlan({ part, qty, month })}
                 onOpen={(partCode, month) => { setFilters({ ...NO_FILTERS, search: partCode, month }); setView("list"); }} />
             ) : (
+              <>
+              {shown.length > 0 && <div className="flex justify-end"><ExcelButton name="Projections" header={["Customer", "Part code", "Product", "Category", "Brand", "Projected", "Scheduled", "Vouchered", "Remaining", "Month", "Status"]}
+                rows={() => shown.map((r) => [r.customers?.name, r.parts?.part_code, r.parts?.name, categoryName(r.parts?.category), brandName(r.parts?.brand), Number(r.quantity), Number(r.scheduled_quantity) || 0, Number(r.vouchered_quantity) || 0, leftOf(r), formatMonth(r.month), String(r.status ?? "").toLowerCase()])} /></div>}
               <div className="overflow-x-auto">
               <Table className="min-w-[52rem] [&_td]:px-3 [&_th]:px-3">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="min-w-[9rem]">Customer</TableHead>
-                    <TableHead className="min-w-[12rem]">Finished Good</TableHead>
-                    <TableHead className="text-right">Projected</TableHead>
+                    <SortHead name="customer" sort={sort} onSort={setSort} className="min-w-[9rem]">Customer</SortHead>
+                    <SortHead name="code" sort={sort} onSort={setSort} className="min-w-[12rem]">Finished Good</SortHead>
+                    <SortHead name="projected" down sort={sort} onSort={setSort} className="text-right">Projected</SortHead>
                     <TableHead className="text-right">Scheduled</TableHead>
                     <TableHead className="text-right">Vouchered</TableHead>
-                    <TableHead className="text-right">Remaining</TableHead>
-                    <TableHead>Month</TableHead>
-                    <TableHead>Status</TableHead>
+                    <SortHead name="remaining" down sort={sort} onSort={setSort} className="text-right">Remaining</SortHead>
+                    <SortHead name="month" sort={sort} onSort={setSort}>Month</SortHead>
+                    <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
                     <TableHead className="w-24"><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -238,7 +249,7 @@ const Projection = () => {
                   {shown.map((projection: any) => {
                     const scheduledQty = Number(projection.scheduled_quantity) || 0;
                     const voucheredQty = Number(projection.vouchered_quantity) || 0;
-                    const remainingQty = Math.max(0, Number(projection.quantity) - scheduledQty);
+                    const remainingQty = leftOf(projection);
 
                     return (
                       <TableRow key={projection.id} className={projection.status === "CANCELLED" ? "opacity-60" : undefined}>
@@ -311,6 +322,7 @@ const Projection = () => {
                 </TableBody>
               </Table>
               </div>
+              </>
             )}
           </CardContent>
         </Card>

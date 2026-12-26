@@ -1,3 +1,10 @@
+import { ExcelButton, TickBar } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useTicks } from "@/hooks/useTicks";
+import { saveMany } from "@/lib/bulk";
+import { dmy, plural } from "@/hooks/usePlans";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
@@ -9,7 +16,7 @@ import { qualityRouteTabs } from "@/components/shell/moduleTabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { FileCheck, Search, AlertTriangle, FileText } from "lucide-react";
+import { Download, FileCheck, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -30,6 +37,11 @@ const iqcTabs = [
   { id: "part-analysis", label: "Complaint Parts" },
   { id: "analytics", label: "Analytics" },
 ];
+
+const OUTCOME: Record<string, string> = { ACCEPTED: "Approved", REJECTED: "Rejected", PARTIAL: "Segregated", FAILED: "Failed" };
+const CAPA: Record<string, string> = { OPEN: "CAPA open", SUBMITTED: "Vendor replied", ACCEPTED: "CAPA accepted", REJECTED: "CAPA rejected", CLOSED: "CAPA closed" };
+const waits = (i: any) => !i.iqc_outcome || i.iqc_outcome === "PENDING";
+const needsCapa = (i: any) => i.iqc_outcome === "REJECTED" || i.iqc_outcome === "PARTIAL";
 
 const IQC = () => {
   // GRNs holding a flagged part (CAPA awaited): IQC inspects them at a raised level.
@@ -214,7 +226,23 @@ const IQC = () => {
   };
 
   // Filter completed items based on search term
-  const { rows: filteredCompletedItems, close } = find(completedIQCItems, searchTerm, (i) => textOf(i.grn?.grn_number, i.parts?.part_code, i.parts?.name, i.grn?.vendors?.name));
+  const [sort, setSort] = useState("");
+  const { rows: foundItems, close } = find(completedIQCItems, searchTerm, (i) => textOf(i.grn?.grn_number, i.grn?.purchase_orders?.po_number, i.parts?.part_code, i.parts?.name, i.grn?.vendors?.name));
+  const filteredCompletedItems = sortRows(foundItems, sort, (i, key) => (key === "po" ? i.grn?.purchase_orders?.po_number : key === "code" ? i.parts?.part_code : key === "name" ? i.parts?.name : key === "vendor" ? i.grn?.vendors?.name : key === "rejected" ? Number(i.iqc_rejected_quantity ?? 0) : key === "status" ? OUTCOME[i.iqc_outcome] : key === "date" ? i.iqc_at : i.grn?.grn_number));
+  const t = useTicks(filteredCompletedItems.map((i) => i.id), `${viewMode}|${selectedMonth}|${selectedYear}`), picked = filteredCompletedItems.filter((i) => t.has(i.id));
+  const reports = () => saveMany(picked.map((i) => ({
+    name: `${`${i.grn?.grn_number ?? "GRN"} ${i.parts?.part_code ?? ""} IQC report`.replace(/\//g, "-")}${i.iqc_report_url!.match(/\.\w{2,5}$/)?.[0] ?? ""}`,
+    load: async () => { const { data, error } = await supabase.storage.from("iqc-reports").download(i.iqc_report_url!); if (error || !data) throw new Error("The IQC report could not be downloaded"); return data; },
+  })), "IQC reports");
+  const completedSheet = () => (picked.length ? picked : filteredCompletedItems).map((i) => [i.grn?.grn_number, i.grn?.purchase_orders?.po_number ?? "Non-PO", i.parts?.part_code, i.parts?.name, i.grn?.vendors?.name, Number(i.received_quantity), i.iqc_accepted_quantity == null ? "" : Number(i.iqc_accepted_quantity), Number(i.iqc_rejected_quantity ?? 0),
+    OUTCOME[i.iqc_outcome] ?? i.iqc_outcome, needsCapa(i) ? CAPA[i.capa?.[0]?.status ?? ""] ?? "No CAPA" : "Not required", i.iqc_at ? format(new Date(i.iqc_at), "dd-MM-yyyy") : ""]);
+
+  // GRNs that wait for the inspection
+  const [pendingSearch, setPendingSearch] = useState(""), [pendingSort, setPendingSort] = useState("");
+  const { rows: foundGRNs, close: pendingClose } = find(pendingGRNs, pendingSearch, (g: any) => textOf(g.grn_number, g.purchase_orders?.po_number, g.vendors?.name, ...g.grn_items.flatMap((i: any) => [i.parts?.part_code, i.parts?.name])));
+  const shownGRNs = sortRows(foundGRNs, pendingSort, (g: any, key) => (key === "po" ? g.purchase_orders?.po_number : key === "vendor" ? g.vendors?.name : key === "date" ? g.received_date : key === "items" ? g.grn_items?.length ?? 0 : g.grn_number));
+  // one row for each part, the inspected ones of the same GRN too
+  const pendingSheet = () => shownGRNs.flatMap((g: any) => g.grn_items.map((i: any) => [g.grn_number, g.purchase_orders?.po_number ?? "Non-PO GRN", g.vendors?.name, dmy(g.received_date), i.parts?.part_code, i.parts?.name, Number(i.received_quantity), waits(i) ? "Waiting" : OUTCOME[i.iqc_outcome] ?? i.iqc_outcome, flaggedByGrn[g.id] ?? ""]));
 
   // Generate year options (current year and 2 years back)
   const yearOptions = Array.from({ length: 3 }, (_, i) => new Date().getFullYear() - i);
@@ -248,29 +276,36 @@ const IQC = () => {
           {selectedTab === "pending" && (
 <div className="space-y-4">
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
                 <CardTitle>Pending Quality Inspections</CardTitle>
+                {pendingGRNs.length > 0 && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                  <div className="relative flex-1"><Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" /><Input aria-label="Search GRNs to inspect" placeholder="GRN, PO, vendor or part" className="pl-8 sm:w-64" value={pendingSearch} onChange={(e) => setPendingSearch(e.target.value)} /></div>
+                  {shownGRNs.length > 0 && <ExcelButton name="Pending IQC" header={["GRN", "PO", "Vendor", "Received", "Part code", "Part", "Received quantity", "IQC", "Raised inspection"]} rows={pendingSheet} />}
+                </div>}
               </CardHeader>
               <CardContent>
+                <CloseNote show={pendingClose} q={pendingSearch} className="pb-3" />
                 {pendingGRNs.length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground">
                     No pending GRNs for inspection
                   </div>
+                ) : shownGRNs.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">No GRN matches. Try the GRN or PO number, the vendor or a part.</div>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>GRN Number</TableHead>
-                        <TableHead>PO Number</TableHead>
-                        <TableHead>Vendor</TableHead>
-                        <TableHead>Received Date</TableHead>
-                        <TableHead>Items Count</TableHead>
+                        <SortHead name="grn" down sort={pendingSort} onSort={setPendingSort}>GRN Number</SortHead>
+                        <SortHead name="po" sort={pendingSort} onSort={setPendingSort}>PO Number</SortHead>
+                        <SortHead name="vendor" sort={pendingSort} onSort={setPendingSort}>Vendor</SortHead>
+                        <SortHead name="date" sort={pendingSort} onSort={setPendingSort}>Received Date</SortHead>
+                        <SortHead name="items" down sort={pendingSort} onSort={setPendingSort}>Items Count</SortHead>
                         <TableHead>Status</TableHead>
                         <TableHead>Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {pendingGRNs.map((grn) => (
+                      {shownGRNs.map((grn: any) => (
                         <TableRow key={grn.id} data-row={grn.id} className="cursor-pointer" onClick={() => handleInspectClick(grn)}>
                           <TableCell className="whitespace-nowrap font-medium">{grn.grn_number}</TableCell>
                           <TableCell className="font-medium text-primary">
@@ -313,7 +348,7 @@ const IQC = () => {
               <CardHeader className="space-y-4">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between space-y-2 sm:space-y-0">
                   <CardTitle>Completed IQC Items</CardTitle>
-                  <div className="relative w-full sm:w-64">
+                  <div className="flex w-full items-center gap-2 sm:w-auto"><div className="relative flex-1 sm:w-64">
                     <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input 
                       placeholder="Search by GRN or material" 
@@ -321,7 +356,7 @@ const IQC = () => {
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                     />
-                  </div>
+                  </div>{filteredCompletedItems.length > 0 && <ExcelButton name="Completed IQC" header={["GRN", "PO", "Part code", "Part", "Vendor", "Received", "Accepted", "Rejected", "Status", "CAPA", "Date"]} rows={completedSheet} />}</div>
                 </div>
                 
                 {/* Filter Controls */}
@@ -388,33 +423,32 @@ const IQC = () => {
                     {completedIQCItems.length === 0 ? "No completed IQC items found" : "No items match your search criteria"}
                   </div>
                 ) : (
-                    <Table 
-                    containerClassName="overflow-x-hidden" 
-                    className="table-fixed w-full text-xs"
-                  >
+                    <Table className="min-w-[66rem] table-fixed text-xs">
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="w-[8%] p-2 whitespace-normal break-words">GRN No.</TableHead>
-                        <TableHead className="w-[7%] p-2 whitespace-normal break-words">PO No.</TableHead>
-                        <TableHead className="w-[7%] p-2 whitespace-normal break-words">Mat. Code</TableHead>
-                        <TableHead className="w-[18%] p-2 whitespace-normal break-words">Material Name</TableHead>
-                        <TableHead className="w-[12%] p-2 whitespace-normal break-words">Vendor</TableHead>
+                        <TableHead className="w-[3%] p-2"><Checkbox aria-label="Tick all items" checked={t.all} onCheckedChange={(on) => t.tickAll(on === true)} /></TableHead>
+                        <SortHead name="grn" down sort={sort} onSort={setSort} className="w-[10%] p-2">GRN No.</SortHead>
+                        <SortHead name="po" sort={sort} onSort={setSort} className="w-[9%] p-2">PO No.</SortHead>
+                        <SortHead name="code" sort={sort} onSort={setSort} className="w-[9%] p-2">Mat. Code</SortHead>
+                        <SortHead name="name" sort={sort} onSort={setSort} className="w-[13%] p-2">Material Name</SortHead>
+                        <SortHead name="vendor" sort={sort} onSort={setSort} className="w-[10%] p-2">Vendor</SortHead>
                         <TableHead className="w-[5%] p-2 text-center">Rcvd</TableHead>
                         <TableHead className="w-[5%] p-2 text-center">Acc.</TableHead>
-                        <TableHead className="w-[5%] p-2 text-center">Rej.</TableHead>
-                        <TableHead className="w-[8%] p-2">Status</TableHead>
+                        <SortHead name="rejected" down sort={sort} onSort={setSort} className="w-[5%] p-2 text-center">Rej.</SortHead>
+                        <SortHead name="status" sort={sort} onSort={setSort} className="w-[8%] p-2">Status</SortHead>
                         <TableHead className="w-[8%] p-2">Report</TableHead>
-                        <TableHead className="w-[9%] p-2">CAPA</TableHead>
-                        <TableHead className="w-[8%] p-2">Date</TableHead>
+                        <TableHead className="w-[8%] p-2">CAPA</TableHead>
+                        <SortHead name="date" down sort={sort} onSort={setSort} className="w-[8%] p-2">Date</SortHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {filteredCompletedItems.map((item) => {
                         const capaData = item.capa?.[0];
-                        const needsCAPA = item.iqc_outcome === 'REJECTED' || item.iqc_outcome === 'PARTIAL';
+                        const needsCAPA = needsCapa(item);
                         
                         return (
                           <TableRow key={item.id} className="h-16">
+                            <TableCell className="p-2"><Checkbox aria-label={`Tick ${item.grn?.grn_number} ${item.parts?.part_code}`} checked={t.has(item.id)} onCheckedChange={(on) => t.tick(item.id, on === true)} /></TableCell>
                             <TableCell className="p-2 whitespace-normal break-words font-medium">{item.grn?.grn_number}</TableCell>
                             <TableCell className="p-2 whitespace-normal break-words font-medium text-primary">
                               {item.grn?.purchase_orders?.po_number || "Non-PO"}
@@ -447,7 +481,7 @@ const IQC = () => {
                                 )}
                               </div>
                             </TableCell>
-                            <TableCell className="p-2 text-xs">
+                            <TableCell className="whitespace-nowrap p-2 text-xs">
                               {item.iqc_at 
                                 ? format(new Date(item.iqc_at), "dd/MM/yy")
                                 : '-'
@@ -461,6 +495,7 @@ const IQC = () => {
                 )}
               </CardContent>
             </Card>
+            {picked.length > 0 && <TickBar label="The ticked IQC items" text={`${plural(picked.length, "item")} ticked`} onClear={t.clear}><Button size="sm" onClick={reports}><Download className="h-4 w-4" /> Download {picked.length === 1 ? "report" : "reports"}</Button></TickBar>}
           </div>
 )}
 
@@ -496,7 +531,7 @@ const IQC = () => {
         {selectedGRN && (
           <IQCInspectionDialog
             grn={selectedGRN}
-            ids={pendingGRNs.map((g: any) => g.id)}
+            ids={shownGRNs.map((g: any) => g.id)}
             onGo={(id) => setSelectedGRN(pendingGRNs.find((g: any) => g.id === id) ?? null)}
             onClose={() => { showRow(selectedGRN.id); setSelectedGRN(null); }}
           />
