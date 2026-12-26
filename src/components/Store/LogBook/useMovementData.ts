@@ -54,6 +54,9 @@ interface LedgerRow {
   stock_locations: { code: string; name: string } | null;
 }
 
+/** The newest movements: more than this is not loaded. */
+export const NEWEST = 500;
+
 export const useMovementData = (filterType: string) => {
   const { data: movements = [], isLoading, refetch } = useQuery({
     queryKey: ["stock-ledger-logbook", filterType],
@@ -90,7 +93,7 @@ export const useMovementData = (filterType: string) => {
         query = query.eq("movement_type", filterType);
       }
 
-      const { data, error } = await query.limit(500);
+      const { data, error } = await query.limit(NEWEST);
 
       if (error) {
         console.error("Error fetching stock ledger for LogBook:", error);

@@ -36,6 +36,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | CRS of a product | R&D, the product's CRS tab (`PLM/CrsTab.tsx`) | The Claude connector fills the same fields (`get_crs`, `fill_crs`). After a change to `crsFields.json` copy it to `supabase/functions/erp-mcp` and run `node scripts/check-connector.mjs` |
 | A new customer or vendor | Their own page (Customers, Vendors) | Only administrators may also add one from inside another form (the customer PO has it). Everybody else is sent to the page |
 | Filling a form from a printed sheet (PDF or photo) | `components/Paper/Paper.tsx` with `readPo.ts` | Used by the customer PO, both GRN forms (vendor's invoice) and Receive complaint (return challan). A form that is typed from paper gets the same: read, show beside the picture, the person saves |
+| The ERP on a phone, files shared from WhatsApp | `/android` (shows the live site), `public/sw.js`, `manifest.webmanifest`, `src/lib/phoneApp.ts` | `sw.js` never stores pages, code or figures. Keep it that way |
+| Text on a printed paper (PO, voucher, labels, ID cards) | `src/lib/paper.ts` (`write`, `wrap`, `fitLines`) | Never `doc.text` with helvetica for data: it has no ₹ or Ω. A date or address that is not known is never invented. After a change run `node scripts/check-papers.mjs` |
 | Dropping, pasting or uploading any file | `components/Intake/Intake.tsx`, everywhere | It reads the file, says what it is (`lib/intake/what.ts`, rules only) and hands it to the page that works with it (`useHanded`). A new kind of file: a rule, a line in `WORK`, `useHanded` on its page. Then run `node scripts/check-intake.mjs` |
 | Is this entered already? | `useTwins.ts` with `po_twins`, `customer_po_twins`, `invoice_twins`, `wire_match` | A form that can be filled twice from the same paper asks one of these |
 | Many files at once | `usePaperStack` (one form after the other), `CustomerPoStack`, `BulkFiles` (files of parts), `WireUpload` | Every file input that fills a form is `multiple` |
@@ -58,6 +60,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
   `showRow(id)` brings the list back to it (rows carry `data-row`). Long forms: `<DialogFooter sticky>`.
 - Use what is there: `Segmented`, `SearchPick`, `QtyInput` (decimals), `EmptyState`, `Loading`, `TableEmpty`, `Badge`
   (prints a status as words), `PageHeader` (sets the browser tab), `TabBar`, `SortHead` (a heading that sorts).
+- A list that can grow has a search box, `SortHead` with `sortRows()` (`src/lib/sortRows.ts`) and `ExcelButton` with only what that person sees on the page. Ticks only where something can be
+  done with many rows. The employee export never holds ID numbers, bank, salary, date of birth, address or phone.
 - Every search box compares with `find()` from `src/lib/find.ts` (J6 finds JA-006, recieve finds receive), never with `includes()`.
   Show `<CloseNote>` above the list. `public.search_rank` holds the same rules for Ctrl K: change both, then run
   `node scripts/check-search.mjs` and `node scripts/local-db.mjs`.

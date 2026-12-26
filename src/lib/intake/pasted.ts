@@ -22,7 +22,7 @@ function tidy(rows: string[][]): string[][] {
     const cells = r.map((c) => c.replace(/\s+/g, " ").trim()), only = cells.filter(Boolean);
     if (only.length === 1 && PACKING.test(only[0])) { const last = out[out.length - 1]; if (only[0].endsWith("+") || !last) ahead = `${ahead} ${only[0]}`.trim(); else last[0] = `${last[0]} ${last[0] && !last[0].endsWith("+") ? "+ " : ""}${only[0]}`.trim(); continue; }
     const at = cells.findIndex((c) => IN_BRACKETS.test(c)); if (at < 0) { ahead = ""; continue; }
-    const rest = cells.filter((_, i) => i !== at), pack = rest.find((c) => PACKING.test(c)) ?? "", figures = rest.filter((c) => c !== pack && number(c) !== null);
+    const rest = cells.filter((_, i) => i !== at), pack = rest.find((c) => PACKING.test(c)) ?? "", figures = cells.filter((c, i) => i !== at && c !== pack && number(c) !== null && !(i < at && number(c) === out.length + 1)); // never the serial number
     out.push([[ahead, pack].filter(Boolean).join(" "), cells[at].match(IN_BRACKETS)![1].replace(/\s/g, ""), cells[at].replace(IN_BRACKETS, "").trim(), figures[figures.length - 1] ?? ""]); ahead = "";
   }
   return out.map(([pack, code, name, q]) => [code, name, q, pack.replace(/\+\s*$/, "").trim()]);

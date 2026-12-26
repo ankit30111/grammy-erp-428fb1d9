@@ -17,6 +17,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { type Handed, handOver } from "@/lib/intake/hand";
 import { type Content, type Guess, type Kind, recognise } from "@/lib/intake/what";
 import { cellsOf, isTable } from "@/lib/intake/pasted";
+import { takeShared } from "@/lib/phoneApp";
 import { pastedToList } from "@/hooks/usePasted";
 import { STORAGE_MAX_MB } from "@/lib/uploads";
 
@@ -95,6 +96,9 @@ export function Intake() {
     window.addEventListener("dragenter", enter); window.addEventListener("dragleave", leave); window.addEventListener("dragover", move); window.addEventListener("drop", down); window.addEventListener("paste", paste); window.addEventListener("erp-files", ask);
     return () => { window.removeEventListener("dragenter", enter); window.removeEventListener("dragleave", leave); window.removeEventListener("dragover", move); window.removeEventListener("drop", down); window.removeEventListener("paste", paste); window.removeEventListener("erp-files", ask); };
   }, [take]);
+
+  // shared from WhatsApp or another app on the phone
+  useEffect(() => { const look = () => { if (document.visibilityState === "visible") void takeShared().then((f) => { if (f.length) take(f); }, () => undefined); }; look(); document.addEventListener("visibilitychange", look); return () => document.removeEventListener("visibilitychange", look); }, [take]);
 
   const ready = items.filter((x) => x.guess), groups = useMemo(() => { const m = new Map<Kind, Item[]>(); for (const x of ready) m.set(x.kind!, [...(m.get(x.kind!) ?? []), x]); return [...m].sort((a, b) => +(a[0] === "unknown") - +(b[0] === "unknown")); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (kind: Kind, list: Item[], second?: { to: string; hand: Handed }) => { const w = WORK[kind as keyof typeof WORK]; if (!w) return; const way = second ?? w; handOver({ to: way.hand!, files: list.map((x) => x.file), detail: w.detail }); nav(way.to); drop(list.map((x) => x.id)); setOpen(false); };

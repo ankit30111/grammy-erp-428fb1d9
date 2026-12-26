@@ -1,4 +1,5 @@
 import jsPDF from "jspdf";
+import { PAPER, fitLines, loadLetters, setLetters, write } from "@/lib/paper";
 import { supabase } from "@/integrations/supabase/client";
 
 /**
@@ -66,16 +67,18 @@ async function loadPhoto(path: string | null | undefined, w: number, h: number):
   } catch { return null; } finally { URL.revokeObjectURL(url); }
 }
 
-function fitText(doc: jsPDF, text: string, maxW: number, size: number, min = 6) {
-  let s = size; doc.setFontSize(s);
-  while (s > min && doc.getTextWidth(text) > maxW) { s -= 0.5; doc.setFontSize(s); }
-  return s;
+/** Centred in as many lines as it needs, up to `lines`, with smaller letters when it is long. The last line stands at y. */
+function centred(doc: jsPDF, text: string, cx: number, y: number, maxW: number, size: number, lines = 1, min = 4.5) {
+  let t = fitLines(doc, text, maxW, 1, size, Math.min(size, 6));
+  if (t.lines[0].endsWith("…")) t = fitLines(doc, text, maxW, lines, Math.min(size, 7), min);
+  t.lines.forEach((l, i) => write(doc, l, cx, y - (t.lines.length - 1 - i) * t.size * 0.4, "center"));
+  return t.lines.length;
 }
 
 /** Letter-spaced text centred on cx (jsPDF's own centring ignores the spacing). */
 function spaced(doc: jsPDF, text: string, cx: number, y: number, space: number) {
-  doc.setCharSpace(space);
   const w = doc.getTextWidth(text) + space * (text.length - 1);
+  doc.setCharSpace(space);
   doc.text(text, cx - w / 2, y);
   doc.setCharSpace(0);
 }
@@ -83,9 +86,9 @@ function spaced(doc: jsPDF, text: string, cx: number, y: number, space: number) 
 function front(doc: jsPDF, x: number, y: number, e: CardEmployee, photo: string | null) {
   const cx = x + W / 2;
   doc.setFillColor(...TEAL); doc.rect(x, y, W, 17, "F");
-  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(17);
+  doc.setTextColor(255, 255, 255); doc.setFont(PAPER, "bold"); doc.setFontSize(17);
   doc.text("GRAMMY", cx, y + 9.2, { align: "center" });
-  doc.setFont("helvetica", "normal"); doc.setFontSize(5.6);
+  doc.setFont(PAPER, "normal"); doc.setFontSize(5.6);
   spaced(doc, "ACOUSTICS", cx, y + 13.6, 1.2);
 
   const pw = 26, ph = 32, px = cx - pw / 2, py = y + 21;
@@ -97,67 +100,65 @@ function front(doc: jsPDF, x: number, y: number, e: CardEmployee, photo: string 
   doc.setDrawColor(...TEAL); doc.setLineWidth(0.6); doc.rect(px, py, pw, ph);
 
   const name = fullName(e).toUpperCase();
-  doc.setTextColor(...INK); doc.setFont("helvetica", "bold"); fitText(doc, name, W - 6, 10.5);
-  doc.text(name, cx, y + 59.5, { align: "center" });
-  doc.setFont("helvetica", "normal"); doc.setTextColor(...INK);
-  if (e.position) { fitText(doc, e.position, W - 6, 7.5); doc.text(e.position, cx, y + 64.3, { align: "center" }); }
+  doc.setTextColor(...INK); doc.setFont(PAPER, "normal");
+  const two = !!e.position && centred(doc, e.position, cx, y + 64.7, W - 6, 7.5, 2) > 1;
+  doc.setFont(PAPER, "bold"); centred(doc, name, cx, y + (two ? 58.8 : 59.7), W - 6, 10.5, 2);
   if (e.department) {
-    doc.setTextColor(...TEAL); doc.setFont("helvetica", "bold"); fitText(doc, e.department.toUpperCase(), W - 6, 6.5);
-    doc.text(e.department.toUpperCase(), cx, y + 68.4, { align: "center" });
+    doc.setTextColor(...TEAL); doc.setFont(PAPER, "bold"); centred(doc, e.department.toUpperCase(), cx, y + 68.4, W - 6, 6.5);
   }
   doc.setFillColor(...LIGHT); doc.roundedRect(cx - 17, y + 71, 34, 6.4, 1.2, 1.2, "F");
-  doc.setTextColor(...TEAL); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5);
+  doc.setTextColor(...TEAL); doc.setFont(PAPER, "bold"); doc.setFontSize(8.5);
   doc.text(`ID  ${e.employee_code}`, cx, y + 75.3, { align: "center" });
 
   doc.setFillColor(...TEAL); doc.rect(x, y + H - 5, W, 5, "F");
-  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(5.2);
+  doc.setTextColor(255, 255, 255); doc.setFont(PAPER, "bold"); doc.setFontSize(5.2);
   spaced(doc, "EMPLOYEE IDENTITY CARD", cx, y + H - 1.8, 0.6);
 }
 
 function back(doc: jsPDF, x: number, y: number, e: CardEmployee, iss: { name: string; address: string; phone: string }) {
   const cx = x + W / 2, lx = x + 4, vw = W - 8;
   doc.setFillColor(...TEAL); doc.rect(x, y, W, 6.5, "F");
-  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(6.5);
+  doc.setTextColor(255, 255, 255); doc.setFont(PAPER, "bold"); doc.setFontSize(6.5);
   doc.text(iss.name.toUpperCase(), cx, y + 4.4, { align: "center" });
 
   let yy = y + 11.5;
   const row = (label: string, value: string, maxLines = 1) => {
-    doc.setFont("helvetica", "normal"); doc.setFontSize(5.2); doc.setTextColor(...GREY);
+    doc.setFont(PAPER, "normal"); doc.setFontSize(5.2); doc.setTextColor(...GREY);
     doc.text(label.toUpperCase(), lx, yy); yy += 2.9;
-    doc.setFont("helvetica", "bold"); doc.setFontSize(6.8); doc.setTextColor(...INK);
-    const lines = (doc.splitTextToSize(value || "—", vw) as string[]).slice(0, maxLines);
-    doc.text(lines, lx, yy); yy += 2.8 * lines.length + 1.8;
+    doc.setFont(PAPER, "bold"); doc.setTextColor(...INK);
+    const { lines } = fitLines(doc, value || "—", vw, maxLines, 6.8, 5);
+    lines.forEach((l) => { write(doc, l, lx, yy); yy += 2.8; }); yy += 1.8;
   };
   row("Employee ID", e.employee_code);
   row("Date of joining", fmtDate(e.hire_date));
   row("Emergency contact", [e.emergency_contact_name, e.emergency_contact_phone].filter(Boolean).join(" · "), 2);
-  row("Address", [e.address, e.city, e.state, e.pincode].filter(Boolean).join(", "), 3);
+  row("Address", [e.address, e.city, e.state, e.pincode].filter(Boolean).join(", "), 4);
 
   doc.setDrawColor(...LIGHT); doc.setLineWidth(0.3); doc.line(lx, yy - 0.5, x + W - 4, yy - 0.5); yy += 2.6;
-  doc.setFont("helvetica", "normal"); doc.setFontSize(5.4); doc.setTextColor(...GREY);
+  doc.setFont(PAPER, "normal"); doc.setFontSize(5.4); doc.setTextColor(...GREY);
   doc.text("If found, please return to:", lx, yy); yy += 2.8;
-  doc.setTextColor(...INK); doc.setFontSize(5.8); doc.setFont("helvetica", "bold");
-  doc.text(iss.name, lx, yy); yy += 2.6; doc.setFont("helvetica", "normal");
-  const addr = (doc.splitTextToSize(iss.address, vw) as string[]).slice(0, 3);
-  doc.text(addr, lx, yy); yy += 2.5 * addr.length;
+  doc.setTextColor(...INK); doc.setFontSize(5.8); doc.setFont(PAPER, "bold");
+  write(doc, iss.name, lx, yy); yy += 2.6; doc.setFont(PAPER, "normal");
+  fitLines(doc, iss.address, vw, 3, 5.8, 4.5).lines.forEach((l) => { write(doc, l, lx, yy); yy += 2.5; });
+  doc.setFontSize(5.8);
   if (iss.phone) doc.text(`Ph: ${iss.phone}`, lx, yy);
 
   doc.setDrawColor(...INK); doc.setLineWidth(0.2); doc.line(x + W - 24, y + H - 9.5, x + W - 4, y + H - 9.5);
   doc.setFontSize(5); doc.setTextColor(...GREY); doc.text("Authorised signatory", x + W - 14, y + H - 7.2, { align: "center" });
 
   doc.setFillColor(...TEAL); doc.rect(x, y + H - 5, W, 5, "F");
-  doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "normal");
+  doc.setTextColor(255, 255, 255); doc.setFont(PAPER, "normal");
   const note = "Company property · return on leaving";
-  fitText(doc, note, W - 4, 5);
-  doc.text(note, cx, y + H - 1.9, { align: "center" });
+  centred(doc, note, cx, y + H - 1.9, W - 4, 5);
 }
 
-export async function makeIdCards(employees: CardEmployee[], layout: "card" | "a4") {
-  const iss = await issuer();
+/** The cards as a PDF, and how many of them have no photo. */
+export async function idCardsPdf(employees: CardEmployee[], layout: "card" | "a4") {
+  const [iss, letters] = await Promise.all([issuer(), loadLetters()]);
   const photos = await Promise.all(employees.map((e) => loadPhoto(e.photo_path, 26, 32)));
   let doc: jsPDF;
   if (layout === "card") {
-    doc = new jsPDF({ unit: "mm", format: [W, H], orientation: "portrait" });
+    doc = new jsPDF({ unit: "mm", format: [W, H], orientation: "portrait" }); setLetters(doc, letters);
     employees.forEach((e, i) => {
       if (i) doc.addPage([W, H], "portrait");
       front(doc, 0, 0, e, photos[i]);
@@ -165,7 +166,7 @@ export async function makeIdCards(employees: CardEmployee[], layout: "card" | "a
       back(doc, 0, 0, e, iss);
     });
   } else {
-    doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+    doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" }); setLetters(doc, letters);
     const cols = 3, rows = 3, gap = 4;
     const ox = (210 - (cols * W + (cols - 1) * gap)) / 2, oy = (297 - (rows * H + (rows - 1) * gap)) / 2;
     const cut = (x: number, y: number) => { doc.setDrawColor(200, 200, 200); doc.setLineWidth(0.1); doc.rect(x, y, W, H); };
@@ -185,9 +186,15 @@ export async function makeIdCards(employees: CardEmployee[], layout: "card" | "a
       });
     }
   }
+  return { doc, missing: photos.filter((p) => !p).length };
+}
+
+/** Downloads the cards. Returns how many were printed without a photo. */
+export async function makeIdCards(employees: CardEmployee[], layout: "card" | "a4") {
+  const { doc, missing } = await idCardsPdf(employees, layout);
   const name = employees.length === 1 ? `ID card ${employees[0].employee_code}` : `ID cards (${employees.length})`;
   doc.save(`${name}${layout === "a4" ? " A4" : ""}.pdf`);
-  return photos.filter((p) => !p).length; // how many printed without a photo
+  return missing;
 }
 
 /** Shrinks a picked photo to ≤ 900 px on the long side, as JPEG. */

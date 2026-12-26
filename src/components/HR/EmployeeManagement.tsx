@@ -1,3 +1,6 @@
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useEffect, useRef, useState } from "react";
@@ -386,10 +389,14 @@ export function EmployeeManagement() {
     setIsDialogOpen(true);
   };
 
-  const { rows: shown, close } = find((employees ?? [])
+  const [sort, setSort] = useState("");
+  const { rows: found, close } = find((employees ?? [])
     .filter((e: any) => view === 'all' || (view === 'left') === !!(e.leaving_date && e.status !== 'active' && e.status !== 'on_leave' && e.leaving_date <= todayIso()))
     , search, (e: any) => textOf(e.employee_code, e.first_name, e.last_name, e.position, e.department, e.email, e.city));
 
+  const shown = sortRows(found, sort, (e: any, key) => (key === "position" ? e.position : key === "department" ? e.department : key === "joined" ? e.hire_date : key === "status" ? e.status : employeeName(e)));
+  // Only what the list itself shows. ID numbers, bank, salary, date of birth, address and phone never go into this file.
+  const sheet = () => shown.map((e: any) => [e.employee_code, employeeName(e), e.position, e.department, e.hire_date ? fmtDate(e.hire_date) : "", String(e.status).replace(/_/g, " "), e.leaving_date ? fmtDate(e.leaving_date) : ""]);
   const ids = shown.map((e: any) => e.id as string);
   const viewing = (employees ?? []).find((e: any) => e.id === viewingId);
   const unsaved = !!editingEmployee && (JSON.stringify(formData) !== before || !!photo.file || photo.remove);
@@ -690,9 +697,10 @@ export function EmployeeManagement() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[16rem] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className="pl-9" placeholder="Search code, name, position, department, phone…" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Input className="pl-9" placeholder="Search code, name, position, department, email or city" aria-label="Search employees" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <Segmented label="Show" value={view} onChange={setView} options={[['working', 'Working'], ['left', 'Left'], ['all', 'All']]} />
+            {shown.length > 0 && <ExcelButton name="Employees" header={["Code", "Employee", "Position", "Department", "Joined", "Status", "Leaving date"]} rows={sheet} />}
             <Button onClick={handleAddNew}><Plus className="h-4 w-4 mr-1" /> Add employee</Button>
           </div>
 
@@ -727,11 +735,11 @@ export function EmployeeManagement() {
                               checked={shown.length > 0 && shown.every((e: any) => selected.has(e.id))}
                               onCheckedChange={(v) => setSelected(v ? new Set(shown.map((e: any) => e.id)) : new Set())} />
                   </TableHead>
-                  <TableHead>Employee</TableHead>
-                  <TableHead>Position</TableHead>
-                  <TableHead>Department</TableHead>
-                  <TableHead className="whitespace-nowrap">Joined</TableHead>
-                  <TableHead>Status</TableHead>
+                  <SortHead name="name" sort={sort} onSort={setSort}>Employee</SortHead>
+                  <SortHead name="position" sort={sort} onSort={setSort}>Position</SortHead>
+                  <SortHead name="department" sort={sort} onSort={setSort}>Department</SortHead>
+                  <SortHead name="joined" down sort={sort} onSort={setSort}>Joined</SortHead>
+                  <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
                   <TableHead className="w-[8.5rem] text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name" translatable="false">Grammy ERP</string>
+  <string name="scan">Scan a label</string>
+  <string name="dispatch">New dispatch</string>
+  <string name="tasks">My tasks</string>
+  <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://erp.grammyelectronics.com\"}}]</string>
+  <string name="share_target" translatable="false">{\"action\": \"https://erp.grammyelectronics.com/share\", \"method\": \"POST\", \"enctype\": \"multipart/form-data\", \"params\": {\"files\": [{\"name\": \"files\", \"accept\": [\"application/pdf\", \"image/*\", \"text/csv\", \"text/comma-separated-values\", \"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"]}]}}</string>
+</resources>

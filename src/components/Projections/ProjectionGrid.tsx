@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { Fragment, useMemo } from "react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -99,7 +100,14 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
   const th = "border-b border-border px-3 py-2.5 text-left group-title";
   const num = "px-3 py-2 text-right tabular-nums";
 
+  const sum = (list?: CellItem[]) => (list ?? []).reduce((s, c) => s + c.quantity, 0);
+  /** The grid without its total rows: two columns for each month, what is projected and what is confirmed. */
+  const sheet = () => models.flatMap((m) => m.brands.map((b) => [m.code, b.part.part_code, b.part.name, m.group ? "" : brandName(b.part.brand), [...b.customers.values()].join(", "),
+    ...months.flatMap((x) => [sum(b.cells[x]) || "", b.po[x] || ""]), b.total || "", b.ordered || "", inPlans.get(b.part.id) || ""]));
+
   return (
+    <div className="space-y-3">
+    <div className="flex justify-end"><ExcelButton name="Projections" header={["Model", "Part code", "Product", "Brand", "Customers", ...months.flatMap((m) => [monthLabel(m), `${monthLabel(m)} PO`]), "Total", "Total PO", "In plans"]} rows={sheet} /></div>
     <div className="overflow-x-auto rounded-md border">
       <table className="w-full min-w-max border-collapse text-sm">
         <thead className="bg-surface-2">
@@ -168,6 +176,7 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
           </tr>
         </tfoot>
       </table>
+    </div>
     </div>
   );
 }

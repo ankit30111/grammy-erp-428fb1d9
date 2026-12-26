@@ -1,0 +1,18 @@
+{
+  "id": "/", "name": "Grammy ERP", "short_name": "Grammy ERP", "description": "Plans, purchase, store, quality and dispatch of the Grammy factory",
+  "start_url": "/dashboard", "scope": "/", "display": "standalone", "background_color": "#005D63", "theme_color": "#005D63", "lang": "en",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Scan a label", "url": "/dashboard?scan=1", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "New dispatch", "url": "/sales?tab=dispatch&new=1", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "My tasks", "url": "/my-tasks", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": {
+    "action": "/share", "method": "POST", "enctype": "multipart/form-data",
+    "params": { "files": [{ "name": "files", "accept": ["application/pdf", "image/*", "text/csv", ".csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"] }] }
+  }
+}

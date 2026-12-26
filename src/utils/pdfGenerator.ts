@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
 import { format } from 'date-fns';
+import { PAPER, setLetters, widthOf, wrap, write } from '@/lib/paper';
 
 export interface PDFGenerationOptions {
   filename?: string;
@@ -16,182 +16,165 @@ export class PDFGenerator {
   private margin: number = 20;
   private currentY: number = 20;
 
-  constructor(options: PDFGenerationOptions = {}) {
+  /** `letters` come from loadLetters(): they have the rupee sign, the built-in ones do not. */
+  constructor(letters: string[], options: PDFGenerationOptions = {}) {
     this.pdf = new jsPDF({
       orientation: options.orientation || 'portrait',
       unit: 'mm',
-      format: options.format || 'a4'
+      format: options.format || 'a4',
+      compress: true
     });
-    
+    setLetters(this.pdf, letters);
+
     this.pageWidth = this.pdf.internal.pageSize.getWidth();
     this.pageHeight = this.pdf.internal.pageSize.getHeight();
   }
 
+  private font(size: number, weight: 'normal' | 'bold' = 'normal') {
+    this.pdf.setFontSize(size);
+    this.pdf.setFont(PAPER, weight);
+  }
+
+  /** What is written ends here: the footer is below. */
+  private get bottom() { return this.pageHeight - 24; }
+
+  /** Starts a new page when what follows would not fit. */
+  keepRoom(height: number) { if (this.currentY + height > this.bottom) this.addPage(); }
+
   // Add company header
   addCompanyHeader(companyName: string = "Grammy Electronics") {
-    // Company logo area (placeholder)
-    this.pdf.setFillColor(240, 240, 240);
-    this.pdf.rect(this.margin, this.currentY, 40, 20, 'F');
-    
-    // Company name
-    this.pdf.setFontSize(20);
-    this.pdf.setFont('helvetica', 'bold');
-    this.pdf.text(companyName, this.margin + 45, this.currentY + 8);
-    
+    this.font(20, 'bold');
+    write(this.pdf, companyName, this.margin, this.currentY + 8);
+
     // Subtitle
-    this.pdf.setFontSize(10);
-    this.pdf.setFont('helvetica', 'normal');
-    this.pdf.text('Manufacturing Management System', this.margin + 45, this.currentY + 15);
-    
-    this.currentY += 30;
+    this.font(10);
+    write(this.pdf, 'Manufacturing Management System', this.margin, this.currentY + 15);
+
+    this.currentY += 22;
     this.addLine();
   }
 
   // Add document title
   addDocumentTitle(title: string, documentNumber?: string) {
-    this.pdf.setFontSize(16);
-    this.pdf.setFont('helvetica', 'bold');
-    this.pdf.text(title, this.margin, this.currentY);
-    
+    this.currentY += 3;
+    this.font(10);
+    const dateText = `Generated: ${format(new Date(), 'dd-MM-yyyy HH:mm')}`;
+    const right = this.pageWidth - this.margin, dateWidth = widthOf(this.pdf, dateText);
+    write(this.pdf, dateText, right, this.currentY, 'right');
+
+    this.font(16, 'bold');
+    write(this.pdf, title, this.margin, this.currentY);
+    const titleEnd = this.margin + widthOf(this.pdf, title) + 10;
+
     if (documentNumber) {
-      const titleWidth = this.pdf.getTextWidth(title);
-      this.pdf.setFontSize(12);
-      this.pdf.setFont('helvetica', 'normal');
-      this.pdf.text(`#${documentNumber}`, this.margin + titleWidth + 10, this.currentY);
+      this.font(12);
+      const number = `#${documentNumber}`, fits = titleEnd + widthOf(this.pdf, number) + 5 < right - dateWidth;
+      if (!fits) this.currentY += 7;
+      write(this.pdf, number, fits ? titleEnd : this.margin, this.currentY);
     }
-    
-    // Date
-    this.pdf.setFontSize(10);
-    this.pdf.setFont('helvetica', 'normal');
-    const dateText = `Generated: ${format(new Date(), 'dd/MM/yyyy HH:mm')}`;
-    const dateWidth = this.pdf.getTextWidth(dateText);
-    this.pdf.text(dateText, this.pageWidth - this.margin - dateWidth, this.currentY);
-    
-    this.currentY += 15;
+
+    this.currentY += 6;
     this.addLine();
   }
 
   // Add section header
   addSectionHeader(title: string) {
+    this.keepRoom(28); // never alone at the end of a page
     this.currentY += 5;
-    this.pdf.setFontSize(12);
-    this.pdf.setFont('helvetica', 'bold');
-    this.pdf.text(title, this.margin, this.currentY);
+    this.font(12, 'bold');
+    write(this.pdf, title, this.margin, this.currentY);
     this.currentY += 8;
   }
 
   // Add key-value pairs
   addKeyValuePairs(data: Array<{ label: string; value: string }>, columns: number = 2) {
-    const columnWidth = (this.pageWidth - 2 * this.margin) / columns;
-    let currentColumn = 0;
-    const startY = this.currentY;
+    const columnWidth = (this.pageWidth - 2 * this.margin) / columns, step = 4;
 
-    this.pdf.setFontSize(9);
-    
-    data.forEach((item, index) => {
-      const x = this.margin + (currentColumn * columnWidth);
-      const y = startY + Math.floor(index / columns) * 12;
-      
-      // Label
-      this.pdf.setFont('helvetica', 'bold');
-      this.pdf.text(`${item.label}:`, x, y);
-      
-      // Value
-      this.pdf.setFont('helvetica', 'normal');
-      const labelWidth = this.pdf.getTextWidth(`${item.label}:`);
-      this.pdf.text(item.value, x + labelWidth + 3, y);
-      
-      currentColumn = (currentColumn + 1) % columns;
-    });
-    
-    this.currentY = startY + Math.ceil(data.length / columns) * 12 + 5;
+    for (let i = 0; i < data.length; i += columns) {
+      const row = data.slice(i, i + columns).map((item) => {
+        this.font(9, 'bold');
+        const label = `${item.label}:`, labelWidth = widthOf(this.pdf, label) + 3;
+        this.font(9);
+        const room = columnWidth - labelWidth - 4;
+        // a line to sign on is made shorter, it does not go on below
+        if (/^_+$/.test(item.value)) return { label, labelWidth, lines: wrap(this.pdf, item.value, room).slice(0, 1) };
+        return { label, labelWidth, lines: wrap(this.pdf, item.value, room) };
+      });
+      const extra = (Math.max(...row.map((r) => r.lines.length)) - 1) * step;
+      this.keepRoom(extra);
+      row.forEach((r, c) => {
+        const x = this.margin + c * columnWidth;
+        this.font(9, 'bold');
+        write(this.pdf, r.label, x, this.currentY);
+        this.font(9);
+        r.lines.forEach((l, n) => write(this.pdf, l, x + r.labelWidth, this.currentY + n * step));
+      });
+      this.currentY += 8 + extra;
+    }
+    this.currentY += 1;
   }
 
-  /** Starts a new page when what follows would not fit. */
-  keepRoom(height: number) { if (this.currentY + height > this.pageHeight - this.margin) this.addPage(); }
+  /** Text over the whole width: a note, the terms. It goes on over the page when it is long. */
+  addText(paragraphs: string[]) {
+    this.font(9);
+    paragraphs.forEach((p) => {
+      wrap(this.pdf, p, this.pageWidth - 2 * this.margin).forEach((l) => { if (this.currentY > this.bottom) { this.addPage(); this.font(9); } write(this.pdf, l, this.margin, this.currentY); this.currentY += 4; });
+      this.currentY += 2;
+    });
+    this.currentY += 3;
+  }
 
   /** What is inside a wire set: a short block for each wire. A block never breaks over two pages. */
   addWireSet(title: string, lines: { no: number; head: string; qty: string; end1: string; end2: string; body: string }[]) {
-    const left = this.margin, width = this.pageWidth - 2 * this.margin, room = (h: number) => { if (this.currentY + h > this.pageHeight - this.margin) this.addPage(); };
-    room(24); this.pdf.setTextColor(0, 0, 0); this.pdf.setFont('helvetica', 'bold'); this.pdf.setFontSize(9); this.pdf.text(title, left, this.currentY + 4); this.currentY += 7;
+    const left = this.margin, width = this.pageWidth - 2 * this.margin, pdf = this.pdf, step = 3.6;
+    this.keepRoom(24); pdf.setTextColor(0, 0, 0); this.font(9, 'bold');
+    wrap(pdf, title, width).forEach((t) => { write(pdf, t, left, this.currentY + 4); this.currentY += 4; }); this.currentY += 3;
     lines.forEach((l) => {
-      this.pdf.setFontSize(8); this.pdf.setFont('helvetica', 'normal');
-      const text = [l.end1, l.end2, l.body].flatMap((t) => this.pdf.splitTextToSize(t, width - 10) as string[]), h = 5 + text.length * 3.6 + 2; room(h);
-      this.pdf.setDrawColor(210, 210, 210); this.pdf.line(left, this.currentY, left + width, this.currentY);
-      this.pdf.setFont('helvetica', 'bold'); this.pdf.text(String(l.no), left + 1, this.currentY + 4); this.pdf.text(l.head, left + 8, this.currentY + 4); this.pdf.text(l.qty, left + width, this.currentY + 4, { align: 'right' });
-      this.pdf.setFont('helvetica', 'normal'); text.forEach((t, i) => this.pdf.text(t, left + 8, this.currentY + 7.8 + i * 3.6)); this.currentY += h;
+      this.font(8, 'bold'); const head = wrap(pdf, l.head, width - 12 - widthOf(pdf, l.qty));
+      this.font(8); const text = [l.end1, l.end2, l.body].flatMap((t) => wrap(pdf, t, width - 10)), h = 7 + (head.length - 1 + text.length) * step; this.keepRoom(h);
+      pdf.setDrawColor(210, 210, 210); pdf.line(left, this.currentY, left + width, this.currentY);
+      this.font(8, 'bold'); write(pdf, String(l.no), left + 1, this.currentY + 4); head.forEach((t, i) => write(pdf, t, left + 8, this.currentY + 4 + i * step)); write(pdf, l.qty, left + width, this.currentY + 4, 'right');
+      this.font(8); text.forEach((t, i) => write(pdf, t, left + 8, this.currentY + 4 + (head.length + i) * step)); this.currentY += h;
     });
     this.currentY += 4;
   }
 
-  // Add table
+  /** A table. Long text goes on in the next line of its cell, a row never breaks over two pages, and the headings come again on every page. */
   addTable(headers: string[], rows: string[][], options: {
     headerBg?: [number, number, number];
     cellPadding?: number;
     fontSize?: number;
+    /** How wide the columns are against each other; all the same when left out. */
+    widths?: number[];
   } = {}) {
-    const {
-      headerBg = [52, 73, 94],
-      cellPadding = 3,
-      fontSize = 8
-    } = options;
+    const { headerBg = [52, 73, 94], cellPadding = 2, fontSize = 8, widths = headers.map(() => 1) } = options;
+    const tableWidth = this.pageWidth - 2 * this.margin, sum = widths.reduce((a, b) => a + b, 0), step = fontSize * 0.45;
+    const cols = widths.map((w) => (w / sum) * tableWidth), left = cols.map((_, i) => this.margin + cols.slice(0, i).reduce((a, b) => a + b, 0));
+    const lay = (cells: string[]) => { const lines = cells.map((c, i) => wrap(this.pdf, String(c), cols[i] - 2 * cellPadding)); return { lines, h: 8 + (Math.max(...lines.map((l) => l.length)) - 1) * step }; };
+    const print = ({ lines }: ReturnType<typeof lay>) => lines.forEach((cell, i) => cell.forEach((t, n) => write(this.pdf, t, left[i] + cellPadding, this.currentY + 5 + n * step)));
 
-    const tableWidth = this.pageWidth - 2 * this.margin;
-    const columnWidth = tableWidth / headers.length;
-    const rowHeight = 8;
+    let top = 0;
+    const head = () => {
+      this.font(fontSize, 'bold'); const h = lay(headers); top = this.currentY;
+      this.pdf.setFillColor(...headerBg); this.pdf.rect(this.margin, top, tableWidth, h.h, 'F');
+      this.pdf.setTextColor(255, 255, 255); print(h); this.currentY += h.h;
+      this.pdf.setTextColor(0, 0, 0); this.font(fontSize);
+    };
+    /** The frame and the lines between the columns, for the part of the table on this page. */
+    const frame = () => {
+      this.pdf.setDrawColor(200, 200, 200); this.pdf.rect(this.margin, top, tableWidth, this.currentY - top);
+      left.slice(1).forEach((x) => this.pdf.line(x, top, x, this.currentY));
+    };
 
-    this.pdf.setFontSize(fontSize);
-    
-    // Check if table fits on current page
-    const tableHeight = (rows.length + 1) * rowHeight;
-    if (this.currentY + tableHeight > this.pageHeight - this.margin) {
-      this.addPage();
-    }
-
-    // Headers
-    this.pdf.setFillColor(...headerBg);
-    this.pdf.rect(this.margin, this.currentY, tableWidth, rowHeight, 'F');
-    
-    this.pdf.setTextColor(255, 255, 255);
-    this.pdf.setFont('helvetica', 'bold');
-    
-    headers.forEach((header, index) => {
-      const x = this.margin + (index * columnWidth) + cellPadding;
-      this.pdf.text(header, x, this.currentY + 5);
+    head();
+    rows.forEach((row, n) => {
+      const r = lay(row);
+      if (this.currentY + r.h > this.bottom) { frame(); this.addPage(); head(); }
+      if (n % 2 === 0) { this.pdf.setFillColor(249, 249, 249); this.pdf.rect(this.margin, this.currentY, tableWidth, r.h, 'F'); }
+      print(r); this.currentY += r.h;
     });
-    
-    this.currentY += rowHeight;
-    
-    // Rows
-    this.pdf.setTextColor(0, 0, 0);
-    this.pdf.setFont('helvetica', 'normal');
-    
-    rows.forEach((row, rowIndex) => {
-      // Alternate row colors
-      if (rowIndex % 2 === 0) {
-        this.pdf.setFillColor(249, 249, 249);
-        this.pdf.rect(this.margin, this.currentY, tableWidth, rowHeight, 'F');
-      }
-      
-      row.forEach((cell, cellIndex) => {
-        const x = this.margin + (cellIndex * columnWidth) + cellPadding;
-        this.pdf.text(cell.toString(), x, this.currentY + 5);
-      });
-      
-      this.currentY += rowHeight;
-    });
-    
-    // Table border
-    this.pdf.setDrawColor(200, 200, 200);
-    this.pdf.rect(this.margin, this.currentY - (rows.length + 1) * rowHeight, tableWidth, (rows.length + 1) * rowHeight);
-    
-    // Column dividers
-    for (let i = 1; i < headers.length; i++) {
-      const x = this.margin + (i * columnWidth);
-      this.pdf.line(x, this.currentY - (rows.length + 1) * rowHeight, x, this.currentY);
-    }
-    
-    this.currentY += 10;
+    frame();
+    this.currentY += 6;
   }
 
   // Add line separator
@@ -207,27 +190,19 @@ export class PDFGenerator {
     this.currentY = 20;
   }
 
-  // Add footer
+  /** The foot of every page. Call it last, when all pages are there. */
   addFooter(text: string = '') {
-    const footerY = this.pageHeight - 15;
-    
-    this.pdf.setFontSize(8);
-    this.pdf.setFont('helvetica', 'normal');
-    this.pdf.setTextColor(128, 128, 128);
-    
-    // Page number
-    const pageNum = `Page ${this.pdf.getCurrentPageInfo().pageNumber}`;
-    const pageNumWidth = this.pdf.getTextWidth(pageNum);
-    this.pdf.text(pageNum, this.pageWidth - this.margin - pageNumWidth, footerY);
-    
-    // Footer text
-    if (text) {
-      this.pdf.text(text, this.margin, footerY);
+    const footerY = this.pageHeight - 15, pages = this.pdf.getNumberOfPages();
+
+    for (let n = 1; n <= pages; n++) {
+      this.pdf.setPage(n);
+      this.font(8);
+      this.pdf.setTextColor(128, 128, 128);
+      write(this.pdf, `Page ${n} of ${pages}`, this.pageWidth - this.margin, footerY, 'right');
+      if (text) write(this.pdf, text, this.margin, footerY);
+      this.pdf.setDrawColor(200, 200, 200);
+      this.pdf.line(this.margin, footerY - 5, this.pageWidth - this.margin, footerY - 5);
     }
-    
-    // Footer line
-    this.pdf.setDrawColor(200, 200, 200);
-    this.pdf.line(this.margin, footerY - 5, this.pageWidth - this.margin, footerY - 5);
   }
 
   // Save PDF
@@ -245,34 +220,3 @@ export class PDFGenerator {
     return this.pdf.output('dataurlstring');
   }
 }
-
-// Utility function to generate PDF from HTML element
-export const generatePDFFromHTML = async (
-  element: HTMLElement,
-  options: PDFGenerationOptions = {}
-): Promise<jsPDF> => {
-  const canvas = await html2canvas(element, {
-    scale: 2,
-    useCORS: true,
-    allowTaint: true
-  });
-
-  const imgData = canvas.toDataURL('image/png');
-  const pdf = new jsPDF({
-    orientation: options.orientation || 'portrait',
-    unit: 'mm',
-    format: options.format || 'a4'
-  });
-
-  const imgWidth = pdf.internal.pageSize.getWidth();
-  const imgHeight = (canvas.height * imgWidth) / canvas.width;
-  
-  pdf.addImage(imgData, 'PNG', 0, 0, imgWidth, imgHeight);
-  
-  return pdf;
-};
-
-// Utility function to download PDF
-export const downloadPDF = (pdf: jsPDF, filename: string) => {
-  pdf.save(filename);
-};

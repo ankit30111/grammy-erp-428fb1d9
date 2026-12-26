@@ -1,4 +1,4 @@
-import type { PDFFont } from "pdf-lib";
+import { PAPER, fitLines, loadLetters, setLetters, write } from "@/lib/paper";
 
 export interface LabelPart { part_code: string; name: string; is_ccl?: boolean | null }
 export const LABEL_SIZES = { a4: "A4 sheet, 24 labels", roll: "Label roll, 50 × 25 mm" } as const;
@@ -10,21 +10,21 @@ export const partOfScan = (text: string): string | null => { const t = text.trim
 
 /** Labels with QR code, part code and name, ready to print. */
 export async function labelsPdf(parts: LabelPart[], size: LabelSize, copies: number): Promise<Blob> {
-  const [{ PDFDocument, StandardFonts, rgb }, { default: qrcode }] = await Promise.all([import("pdf-lib"), import("qrcode-generator")]), mm = 72 / 25.4;
-  const doc = await PDFDocument.create(), bold = await doc.embedFont(StandardFonts.HelveticaBold), plain = await doc.embedFont(StandardFonts.Helvetica);
-  const sheet = size === "a4", W = (sheet ? 70 : 50) * mm, H = (sheet ? 37.125 : 25) * mm, per = sheet ? 24 : 1, page0: [number, number] = sheet ? [210 * mm, 297 * mm] : [W, H], pad = (sheet ? 4 : 2) * mm;
-  const safe = (s: string) => s.replace(/[^\x20-\x7e\xa0-\xff]/g, " ").replace(/\s+/g, " ").trim();
-  const wrap = (text: string, font: PDFFont, pt: number, max: number, lines: number) => { const out: string[] = []; let now = ""; for (const word of text.split(" ")) { const next = now ? `${now} ${word}` : word; if (font.widthOfTextAtSize(next, pt) <= max) now = next; else { if (now) out.push(now); now = word; while (font.widthOfTextAtSize(now, pt) > max) now = now.slice(0, -1); } } if (now) out.push(now); return out.slice(0, lines); };
-  const all = parts.flatMap((p) => Array.from({ length: copies }, () => p)); let page = doc.addPage(page0);
-  all.forEach((p, i) => {
-    if (i && i % per === 0) page = doc.addPage(page0);
-    const n = i % per, x = sheet ? (n % 3) * W : 0, y = page0[1] - (sheet ? Math.floor(n / 3) + 1 : 1) * H;
+  const [{ default: jsPDF }, { default: qrcode }, letters] = await Promise.all([import("jspdf"), import("qrcode-generator"), loadLetters()]), pt = 25.4 / 72;
+  const sheet = size === "a4", W = sheet ? 70 : 50, H = sheet ? 37.125 : 25, per = sheet ? 24 : 1, page: [number, number] = sheet ? [210, 297] : [W, H], pad = sheet ? 4 : 2, turn = sheet ? "portrait" : "landscape";
+  const doc = new jsPDF({ unit: "mm", format: page, orientation: turn, compress: true }); setLetters(doc, letters); doc.setFillColor(0, 0, 0);
+  parts.flatMap((p) => Array.from({ length: copies }, () => p)).forEach((p, i) => {
+    if (i && i % per === 0) doc.addPage(page, turn);
+    const n = i % per, x = sheet ? (n % 3) * W : 0, y = sheet ? Math.floor(n / 3) * H : 0;
     const qr = qrcode(0, "M"); qr.addData(partLink(p.part_code)); qr.make();
-    const dots = qr.getModuleCount(), side = H - 2 * pad, dot = side / dots; for (let r = 0; r < dots; r++) for (let c = 0; c < dots; c++) if (qr.isDark(r, c)) page.drawRectangle({ x: x + pad + c * dot, y: y + H - pad - (r + 1) * dot, width: dot * 1.02, height: dot * 1.02, color: rgb(0, 0, 0) });
-    const tx = x + pad * 1.7 + side, room = x + W - pad - tx; let pt = sheet ? 17 : 13; while (bold.widthOfTextAtSize(safe(p.part_code), pt) > room) pt -= 0.5;
-    let ty = y + H - pad - pt * 0.8; page.drawText(safe(p.part_code), { x: tx, y: ty, size: pt, font: bold }); const small = sheet ? 8.5 : 6.5; ty -= small * 1.7;
-    for (const l of wrap(safe(p.name), plain, small, room, p.is_ccl ? 3 : 4)) { page.drawText(l, { x: tx, y: ty, size: small, font: plain }); ty -= small * 1.25; }
-    if (p.is_ccl) page.drawText("CCL", { x: tx, y: y + pad, size: small + 1, font: bold });
+    const dots = qr.getModuleCount(), side = H - 2 * pad, dot = side / dots; for (let r = 0; r < dots; r++) for (let c = 0; c < dots; c++) if (qr.isDark(r, c)) doc.rect(x + pad + c * dot, y + pad + r * dot, dot * 1.02, dot * 1.02, "F");
+    const tx = x + pad * 1.7 + side, room = x + W - pad - tx, small = sheet ? 8.5 : 6.5, foot = y + H - pad;
+    doc.setFont(PAPER, "bold"); const code = fitLines(doc, p.part_code, room, 1, sheet ? 17 : 13, 5); let ty = y + pad + code.size * 0.8 * pt; write(doc, code.lines[0], tx, ty); ty += small * 1.7 * pt;
+    // a long name gets smaller letters before anything of it is cut
+    doc.setFont(PAPER, "normal"); const space = foot - (p.is_ccl ? (small + 3) * pt : 0) - ty; let name = fitLines(doc, p.name, room, 1, small, small);
+    for (let s = small; s >= 5; s -= 0.5) { name = fitLines(doc, p.name, room, Math.floor(space / (s * 1.25 * pt)) + 1, s, s); if (!name.lines[name.lines.length - 1].endsWith("…")) break; }
+    name.lines.forEach((l, k) => write(doc, l, tx, ty + k * name.size * 1.25 * pt));
+    if (p.is_ccl) { doc.setFont(PAPER, "bold"); doc.setFontSize(small + 1); write(doc, "CCL", tx, foot); }
   });
-  return new Blob([(await doc.save()) as BlobPart], { type: "application/pdf" });
+  return doc.output("blob");
 }

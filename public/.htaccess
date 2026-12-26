@@ -16,7 +16,7 @@ DirectoryIndex index.html
   Header set X-Content-Type-Options "nosniff"
   Header set Referrer-Policy "strict-origin-when-cross-origin"
   # Always check for a new version of the page; hashed assets never change
-  <FilesMatch "\.html$">
+  <FilesMatch "(\.html|\.webmanifest|^sw\.js|^assetlinks\.json)$">
     Header set Cache-Control "no-cache, must-revalidate"
   </FilesMatch>
   <FilesMatch "\.(litertlm|wasm)$">
@@ -29,5 +29,6 @@ DirectoryIndex index.html
 
 <IfModule mod_mime.c>
   AddType application/wasm .wasm
+  AddType application/manifest+json .webmanifest
   AddType application/octet-stream .litertlm
 </IfModule>

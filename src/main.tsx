@@ -8,6 +8,7 @@ import App from './App.tsx'
 import '@fontsource-variable/figtree'
 import '@fontsource-variable/jetbrains-mono'
 import './index.css'
+import { startPhoneApp } from '@/lib/phoneApp'
 
 // Create a QueryClient instance
 const queryClient = new QueryClient({
@@ -18,6 +19,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+startPhoneApp()
 
 const container = document.getElementById("root");
 if (!container) throw new Error("Root element not found");
