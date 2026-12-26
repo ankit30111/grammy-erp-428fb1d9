@@ -4,7 +4,7 @@
  * table is found by its headings. Sums on the page (quantity × rate, total) prove what was read. What cannot be
  * read stays empty; nothing is guessed. Runs on the computer of the user, nothing is sent anywhere.
  */
-export interface Word { t: string; x: number; y: number; w: number; h: number }
+export interface Word { t: string; x: number; y: number; w: number; h: number; /** Only from a picture: how certain the reader is, 0 to 1. */ c?: number }
 export interface PoLine { code: string; text: string; quantity: number | null; rate: number | null; amount: number | null; due_on: string; warn: string[] }
 export interface ReadPo { number: string; date: string; delivery: string; buyers: string[]; /** Only the names under "Bill to" or "Buyer", without the signature. */ billed: string[]; gstins: string[]; lines: PoLine[]; total: number | null; notes: string[]; words: string }
 
