@@ -1,4 +1,5 @@
 import type { Marks } from "@/hooks/usePartMarks";
+import { plainSigns as safe } from "@/lib/paper";
 
 /**
  * Prints a band on top of a part's sheet (the IQC checklist) when it is opened or downloaded: violet when the part
@@ -22,7 +23,6 @@ async function onPdf(blob: Blob, { code, name, marks }: SheetOf) {
   const doc = await PDFDocument.load(await blob.arrayBuffer(), { updateMetadata: false });
   const bold = await doc.embedFont(StandardFonts.HelveticaBold), plain = await doc.embedFont(StandardFonts.Helvetica);
   const ink = (c: number[]) => rgb(c[0] / 255, c[1] / 255, c[2] / 255), white = rgb(1, 1, 1), grey = rgb(0.93, 0.93, 0.95), dark = rgb(0.13, 0.13, 0.16);
-  const safe = (t: string) => t.replace(/[^\x20-\x7e]/g, " ").replace(/\s+/g, " ").trim(); // the built-in letters of a PDF
   for (const page of doc.getPages()) {
     const box = page.getCropBox(), turn = ((page.getRotation().angle % 360) + 360) % 360, side = turn === 90 || turn === 270;
     const wide = side ? box.height : box.width, h = Math.max(20, Math.min(44, wide * 0.052)), x1 = box.x + box.width, y1 = box.y + box.height;
@@ -46,7 +46,7 @@ async function onPdf(blob: Blob, { code, name, marks }: SheetOf) {
       right -= h * 0.4;
     }
     let rest = safe([marks.ccl ? "Critical component" : "", name ?? ""].filter(Boolean).join("  |  ")); const s2 = size * 0.8;
-    while (rest && plain.widthOfTextAtSize(rest, s2) > right - u) rest = rest.slice(0, -1);
+    if (plain.widthOfTextAtSize(rest, s2) > right - u) { while (rest && plain.widthOfTextAtSize(`${rest}…`, s2) > right - u) rest = rest.slice(0, -1); rest = rest && `${rest.trimEnd()}…`; }
     if (rest) write(rest, u, base, s2, plain, text);
   }
   return new Blob([(await doc.save({ updateFieldAppearances: false })) as BlobPart], { type: "application/pdf" });
@@ -73,7 +73,7 @@ async function onPicture(blob: Blob, path: string, { code, name, marks }: SheetO
   }
   font(400, size * 0.8); c.fillStyle = text;
   let rest = [marks.ccl ? "Critical component" : "", name ?? ""].filter(Boolean).join("  |  ");
-  while (rest && c.measureText(rest).width > right - u) rest = rest.slice(0, -1);
+  if (c.measureText(rest).width > right - u) { while (rest && c.measureText(`${rest}…`).width > right - u) rest = rest.slice(0, -1); rest = rest && `${rest.trimEnd()}…`; }
   if (rest) c.fillText(rest, u, mid);
   const type = /\.png$/i.test(path) ? "image/png" : "image/jpeg";
   return await new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("picture"))), type, 0.92));

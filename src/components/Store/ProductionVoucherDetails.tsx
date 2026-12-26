@@ -123,7 +123,7 @@ const ProductionVoucherDetails = ({ voucherId, ids, onGo, onBack }: ProductionVo
             name,
             category
           ),
-          kit_preparation!inner(production_order_id)
+          kit_preparation!inner(production_order_id, sent_at)
         `)
         .eq("kit_preparation.production_order_id", voucherId);
 
@@ -466,7 +466,7 @@ const ProductionVoucherDetails = ({ voucherId, ids, onGo, onBack }: ProductionVo
   };
 
   // Generate PDF for production voucher
-  const handleGeneratePDF = () => {
+  const handleGeneratePDF = async () => {
     if (!productionOrder || !bom.length || dispatchedItems.length === 0) {
       toast({
         title: "Cannot Generate PDF",
@@ -483,7 +483,7 @@ const ProductionVoucherDetails = ({ voucherId, ids, onGo, onBack }: ProductionVo
         productName: productionOrder.parts?.name || "Unknown Product",
         productionQuantity: productionOrder.quantity,
         scheduledDate: productionOrder.planned_date,
-        dispatchedAt: new Date().toISOString(),
+        dispatchedAt: dispatchedItems.map((i: any) => i.kit_preparation?.sent_at).filter(Boolean).sort().pop() ?? null, // the last time material was sent
         dispatchedBy: "Store Department", // Could be enhanced to get current user
         materials: bom.map(bomItem => ({
           materialCode: bomItem.parts.part_code,
@@ -497,7 +497,7 @@ const ProductionVoucherDetails = ({ voucherId, ids, onGo, onBack }: ProductionVo
       };
 
       // Generate and download PDF
-      const pdf = generateProductionVoucherPDF(pdfData);
+      const pdf = await generateProductionVoucherPDF(pdfData);
       const filename = generateProductionVoucherFilename(productionOrder.voucher_number);
       pdf.save(filename);
 
