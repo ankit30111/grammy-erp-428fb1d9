@@ -52,6 +52,7 @@ export function recordOf(f: Pick<ErpFile, "rec_kind" | "rec_id" | "code">): stri
     case "vendor": return `/vendors?open=${id}`;
     case "customer": return `/management/customers?open=${id}`;
     case "customer_po": return `/customer-pos?open=${id}`;
+    case "dispatch": return `/sales?tab=dispatch&open=${id}`;
     case "complaint": return `/customer-complaints?tab=complaints&open=${id}`;
     case "grn": return `/grn?tab=tracking&open=${id}`;
     case "employee": return `/management/hr?tab=employees&open=${id}`;

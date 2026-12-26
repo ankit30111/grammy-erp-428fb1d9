@@ -5,12 +5,17 @@ const at = (p) => new URL(p, import.meta.url).pathname, load = async (f) => impo
 const { recognise } = await load("../src/lib/intake/what.ts"), { pageGrid } = await load("../src/lib/intake/toExcel.ts");
 const page = (...lines) => [lines.flatMap((l, i) => { let x = 40; return l.split(" ").map((t) => { const w = { t, x, y: 40 + i * 20, w: t.length * 6, h: 10 }; x += w.w + 5; return w; }); })];
 const known = { customers: [{ id: "c1", name: "Orbit Audio Pvt. Ltd." }], vendors: [{ id: "v1", name: "Oasis Cables" }, { id: "v2", name: "Grammy Electronics" }] };
-const doc = (...l) => ({ pages: page(...l), scan: false }), list = (...rows) => ({ pages: [], scan: false, rows });
+const doc = (...l) => ({ pages: page(...l), scan: false }), print = (...l) => ({ pages: [l.map((t, i) => ({ t, x: 40, y: 40 + i * 20, w: t.length * 6, h: 10 }))], scan: false }), list = (...rows) => ({ pages: [], scan: false, rows });
 const cases = [
   ["po.pdf", doc("Purchase Order", "Buyer: Orbit Audio Pvt. Ltd.", "P.O. No. OA/26-27/0201"), "customer-po"],
   ["bill.pdf", doc("Tax Invoice", "Oasis Cables", "Invoice No. INV/77", "Your PO No. GAPO-12_01"), "invoice", (g) => g.vendor === "v1" && g.orders[0] === "GAPO-12_01"],
   ["dc.pdf", doc("Delivery Challan", "Orbit Audio Pvt. Ltd.", "Challan No. DC/551", "Return of defective pieces for repair"), "challan"],
   ["dc2.pdf", doc("Delivery Challan", "Oasis Cables", "Challan No. 9", "Goods once sold are not taken for return"), "invoice"],
+  ["sale.pdf", print("Tax Invoice", "Grammy Electronics", "Invoice No. GE/26-27/118", "Buyer (Bill to)", "Orbit Audio Pvt. Ltd.", "Goods once sold will not be taken back for return"), "our-invoice", (g) => g.customer === "c1" && g.read.number === "GE/26-27/118"],
+  ["sale2.jpg", print("INVOICE", "Bill to: Orbit Audio Pvt. Ltd.", "Invoice No: 77", "for Grammy Electronics"), "our-invoice"],
+  ["tous.pdf", print("Tax Invoice", "Oasis Cables", "Invoice No. INV/78", "Buyer (Bill to)", "Grammy Electronics", "for Oasis Cables"), "invoice", (g) => g.vendor === "v1"],
+  ["tous2.pdf", print("Tax Invoice", "A New Vendor", "Invoice No. 5", "Consignee: Orbit Audio Pvt. Ltd.", "Bill to: Grammy Electronics", "Material for Grammy"), "invoice"],
+  ["fromcustomer.pdf", print("Tax Invoice", "Orbit Audio Pvt. Ltd.", "Invoice No. 9", "To, Grammy Electronics"), "invoice"],
   ["C-055 IQC.pdf", doc("Checklist"), "iqc", (g) => g.codes[0] === "C-055"], ["x.pdf", doc("INCOMING QUALITY INSPECTION REPORT", "Part C-055"), "iqc"], ["PQC E-121.pdf", doc("Checks"), "pqc"], ["OQC.pdf", doc("Checks"), "oqc"],
   ["Y-205 drawing.pdf", doc("Tolerance 0.1"), "drawing", (g) => g.codes[0] === "Y-205"], ["P-044.jpg", { pages: [[]], scan: true }, "image", (g) => g.codes[0] === "P-044"], ["WI TSA 5004.pdf", doc("Fix the woofer"), "instruction"], ["a.pdf", doc("PROCESS FLOW CHART"), "chart"],
   ["p.xlsx", list(["Part Code", "Category", "Part Name"], ["P-1", "P", "x"]), "parts-list"], ["c.xlsx", list(["Customer Code", "Customer Name"]), "customers-list"], ["s.csv", list(["Part Code", "Part Name", "Physical Count"]), "stock-count"],
@@ -20,6 +25,17 @@ let bad = 0; const ok = (c, t) => { console.log(c ? "ok   " : "FAIL ", t); bad +
 for (const [name, content, kind, more] of cases) { const g = recognise(name, content, known); if (kind) ok(g.kind === kind && (!more || more(g)), `${name}: ${g.kind}. ${g.why}`); }
 const w = (t, x, y) => ({ t, x, y, w: t.length * 6, h: 10 }), grid = pageGrid([w("Item", 40, 0), w("Qty", 200, 0), w("Rate", 300, 0), w("Red", 40, 20), w("cable", 63, 20), w("1,200", 198, 20), w("4.5", 304, 20), w("Total", 40, 40), w("5,400", 300, 40)]);
 ok(JSON.stringify(grid) === JSON.stringify([["Item", "Qty", "Rate"], ["Red cable", "1,200", "4.5"], ["Total", "", "5,400"]]), "a printed table becomes rows and columns");
+// our invoice against its dispatch
+const { readVehicle, productsOn, differences } = await load("../src/lib/intake/ourInvoice.ts");
+ok(readVehicle("Motor Vehicle No. HR26AB1234 Terms") === "HR 26 AB 1234" && readVehicle("dl 1c ab 1234") === "DL 1 CAB 1234" && readVehicle("22 BH 1234 AA") === "22 BH 1234 AA" && readVehicle("GSTIN 06ABCDE1234F1Z5 PO-12-1234") === "" && readVehicle("HR26AB1234 UP14CD5678") === "", "the vehicle on an invoice; two of them, or a GST number, is none");
+const ware = [{ id: "a", part_code: "E-158", name: "PCB NETWORK" }, { id: "b", part_code: "O-076", name: "BATTERY PACK" }, { id: "c", part_code: "JA-006-PH", name: "SPEAKER TAX2504" }], sold = (...l) => ({ lines: l.map(([text, quantity]) => ({ code: "", text, quantity, warn: [] })) }), here = (o) => Object.entries(o).map(([id, quantity]) => ({ part_id: id, code: ware.find((p) => p.id === id).part_code, quantity }));
+const differ = (inv, d) => differences(productsOn(sold(...inv), ware), here(d), ware).join("; ");
+for (const [inv, d, want, what] of [
+  [[["PCB Network (E-158)", 415], ["BATTERY PACK", 321], ["Freight charges", 1]], { a: 415, b: 321 }, "", "the same products and pieces, one by name, freight left out"],
+  [[["PCB Network E 158", 400], ["E-158", 15]], { a: 415 }, "", "one product on two lines"],
+  [[["E-158", 400]], { a: 415 }, "E-158: 400 on the invoice, 415 here", "other pieces"], [[["E-158", 415], ["O-076", 5]], { a: 415 }, "O-076 is on the invoice, but not on this dispatch", "a product too many"],
+  [[["E-158", 415]], { a: 415, b: 3 }, "O-076 is not on the invoice", "a product missing"], [[["Speaker TAX2504 black", 10]], { c: 10 }, "", "by type number"],
+  [[["Something else", 10]], { a: 10 }, "", "a name that is not known, but the same pieces: nothing is said"], [[["Something else", 12]], { a: 10 }, "12 pieces on the invoice, 10 here", "a name that is not known, and other pieces"], [[["E-158", 10], ["Something else", 4]], { a: 10 }, "Something else is on the invoice, but not on this dispatch", "all is there, and one more"], [[["Something else", null]], { a: 10 }, "", "nothing readable: nothing is said"]]) { const got = differ(inv, d); ok(got === want, `invoice: ${what}${got === want ? "" : `: ${got}`}`); }
 // rows copied from Excel, with and without headings
 const { readPasted, isTable, cellsOf } = await load("../src/lib/intake/pasted.ts"), short = (t) => readPasted(cellsOf(t)).map((r) => [r.code, r.quantity, r.price, r.due, r.usage].join("|")).join(" ");
 const paste = [

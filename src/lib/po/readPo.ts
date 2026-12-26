@@ -6,7 +6,7 @@
  */
 export interface Word { t: string; x: number; y: number; w: number; h: number }
 export interface PoLine { code: string; text: string; quantity: number | null; rate: number | null; amount: number | null; due_on: string; warn: string[] }
-export interface ReadPo { number: string; date: string; delivery: string; buyers: string[]; gstins: string[]; lines: PoLine[]; total: number | null; notes: string[]; words: string }
+export interface ReadPo { number: string; date: string; delivery: string; buyers: string[]; /** Only the names under "Bill to" or "Buyer", without the signature. */ billed: string[]; gstins: string[]; lines: PoLine[]; total: number | null; notes: string[]; words: string }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const iso = (y: number, m: number, d: number) => {
@@ -149,7 +149,7 @@ const INVOICE_LABELS = [/\b(?:tax\s*)?inv(?:oice)?\s*(?:no|num(?:ber)?|#)\b\.?/i
 const INVOICE_DATES = [/\b(?:inv(?:oice)?|challan|bill|document|doc)\s*(?:date|dt)(?![a-z])\.?/i, /^dated?(?![a-z])/i, /\bdt(?![a-z])\.?/i, /\bdated(?![a-z])/i];
 
 export function readPo(pages: Word[][], scan = false, kind: "po" | "invoice" = "po"): ReadPo {
-  const out: ReadPo = { number: "", date: "", delivery: "", buyers: [], gstins: [], lines: [], total: null, notes: [], words: "" };
+  const out: ReadPo = { number: "", date: "", delivery: "", buyers: [], billed: [], gstins: [], lines: [], total: null, notes: [], words: "" };
   const all = pages.map((p) => toRows(scan ? straighten(p) : p, scan)), skip = new Set<Row>(); out.words = all.flat().map(textOf).join("\n");
 
   // the products
@@ -194,7 +194,9 @@ export function readPo(pages: Word[][], scan = false, kind: "po" | "invoice" = "
   const seller = under(/^(?:supplier|vendor|seller|bill from|to\s*[,:]?\s*$)(?:\s*\(.*?\)|\s*(?:name|details|address))*/i), sellerGst = new Set(seller.flatMap((s) => s.cells.flatMap((c) => gst(c.t))));
   out.gstins = [...new Set(flat.flatMap((c) => gst(c.t)))].filter((g) => !sellerGst.has(g));
   const sellers = new Set(seller.map((s) => company(s.name)));
-  out.buyers = [...new Set([...under(/^(?:invoice to|bill(?:ed)? to|buyer|purchaser|ordered by|issued by)(?:\s*\(.*?\)|\s*(?:name|details|address))*/i).map((b) => b.name), ...flat.map((c) => c.t.match(/^for\s+(?:m\/s\.?\s*)?([A-Z].{3,60})$/)?.[1] ?? "")].map((s) => s.trim()).filter((s) => s && /[a-z]{3}/i.test(s) && !sellers.has(company(s))))];
+  const billed = under(/^(?:invoice to|bill(?:ed)? to|buyer|purchaser|ordered by|issued by)(?:\s*\(.*?\)|\s*(?:name|details|address))*/i).map((b) => b.name);
+  out.billed = [...new Set(billed)].filter((s) => /[a-z]{3}/i.test(s));
+  out.buyers = [...new Set([...billed, ...flat.map((c) => c.t.match(/^for\s+(?:m\/s\.?\s*)?([A-Z].{3,60})$/)?.[1] ?? "")].map((s) => s.trim()).filter((s) => s && /[a-z]{3}/i.test(s) && !sellers.has(company(s))))];
 
   // proof: the sums on the page, and dates that make sense
   let copied = false;

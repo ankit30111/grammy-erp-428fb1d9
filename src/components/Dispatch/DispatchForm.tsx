@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { PasteHint } from "@/components/ui/paste-hint";
+import { Note } from "@/components/Paper/Paper";
 import { Field, Option, PartText, SearchPick } from "@/components/Plans/fields";
 import { byReceived, CustomerPo, useCustomerPos } from "@/hooks/useCustomerPos";
 import { useCustomers } from "@/hooks/useCustomers";
@@ -17,6 +18,7 @@ import { type PastedRow, readPasted } from "@/lib/intake/pasted";
 import { rowsOfFile } from "@/lib/intake/rowsOfFile";
 import { NEXT, offerNext } from "@/lib/next";
 import { cn } from "@/lib/utils";
+import { Differ, dropAndPaste, InvoiceBox, useInvoiceCheck, useInvoiceFile, useSameInvoice } from "./InvoiceFile";
 
 interface Row { key: string; po: string | null; po_number: string; due: string; part_id: string; code: string; name: string; left: number; ready: number }
 type Typed = Record<string, { qty: string; packing: string }>;
@@ -24,10 +26,12 @@ const LAST = "dispatch-customer";
 const lastCustomer = () => { try { return localStorage.getItem(LAST) ?? ""; } catch { return ""; } };
 
 /** What left the factory, by the open POs of the customer. The invoice may follow later. */
-export function DispatchForm({ po, file, onClose }: { po?: CustomerPo; file?: File; onClose: () => void }) {
+export function DispatchForm({ po, file, invoice, onClose, onSaved }: { po?: CustomerPo; file?: File; /** Its invoice, when that came first. */ invoice?: File; onClose: () => void; /** Instead of onClose, when it is saved. */ onSaved?: () => void }) {
   const { data: pos = [], isSuccess } = useCustomerPos(), { data: customers = [] } = useCustomers(), save = useSaveDispatch();
   const [customer, setCustomer] = useState(() => po?.customer_id ?? ""), [f, set] = useState({ date: today(), invoice: "", invoice_date: "", vehicle: "", note: "" });
   const [typed, setTyped] = useState<Typed>({}), [extra, setExtra] = useState<Row[]>([]), [ask, setAsk] = useState(""), [again, setAgain] = useState(false), [reading, setReading] = useState(false);
+
+  const inv = useInvoiceFile(f, set, invoice);
 
   // most often it is the customer of the last time
   useEffect(() => {
@@ -49,7 +53,7 @@ export function DispatchForm({ po, file, onClose }: { po?: CustomerPo; file?: Fi
     setTyped((t) => { const now = { qty: "", packing: "", ...t[key], ...v }; if (v.packing !== undefined) { const n = packed(v.packing); if (n !== null) now.qty = String(n); } return { ...t, [key]: now }; });
   };
   const sent = rows.filter((r) => +(typed[r.key]?.qty ?? 0) > 0), total = sent.reduce((n, r) => n + +typed[r.key].qty, 0);
-  const over = sent.some((r) => r.po && +typed[r.key].qty > r.left), close = useSafeClose((sent.length > 0 || extra.length > 0) && !save.isPending, onClose);
+  const over = sent.some((r) => r.po && +typed[r.key].qty > r.left), close = useSafeClose((sent.length > 0 || extra.length > 0 || !!inv.file) && !save.isPending, onClose);
   const loose = (p: { id: string; part_code: string; name: string }): Row => ({ key: `x|${p.id}`, po: null, po_number: "", due: "", part_id: p.id, code: p.part_code, name: p.name, left: 0, ready: 0 });
 
   // Rows from Excel, a photo or a packing list: each quantity goes to the PO received first, what is over to the next one.
@@ -81,19 +85,30 @@ export function DispatchForm({ po, file, onClose }: { po?: CustomerPo; file?: Fi
   };
   useEffect(() => { if (file) read(file); }, [file]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const submit = () => save.mutate({ customer, ...f, again, lines: sent.map((r) => ({ part_id: r.part_id, customer_po_id: r.po, quantity: +typed[r.key].qty, packing: typed[r.key].packing.trim() })) }, {
+  // The invoice: what it says against what is typed in, and the same number on another dispatch
+  const items = sent.map((r) => ({ part_id: r.part_id, code: r.code, quantity: +typed[r.key].qty })), check = useInvoiceCheck(inv.read, customer, items, rows.map((r) => ({ id: r.part_id, part_code: r.code, name: r.name }))), same = useSameInvoice(customer, f.invoice);
+  useEffect(() => { if (check.to && !po && !sent.length && check.to !== customer) { setCustomer(check.to); setTyped({}); setExtra([]); } }, [inv.read, check.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onIt = [...(check.on?.found ?? [])].filter(([, q]) => q).map(([id, q]): PastedRow => ({ code: check.products.find((p) => p.id === id)!.part_code, name: "", quantity: q, price: null, due: "", usage: "", packing: "" }));
+  // A file dropped or pasted on the form: an invoice is attached, a packing list fills the quantities
+  const sort = async (files: File[]) => {
+    const [x] = files; if (/\.(xlsx|csv)$/i.test(x.name)) return read(x);
+    if (files.length === 1) { setReading(true); try { const cells = await rowsOfFile(x); if (!/\binvoice\b|bill\s*of\s*supply/i.test(cells.flat().join(" "))) { const r = readPasted(cells); if (r.some((y) => y.code && y.quantity)) return setWaiting(r); } } catch { /* it is attached all the same */ } finally { setReading(false); } }
+    await inv.take(files);
+  };
+
+  const submit = () => save.mutate({ customer, ...f, again, file: inv.file, lines: sent.map((r) => ({ part_id: r.part_id, customer_po_id: r.po, quantity: +typed[r.key].qty, packing: typed[r.key].packing.trim() })) }, {
     onSuccess: (d) => {
       try { localStorage.setItem(LAST, customer); } catch { /* chosen again next time */ }
-      onClose();
-      offerNext(d.complete.length === 1 ? NEXT.dispatchedAll(d.number, d.complete[0]) : f.invoice ? NEXT.dispatched(d.number) : NEXT.invoiceLater(d.number));
+      (onSaved ?? onClose)();
+      offerNext(d.complete.length === 1 ? NEXT.dispatchedAll(d.number, d.complete[0]) : f.invoice || inv.file ? NEXT.dispatched(d.number) : NEXT.invoiceLater(d.number));
       if (Number(d.not_in_stock) > 0) toast(`${num(d.not_in_stock)} of ${num(d.quantity)} pieces were not in the ERP's stock`, { description: "They were ready before they were entered, so no stock was taken out for them.", duration: 8000 });
     },
     onError: (e: any) => { if (asksTick(e)) setAsk(e.message); },
   });
-  const ok = !!customer && sent.length > 0 && !!f.date && !save.isPending && (!ask || again);
+  const ok = !!customer && sent.length > 0 && !!f.date && !save.isPending && (!ask || again) && !same.stops && !inv.reading;
 
   return (
-    <Dialog open onOpenChange={(o) => !o && close()}><DialogContent className="max-h-[94vh] max-w-4xl overflow-y-auto" data-dispatch-form>
+    <Dialog open onOpenChange={(o) => !o && close()}><DialogContent className="max-h-[94vh] max-w-4xl overflow-y-auto" data-dispatch-form {...dropAndPaste(sort)}>
       <DialogHeader><DialogTitle>{po ? `Dispatch for ${po.po_number}` : "New dispatch"}</DialogTitle><DialogDescription>Enter how much went out. The invoice can be added later.</DialogDescription></DialogHeader>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ok) submit(); }}>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
@@ -131,6 +146,12 @@ export function DispatchForm({ po, file, onClose }: { po?: CustomerPo; file?: Fi
           <Field label="Invoice date" type="date" max={today()} value={f.invoice_date} onChange={(e) => set({ ...f, invoice_date: e.target.value })} />
           <Field label="Note" value={f.note} onChange={(e) => set({ ...f, note: e.target.value })} />
         </div>
+        <InvoiceBox inv={inv}>
+          {check.to && customer && check.to !== customer && <Note>The invoice is to {check.toName}. Check the customer.</Note>}
+          {!sent.length && customer && onIt.length > 0 && <button type="button" className="text-left text-xs font-medium text-primary underline underline-offset-2" onClick={() => setWaiting(onIt)}>Fill in the quantities from the invoice</button>}
+          {!same.again && <Differ list={check.differ} />}
+        </InvoiceBox>
+        {same.note}
         {ask && <div role="alert" className="space-y-2 rounded-md border border-warning/40 bg-warning-wash px-3 py-2 text-sm"><p>{ask}.</p><label className="flex cursor-pointer items-center gap-2.5"><Checkbox checked={again} onCheckedChange={(v) => setAgain(v === true)} /> Yes, it is right</label></div>}
         <DialogFooter sticky className="gap-2">
           <span className="mr-auto self-center text-sm text-muted-foreground">{sent.length ? <><b className="text-foreground">{num(total)} pcs</b> in {plural(sent.length, "line")}{over ? ", more than ordered" : ""}</> : "Nothing entered yet"}</span>
