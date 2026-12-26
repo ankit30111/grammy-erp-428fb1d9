@@ -1,4 +1,10 @@
-
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
+import { Input } from "@/components/ui/input";
+import { dmy } from "@/hooks/usePlans";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -114,37 +120,46 @@ const SpareDispatch = () => {
     }
   };
 
+  const [q, setQ] = useState(""), [sort, setSort] = useState("");
+  const { rows: found, close } = find(packedOrders, q, (o) => textOf(o.spare_order_number, o.customers?.name));
+  const shown = sortRows(found, sort, (o, key) => (key === "customer" ? o.customers?.name : key === "date" ? o.order_date : key === "items" ? o.spare_order_items.length : o.spare_order_number));
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle className="flex items-center gap-2">
             Packed Spare Orders Ready for Dispatch
           </CardTitle>
+          {packedOrders.length > 0 && <div className="flex w-full items-center gap-2 sm:w-auto">
+            <Input aria-label="Search packed spare orders" className="flex-1 sm:w-64" placeholder="Order number or customer" value={q} onChange={(e) => setQ(e.target.value)} />
+            {shown.length > 0 && <ExcelButton name="Packed spare orders" header={["Order", "Customer", "Order date", "Items", "Status"]} rows={() => shown.map((o) => [o.spare_order_number, o.customers?.name, dmy(o.order_date), o.spare_order_items.length, o.status.toLowerCase()])} />}
+          </div>}
         </CardHeader>
         <CardContent>
+          <CloseNote show={close} q={q} className="pb-3" />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Order Number</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Order Date</TableHead>
-                <TableHead>Items</TableHead>
+                <SortHead name="number" down sort={sort} onSort={setSort}>Order Number</SortHead>
+                <SortHead name="customer" sort={sort} onSort={setSort}>Customer</SortHead>
+                <SortHead name="date" sort={sort} onSort={setSort}>Order Date</SortHead>
+                <SortHead name="items" down sort={sort} onSort={setSort}>Items</SortHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {packedOrders.length === 0 ? (
+              {packedOrders.length > 0 && shown.length === 0 ? <TableEmpty columns={6} message="No packed order matches" /> : packedOrders.length === 0 ? (
                 <TableEmpty
                   columns={6}
                   message="Nothing packed and waiting"
                   hint="Spare orders appear here once the store has packed them."
                 />
-              ) : packedOrders.map((order) => (
+              ) : shown.map((order) => (
                 <TableRow key={order.id}>
                   <TableCell className="font-mono">{order.spare_order_number}</TableCell>
                   <TableCell>{order.customers.name}</TableCell>

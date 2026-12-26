@@ -1,3 +1,9 @@
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
+import { format } from "date-fns";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -131,6 +137,10 @@ const MaterialRequests = () => {
     refetchInterval: 5000, // Real-time updates
   });
 
+  const [q, setQ] = useState(""), [sort, setSort] = useState("");
+  const { rows: found, close } = find(materialRequests as any[], q, (r) => textOf(r.production_orders?.voucher_number, r.production_orders?.parts?.name, r.parts?.part_code, r.parts?.name, r.reason, r.status));
+  const shown = sortRows(found, sort, (r, key) => (key === "voucher" ? r.production_orders?.voucher_number : key === "product" ? r.production_orders?.parts?.name : key === "material" ? r.parts?.part_code : key === "status" ? r.status : r.created_at));
+
   // Create material request mutation
   const createRequestMutation = useMutation({
     mutationFn: async (requestData: typeof newRequest) => {
@@ -235,7 +245,7 @@ const MaterialRequests = () => {
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2">
             Material Requests
             <Badge variant="outline">Real-time Updates</Badge>
@@ -361,7 +371,12 @@ const MaterialRequests = () => {
             </Card>
           )}
           
-          {materialRequests.length === 0 ? (
+          {materialRequests.length > 0 && <div className="mb-3 flex items-center gap-2">
+            <Input aria-label="Search material requests" className="min-w-0 flex-1 sm:max-w-sm" placeholder="Voucher, product, material or reason" value={q} onChange={(e) => setQ(e.target.value)} />
+            {shown.length > 0 && <ExcelButton name="Material requests" header={["Date", "Production order", "Product", "Part code", "Material", "Requested", "Reason", "Status"]} rows={() => shown.map((r) => [format(new Date(r.created_at), "dd-MM-yyyy"), r.production_orders?.voucher_number, r.production_orders?.parts?.name, r.parts?.part_code, r.parts?.name, Number(r.requested_quantity), r.reason, String(r.status).toLowerCase()])} />}
+          </div>}
+          <CloseNote show={close} q={q} className="pb-3" />
+          {materialRequests.length > 0 && shown.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No request matches.</p> : materialRequests.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <p>No material requests found</p>
               <p className="text-sm mt-1">Create a request when you need additional materials for production</p>
@@ -370,17 +385,17 @@ const MaterialRequests = () => {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Production Order</TableHead>
-                  <TableHead>Product</TableHead>
-                  <TableHead>Material</TableHead>
+                  <SortHead name="date" down sort={sort} onSort={setSort}>Date</SortHead>
+                  <SortHead name="voucher" sort={sort} onSort={setSort}>Production Order</SortHead>
+                  <SortHead name="product" sort={sort} onSort={setSort}>Product</SortHead>
+                  <SortHead name="material" sort={sort} onSort={setSort}>Material</SortHead>
                   <TableHead>Requested Qty</TableHead>
                   <TableHead>Reason</TableHead>
-                  <TableHead>Status</TableHead>
+                  <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {materialRequests.map((request) => (
+                {shown.map((request) => (
                   <TableRow key={request.id}>
                     <TableCell>
                       {new Date(request.created_at).toLocaleDateString()}

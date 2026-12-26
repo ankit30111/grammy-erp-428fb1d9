@@ -1,4 +1,4 @@
-
+import { SortHead } from "@/components/ui/sort-head";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { format } from "date-fns";
@@ -7,19 +7,21 @@ import type { MaterialMovement } from "./useMovementData";
 
 interface MovementTableProps {
   movements: MaterialMovement[];
+  sort: string;
+  setSort: (sort: string) => void;
 }
 
-export const MovementTable = ({ movements }: MovementTableProps) => {
+export const MovementTable = ({ movements, sort, setSort }: MovementTableProps) => {
   return (
     <div className="w-full overflow-x-hidden">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Date & Time</TableHead>
+            <SortHead name="date" down sort={sort} onSort={setSort}>Date & Time</SortHead>
             <TableHead>Type</TableHead>
-            <TableHead>Material Code</TableHead>
-            <TableHead>Material Name</TableHead>
-            <TableHead>Quantity</TableHead>
+            <SortHead name="code" sort={sort} onSort={setSort}>Material Code</SortHead>
+            <SortHead name="name" sort={sort} onSort={setSort}>Material Name</SortHead>
+            <SortHead name="quantity" down sort={sort} onSort={setSort}>Quantity</SortHead>
             <TableHead>Location</TableHead>
             <TableHead>Balance After</TableHead>
             <TableHead>Reference</TableHead>

@@ -1,3 +1,6 @@
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
@@ -47,7 +50,8 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
   const partsOf = (c: any) => [c.faulty, ...(c.parts ?? []).map((p: any) => p.part)].filter(Boolean);
   const parts = useMemo(() => [...new Map(data.flatMap((c: any) => partsOf(c).map((p: any) => [p.id, p]))).values()].sort(byCode), [data]);
 
-  const { rows, close } = find(data.filter((c: any) => {
+  const [sort, setSort] = useState("");
+  const { rows: found, close } = find(data.filter((c: any) => {
     if (receiptId && c.receipt_id !== receiptId) return false;
     if (status === "OPEN_ALL" ? c.status === "CLOSED" : status && c.status !== status) return false;
     if (at && c.receipt?.received_at !== at) return false;
@@ -57,6 +61,7 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
     return true;
   }), q, (c: any) => textOf(c.complaint_number, c.serial_number, c.product?.part_code, c.product?.name, c.customer?.name, c.receipt?.receipt_number, c.receipt?.customer_reference, c.complaint_details,
     c.analysis, ...partsOf(c).flatMap((p: any) => [p.part_code, p.name])));
+  const rows = sortRows(found, sort, (c: any, key) => (key === "customer" ? c.customer?.name : key === "product" ? c.product?.part_code : key === "serial" ? c.serial_number : key === "status" ? COMPLAINT_STATUS[c.status]?.label ?? c.status : key === "days" ? (c.status === "CLOSED" ? null : ageDays(c.received_date)) : c.complaint_number));
   const counts = data.reduce((m: Record<string, number>, c: any) => ({ ...m, [c.status]: (m[c.status] ?? 0) + 1 }), {});
   const filtered = !!(q.trim() || at || customer || product || part || (status && status !== "OPEN_ALL"));
 
@@ -100,13 +105,13 @@ export function ComplaintsList({ receiptId }: { receiptId?: string }) {
             </colgroup>
             <TableHeader>
               <TableRow>
-                <TableHead>Complaint</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Product</TableHead>
-                <TableHead>Serial</TableHead>
+                <SortHead name="number" down sort={sort} onSort={setSort}>Complaint</SortHead>
+                <SortHead name="customer" sort={sort} onSort={setSort}>Customer</SortHead>
+                <SortHead name="product" sort={sort} onSort={setSort}>Product</SortHead>
+                <SortHead name="serial" sort={sort} onSort={setSort}>Serial</SortHead>
                 <TableHead>Complaint / analysis</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="whitespace-nowrap text-right">Days</TableHead>
+                <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
+                <SortHead name="days" down sort={sort} onSort={setSort} className="text-right">Days</SortHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -187,6 +192,10 @@ function downloadComplaintSheet(rows: any[]) {
 /** The receipts: what came in together, and how far its complaints are. */
 export function ComplaintReceiptsList() {
   const { data = [], isLoading } = useComplaintReceipts();
+  const [q, setQ] = useState(""), [sort, setSort] = useState("");
+  const { rows: found, close } = find(data as any[], q, (r) => textOf(r.receipt_number, r.customer?.name, r.customer_reference, r.received_at, ...(r.items ?? []).map((i: any) => i.part?.part_code)));
+  const rows = sortRows(found, sort, (r, key) => (key === "customer" ? r.customer?.name : key === "date" ? r.receipt_date : r.receipt_number));
+  const codes = (r: any) => (r.items ?? []).map((i: any) => `${i.part?.part_code} × ${i.quantity}`).join(", "), closed = (r: any) => (r.complaints ?? []).filter((c: any) => c.status === "CLOSED").length;
   const [openReceipt, setOpenReceipt] = useState<string | null>(null);
   const canEdit = useCanHandleComplaints();
   const { canApprove } = usePermissions();
@@ -195,14 +204,20 @@ export function ComplaintReceiptsList() {
   return (
     <Card>
       <CardContent className="space-y-3 pt-6">
-        <h3 className="text-sm font-semibold">Recent receipts</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="mr-auto w-full text-sm font-semibold sm:w-auto">Recent receipts</h3>
+          <Input aria-label="Search receipts" className="min-w-0 flex-1 sm:w-64 sm:flex-none" placeholder="Receipt, customer, bill or product" value={q} onChange={(e) => setQ(e.target.value)} />
+          {rows.length > 0 && <ExcelButton name="Complaint receipts" header={["Receipt", "Received at", "Kind", "Customer ref.", "Customer", "Received on", "Products", "Complaints", "Closed"]}
+            rows={() => rows.map((r) => [r.receipt_number, r.received_at, receiptTypeLabel(r.receipt_type), r.customer_reference, r.customer?.name, fmtDate(r.receipt_date), codes(r), r.complaints?.length ?? 0, closed(r)])} />}
+        </div>
+        <CloseNote show={close} q={q} />
         <div className="overflow-x-auto rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Receipt</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Received</TableHead>
+                <SortHead name="number" down sort={sort} onSort={setSort}>Receipt</SortHead>
+                <SortHead name="customer" sort={sort} onSort={setSort}>Customer</SortHead>
+                <SortHead name="date" down sort={sort} onSort={setSort}>Received</SortHead>
                 <TableHead>Products</TableHead>
                 <TableHead className="text-right">Complaints</TableHead>
                 <TableHead className="text-right">Closed</TableHead>
@@ -211,11 +226,9 @@ export function ComplaintReceiptsList() {
             </TableHeader>
             <TableBody>
               {isLoading ? <TableSkeleton columns={6} rows={3} />
-                : !data.length ? <TableEmpty columns={6} message="No receipts yet" />
-                : data.map((r: any) => {
+                : !rows.length ? <TableEmpty columns={6} message={data.length ? "No receipt matches" : "No receipts yet"} />
+                : rows.map((r) => {
                   const n = r.complaints?.length ?? 0;
-                  const closed = (r.complaints ?? []).filter((c: any) => c.status === "CLOSED").length;
-                  const codes = (r.items ?? []).map((i: any) => `${i.part?.part_code} × ${i.quantity}`).join(", ");
                   return (
                     <TableRow key={r.id} className={cn("cursor-pointer", openReceipt === r.id && "bg-muted/60")}
                               onClick={() => setOpenReceipt(openReceipt === r.id ? null : r.id)}>
@@ -225,9 +238,9 @@ export function ComplaintReceiptsList() {
                       </TableCell>
                       <TableCell className="text-sm">{r.customer?.name}</TableCell>
                       <TableCell className="whitespace-nowrap text-sm">{fmtDate(r.receipt_date)}</TableCell>
-                      <TableCell className="max-w-[20rem] truncate font-mono text-sm">{codes}</TableCell>
+                      <TableCell className="max-w-[20rem] truncate font-mono text-sm">{codes(r)}</TableCell>
                       <TableCell className="text-right tabular-nums">{n}</TableCell>
-                      <TableCell className="text-right tabular-nums">{closed}/{n}</TableCell>
+                      <TableCell className="text-right tabular-nums">{closed(r)}/{n}</TableCell>
                       {(canEdit || canApprove) && (
                         <TableCell className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
                           {canEdit && <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Edit ${r.receipt_number}`} onClick={() => setEditing(r)}><Pencil className="h-4 w-4" /></Button>}
@@ -240,7 +253,7 @@ export function ComplaintReceiptsList() {
             </TableBody>
           </Table>
         </div>
-        {openReceipt && <ComplaintsList receiptId={openReceipt} />}
+        {openReceipt && rows.some((r) => r.id === openReceipt) && <ComplaintsList receiptId={openReceipt} />}
       </CardContent>
       {editing && <ReceiptEditDialog receipt={editing} onClose={() => setEditing(null)} />}
       {deleting && <ReceiptDeleteDialog receipt={deleting} onClose={() => { if (openReceipt === deleting.id) setOpenReceipt(null); setDeleting(null); }} />}

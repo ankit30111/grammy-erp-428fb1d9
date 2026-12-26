@@ -1,3 +1,8 @@
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
 import { useState, useEffect, useRef } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -144,8 +149,12 @@ const CustomersManagement = () => {
     }
   };
 
-  const active = customers.filter((c) => c.is_active), ids = active.map((c) => c.id);
-  const nextCustomer = editingCustomer ? active[ids.indexOf(editingCustomer.id) + 1] : undefined;
+  const [q, setQ] = useState(""), [sort, setSort] = useState("");
+  const brandsOf = (c: Customer) => (c.customer_brands ?? []).map((b) => brandName(b.brand)).join(", ");
+  // Contact and GST number stand in the edit window: only who can open it finds by them and gets them in the Excel file.
+  const { rows: found, close } = find(customers.filter((c) => c.is_active), q, (c) => textOf(c.customer_code, c.name, brandsOf(c), ...(canEditCustomers ? [c.contact_person_name, c.contact_number, c.email, c.gst_number] : [])));
+  const active = sortRows(found, sort, (c, key) => (key === "name" ? c.name : c.customer_code)), ids = active.map((c) => c.id);
+  const at = editingCustomer ? ids.indexOf(editingCustomer.id) : -1, nextCustomer = at >= 0 ? active[at + 1] : undefined;
   const [typed, setTyped] = useState(false);
   const closeEdit = useSafeClose(typed, () => { opening.current++; setIsEditingCustomer(false); showRow(editingCustomer?.id); setEditingCustomer(null); resetForm(); });
 
@@ -475,20 +484,26 @@ const CustomersManagement = () => {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Customers Table */}
           <Card>
-            <CardHeader>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
               <CardTitle>Customers</CardTitle>
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <Input aria-label="Search customers" className="min-w-0 flex-1 sm:w-56" placeholder="Code, name or brand" value={q} onChange={(e) => setQ(e.target.value)} />
+                {active.length > 0 && <ExcelButton name="Customers" header={["Code", "Customer", "Brands", ...(canEditCustomers ? ["Contact", "Phone", "Email", "Address", "GST number"] : [])]} rows={() => active.map((c) => [c.customer_code, c.name, brandsOf(c), ...(canEditCustomers ? [c.contact_person_name, c.contact_number, c.email, c.address, c.gst_number] : [])])} />}
+              </div>
             </CardHeader>
             <CardContent>
+              <CloseNote show={close} q={q} className="pb-3" />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Code</TableHead>
-                    <TableHead>Name</TableHead>
+                    <SortHead name="code" sort={sort} onSort={setSort}>Code</SortHead>
+                    <SortHead name="name" sort={sort} onSort={setSort}>Name</SortHead>
                     <TableHead>Status</TableHead>
                     <TableHead><span className="sr-only">Actions</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {active.length === 0 && q && <TableRow><TableCell colSpan={4} className="py-8 text-center text-sm text-muted-foreground">No customer matches.</TableCell></TableRow>}
                   {active.map((customer) => (
                     <TableRow key={customer.id} data-row={customer.id} title="Show its warehouses" data-state={customer.id === selectedCustomerId ? "selected" : undefined}
                               className="cursor-pointer" onClick={() => setSelectedCustomerId(customer.id)}>
