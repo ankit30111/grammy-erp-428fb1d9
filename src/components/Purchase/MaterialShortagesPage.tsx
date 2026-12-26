@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
@@ -54,7 +55,7 @@ export const MaterialShortagesPage = ({ onPrepare }: { onPrepare: (d: Draft[]) =
         </div>
       </div>
 
-      <PrepareBar lines={(picked.length ? picked : orderable).map(fromShortage)} ticked={picked.length} loading={isLoading} onPrepare={onPrepare} />
+      <PrepareBar lines={(picked.length ? picked : orderable).map(fromShortage)} ticked={picked.length} loading={isLoading} onPrepare={onPrepare} excel={<ExcelButton name="Shortages of the projections" header={["Part code", "Part", "Vendor", "Still to issue", "Not yet on a voucher", "In store", "At IQC", "Shortage", "On order", "To order", "Needed on"]} rows={() => (picked.length ? picked : rows).map((r) => [r.part_code, r.name, r.vendor_name, r.hold, r.required, r.available, r.at_iqc, r.shortage, r.on_order, r.to_order, fmtDate(r.needed_on)])} />} />
 
       <Card>
         <CardContent className="p-0">

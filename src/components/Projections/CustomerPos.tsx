@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { useHanded } from "@/lib/intake/hand";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
@@ -70,10 +71,12 @@ export function CustomerPos() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented label="Show the POs" value={view} onChange={(v) => { setView(v); setOpen(""); }} options={[["po", "By PO"], ["product", "By product"]]} />
-        {canEdit && <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <ExcelButton className="h-10" name="Customer POs" header={["PO", "PO date", "Customer", "Part code", "Product", "Delivery", "Ordered", "Dispatched", "To dispatch", "Ready", "To plan", "Plans", "Status"]} rows={() => (view === "po" ? byPo.rows.flatMap(items) : byProduct.rows.flatMap((g) => g.list)).map((i) => [i.po.po_number, dmy(i.po.po_date), i.po.customers?.name, i.code, i.name, dmy(i.due), Number(i.g.ordered), Number(i.g.sent), Number(i.g.left_to_send), Number(i.g.ready), i.made ? Number(i.g.to_plan) : "", (i.po.plans ?? []).filter((k) => k.part_id === i.part && k.plan).map((k) => k.plan!.plan_number).join(", "), i.po.status === "OPEN" ? "Confirmed" : i.po.status === "CLOSED" ? "Closed" : "Cancelled"])} />
+          {canEdit && <>
           <Button asChild className="h-10 cursor-pointer whitespace-nowrap"><label><FileUp className="h-4 w-4" /> Upload POs<input type="file" multiple className="sr-only" accept={DOC_ACCEPT} aria-label="Upload PO" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; upload(f); }} /></label></Button>
-          <Button variant="outline" className="h-10 whitespace-nowrap" onClick={() => setForm("new")}><Plus className="h-4 w-4" /> Log a PO</Button>
-        </div>}
+          <Button variant="outline" className="h-10 whitespace-nowrap" onClick={() => setForm("new")}><Plus className="h-4 w-4" /> Log a PO</Button></>}
+        </div>
       </div>
       <div className={cn("grid grid-cols-2 items-end gap-3", view === "po" ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
         <SearchPick className={view === "product" ? "col-span-2 sm:col-span-1" : ""} label="Customer" value={customer} onChange={setCustomer} options={[["", "All customers"], ...(customers as Option[])]} />

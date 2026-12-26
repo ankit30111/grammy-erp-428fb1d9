@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight, Check, Pencil, Plus, Repeat } from "lucide-react";
@@ -53,7 +54,7 @@ export default function ProductionPlans() {
   useAsked("new", () => setForm(true), canPlan);
   return (
     <DashboardLayout>
-      <PageHeader title="Production Plans" actions={canPlan && <Button onClick={() => setForm(true)}><Plus className="h-4 w-4" /> New plan</Button>} />
+      <PageHeader title="Production Plans" actions={<>{rows.length > 0 && <ExcelButton name="Production plans" header={["Plan", "Part code", "Product", "Quantity", "Production", "Parts in by", "IQC by", "Container", "Customer POs", "Dispatched", "From ready stock", "Still to build", "Note", "Status"]} rows={() => rows.map((p) => { const g = by.get(p.id); return [p.plan_number, p.parts?.part_code, p.parts?.name, Number(p.quantity), whenOf(p), dmy(partsBy(p)), dmy(iqcBy(p)), p.with_container ? p.container_number ?? "yes" : "", [...new Set(linkedPos(pos, p.id).map((r) => r.po.po_number))].join(", "), g?.sent, g?.from_ready, g?.to_build, p.notes, p.status === "OPEN" ? "Open" : "Closed"]; })} />}{canPlan && <Button onClick={() => setForm(true)}><Plus className="h-4 w-4" /> New plan</Button>}</>} />
       <TabBar tabs={[{ id: "open", label: "Open", count: plans.filter((p) => p.status === "OPEN").length }, { id: "closed", label: "Closed" }]} value={tab} onChange={setTab} />
       <div className="pt-4">
         <ul className="space-y-3 xl:hidden">

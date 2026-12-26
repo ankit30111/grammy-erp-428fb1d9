@@ -1,3 +1,7 @@
+import { FileSpreadsheet } from "lucide-react";
+import { saveList } from "@/lib/bulk";
+import { dmy } from "@/hooks/usePlans";
+const dmyOf = (d?: string | null) => (d ? dmy(d) : "");
 import { useState } from "react";
 import { CheckCircle2, ChevronDown, Copy, Flag, ListTree, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -146,6 +150,7 @@ export function TeamTasks() {
               <Checkbox checked={showClosed} onCheckedChange={(v) => setShowClosed(v === true)} /> Show closed
             </label>
             {isHead && chosen && <Button size="sm" variant="outline" onClick={copy}><Copy className="mr-1.5 h-3.5 w-3.5" />Copy for WhatsApp</Button>}
+            {rows.length > 0 && <Button size="sm" variant="outline" title="Download this list as an Excel file" onClick={() => saveList("Tasks", ["Task", "Owner", "Due", "Status", "Urgent", "Remarks", "Sub-task of", "Added", "Meeting"], rows.flatMap((x) => [x, ...tasks.filter((c) => c.parent_id === x.id)]).map((x) => [x.title, x.assignee_name, dmyOf(x.due_date), x.status.toLowerCase().replace(/_/g, " "), x.is_urgent ? "yes" : "", x.remarks, x.parent_id ? byId.get(x.parent_id)?.title : "", dmyOf(x.created_at), x.meeting_title]))}><FileSpreadsheet className="mr-1 h-4 w-4" />Excel</Button>}
             {isHead && <Button size="sm" onClick={() => setEditing("new")}><Plus className="mr-1 h-4 w-4" />New task</Button>}
           </div>
         </div>

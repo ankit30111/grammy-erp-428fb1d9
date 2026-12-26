@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { useState } from "react";
 import { Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -44,7 +45,8 @@ export function Dispatches() {
         <Field label="Search" placeholder="Product, PO, invoice or customer" value={q} onChange={(e) => setQ(e.target.value)} />
         {can && <Button className="col-span-2 h-10 lg:col-span-1" onClick={() => setForm({})}><Truck className="h-4 w-4" /> New dispatch</Button>}
       </div>
-      <p className="text-sm text-muted-foreground">{plural(rows.length, "dispatch", "dispatches")}, {num(rows.reduce((n, d) => n + pieces(d), 0))} pcs</p>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{plural(rows.length, "dispatch", "dispatches")}, {num(rows.reduce((n, d) => n + pieces(d), 0))} pcs</p>
+        {rows.length > 0 && <ExcelButton name="Dispatches" header={["Dispatch", "Date", "Customer", "Part code", "Product", "Pieces", "Packing", "Customer PO", "Invoice", "Invoice date", "Vehicle", "Note"]} rows={() => rows.flatMap((d) => itemsOf(d).map((i) => [d.dispatch_number, dmy(d.dispatch_date), d.customers?.name, i.code, i.name, i.quantity, i.packing, i.po, d.invoice_number, d.invoice_date ? dmy(d.invoice_date) : "", d.vehicle_number, d.note]))} />}</div>
       <CloseNote show={close} q={q} />
       <Card><CardContent className="p-0"><Table>
         <TableHeader><TableRow><TableHead>Dispatch</TableHead><TableHead className="hidden sm:table-cell">Products</TableHead><TableHead className="text-right">Pieces</TableHead><TableHead>Invoice</TableHead></TableRow></TableHeader>

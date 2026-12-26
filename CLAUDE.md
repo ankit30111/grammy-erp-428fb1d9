@@ -39,6 +39,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | Dropping, pasting or uploading any file | `components/Intake/Intake.tsx`, everywhere | It reads the file, says what it is (`lib/intake/what.ts`, rules only) and hands it to the page that works with it (`useHanded`). A new kind of file: a rule, a line in `WORK`, `useHanded` on its page. Then run `node scripts/check-intake.mjs` |
 | Is this entered already? | `useTwins.ts` with `po_twins`, `customer_po_twins`, `invoice_twins`, `wire_match` | A form that can be filled twice from the same paper asks one of these |
 | Many files at once | `usePaperStack` (one form after the other), `CustomerPoStack`, `BulkFiles` (files of parts), `WireUpload` | Every file input that fills a form is `multiple` |
+| Ticks in a list, many files at once, a list as Excel | `useTicks()` (Shift ticks all in between), `TickBar` and `ExcelButton` (`ui/list-tools.tsx`), `saveMany()` and `saveList()` (`lib/bulk.ts`) | Every new list gets them without being asked: search, sorting, Excel, and ticks wherever something can be done with many rows |
 | What comes after a step | `src/lib/next.ts` (`NEXT`), shown by `shell/NextStep.tsx` | A form that finishes a step calls `offerNext(NEXT…)` instead of a toast |
 | Rows pasted from Excel | `usePasted()` in the list (`hooks/usePasted.ts`), read by `lib/intake/pasted.ts` | Pasted where no list is open, they go through Intake |
 | Late, short, coming this week | `today_board()`, on the dashboard (`Dashboard/Today.tsx`) | |

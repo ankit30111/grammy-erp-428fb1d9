@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Boxes, Factory, Undo2 } from "lucide-react";
@@ -38,7 +39,7 @@ export function ReadyStock() {
     <section className="space-y-3" aria-label="Ready stock">
       <div className="flex flex-wrap items-center gap-2">
         <Input aria-label="Search products" placeholder="Product or code" className="h-10 w-full sm:w-56" value={q} onChange={(e) => setQ(e.target.value)} />
-        {can && <div className="flex flex-wrap gap-2 sm:ml-auto"><Button variant="outline" onClick={() => setForm({ kind: "COUNTED" })}><Boxes className="h-4 w-4" /> Enter ready stock</Button><Button onClick={() => setForm({ kind: "MADE" })}><Factory className="h-4 w-4" /> Enter production</Button></div>}
+        <div className="flex flex-wrap gap-2 sm:ml-auto">{rows.length > 0 && <ExcelButton name="Ready stock" header={["Part code", "Product", "Ready", "To dispatch", "Being built", "To build", "Not planned", "First delivery"]} rows={() => rows.map((p) => [p.part_code, p.name, Number(p.ready), Number(p.to_send), Number(p.building), Number(p.to_build), Number(p.to_plan), p.first_due ? dmy(p.first_due) : ""])} />}{can && <><Button variant="outline" onClick={() => setForm({ kind: "COUNTED" })}><Boxes className="h-4 w-4" /> Enter ready stock</Button><Button onClick={() => setForm({ kind: "MADE" })}><Factory className="h-4 w-4" /> Enter production</Button></>}</div>
       </div>
       <CloseNote show={close} q={q} />
       <Card><CardContent className="p-0"><Table>

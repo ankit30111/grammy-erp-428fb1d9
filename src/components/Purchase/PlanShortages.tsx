@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useState } from "react";
@@ -60,7 +61,7 @@ export function PlanShortages({ onPrepare, loose = false }: { onPrepare: (d: Dra
         <div className="space-y-1"><span className="text-xs font-medium">Search</span><div className="relative"><Search className="absolute left-2.5 top-3 h-4 w-4 text-muted-foreground" /><Input aria-label="Search" className="pl-8" placeholder="Part or vendor" value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
       </div>
 
-      <PrepareBar lines={ready.map(loose ? fromLoose : fromPlan)} ticked={picked.length} loading={isLoading} onPrepare={onPrepare} note={toCount > 0 && <> {plural(toCount, "part")} to count before ordering.</>} />
+      <PrepareBar lines={ready.map(loose ? fromLoose : fromPlan)} ticked={picked.length} loading={isLoading} onPrepare={onPrepare} excel={<ExcelButton name={loose ? "Shortages without a plan" : "Shortages of the plans"} header={["Part code", "Part", loose ? "Needed for" : "Plan", "Source", "Vendor", "Needed", "Unit", "In store", "At IQC", "On order", "In the container", "To make", "To order", "Count first", "Needed by"]} rows={() => (picked.length ? picked : rows).map((l) => [l.part_code, l.name, by.get(l.plan_id)?.name, l.source ? sourceText(l.source) : "", l.vendor_name, l.need, l.uom, l.in_store, l.at_iqc, l.on_order, l.in_kit, l.to_make, l.to_order, l.count_first ? "yes" : "", dmy(l.needed_on)].map((v) => (typeof v === "string" || v == null ? v : Number(v))))} />} note={toCount > 0 && <> {plural(toCount, "part")} to count before ordering.</>} />
 
       {loose && !isLoading && needs.length > 0 && <p data-loose className="text-sm text-muted-foreground">Needed without a plan: {(Object.keys(KIND) as (keyof typeof KIND)[]).filter((k) => needs.some((n) => n.kind === k)).map((k) => `${KIND[k]} (${needs.filter((n) => n.kind === k).length})`).join(", ")}. Stock and orders go to the plans first; make a plan and it moves there.</p>}
       {loose && needs.filter((n) => !n.has_list && (!plan || n.id === plan)).map((n) => (

@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { useAsked } from "@/hooks/useAsked";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { find } from "@/lib/find";
@@ -58,6 +59,7 @@ export default function InventoryManagement() {
         <Segmented label="Parts to show" value={show} onChange={setShow} className="max-w-full overflow-x-auto"
           options={[["all", `All ${num(count("all"))}`], ...(anyMinimum ? [["low", `Low ${num(count("low"))}`] as const] : []), ["none", `Nothing left ${num(count("none"))}`], ...(oldStock.length ? [["old", `Not counted ${num(count("old"))}`] as const] : [])]} />
         <span className="ml-auto text-sm text-muted-foreground">{plural(list.length, "part")}</span>
+        <ExcelButton name="Stock" header={["Part code", "Part", "Quantity", "Unit", "Counted"]} rows={() => list.map((r) => [r.code, r.name, Number(r.quantity), r.uom, r.old ? "not counted yet" : "yes"])} />
       </div>
       <CloseNote show={close} q={q} />
       <Card><CardContent className="p-0"><Table>

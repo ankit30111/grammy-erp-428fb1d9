@@ -1,3 +1,6 @@
+import { TickBar } from "@/components/ui/list-tools";
+import { useTicks } from "@/hooks/useTicks";
+import { saveMany } from "@/lib/bulk";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, ClipboardCheck, Cpu, Download, ExternalLink, FileText, Files as FilesIcon, Folder, FolderOpen, Image, PackageCheck, Search, Trash2, Undo2, User, Wrench } from "lucide-react";
@@ -44,8 +47,7 @@ export default function Files() {
   const { isAdmin } = useAuth(), { data: live = [], isLoading, error } = useErpFiles(), { data: bin = [] } = useFileBin(isAdmin), { remove, putBack, forGood } = useDeleteFiles();
   const [folder, setFolder] = useParam("folder"), [asked, setAsked] = useParam("q"), [sort, setSort] = useState("-date"), [open, setOpen] = useState("");
   useAsked("open", (id) => setOpen(id), !isLoading);
-  const inBin = isAdmin && folder === BIN, files: ErpFile[] = inBin ? bin : live, [ticked, setTicked] = useState<Set<string>>(new Set());
-  useEffect(() => setTicked(new Set()), [folder]);
+  const inBin = isAdmin && folder === BIN, files: ErpFile[] = inBin ? bin : live;
 
   const { rows: found, close } = useMemo(() => find(files, asked, fileText), [files, asked]);
   const folders = useMemo(() => {
@@ -62,8 +64,9 @@ export default function Files() {
   const opened = files.find((f) => f.id === open), ids = rows.map((f) => f.id);
   const go = (id: string) => { reach(ids.indexOf(id)); setOpen(id); };
   const bytes = rows.reduce((n, f) => n + (f.size ?? 0), 0), total = folders.reduce((n, x) => n + x[1], 0);
-  const can = rows.filter((f) => inBin || canDelete(f)), picked = can.filter((f) => ticked.has(f.id)), tick = (id: string, on: boolean) => setTicked((t) => { const n = new Set(t); if (on) n.add(id); else n.delete(id); return n; });
-  const after = { onSuccess: () => setTicked(new Set()) };
+  const t = useTicks(ids, folder), picked = rows.filter((f) => t.has(f.id)), mayGo = picked.filter(canDelete), after = { onSuccess: t.clear };
+  // from several folders at once, the zip has the same folders
+  const download = (list: ErpFile[]) => { const mixed = new Set(list.map((f) => f.folder)).size > 1; void saveMany(list.map((f) => ({ name: f.file_name, folder: mixed ? f.folder : undefined, size: f.size, load: () => loadErpFile(f) })), mixed ? "Grammy files" : list[0].folder); };
 
   return (
     <DashboardLayout>
@@ -87,12 +90,13 @@ export default function Files() {
                 <Input aria-label="Search the files" placeholder="File name, part, software, vendor, PO" className="pl-9" value={asked} onChange={(e) => setAsked(e.target.value)} />
               </div>
               <div className="w-full sm:w-56 lg:hidden"><Pick label="Folder" value={folder} onChange={setFolder} options={[["", `All files (${num(total)})`], ...folders.map(([name, n]): [string, string] => [name, `${name} (${num(n)})`]), ...(isAdmin ? [[BIN, `Deleted (${num(bin.length)})`] as [string, string]] : [])]} /></div>
+              {!!rows.length && <Button variant="outline" className="h-10" title="Everything in this list, as one zip" onClick={() => download(rows)}><Download className="h-4 w-4" /> Download all {num(rows.length)}, {size(bytes)}</Button>}
             </div>
             <CloseNote show={close} q={asked} />
             {inBin && bin.length > 0 && <p className="text-sm text-muted-foreground">These files are off every page. Put one back, or delete it for good to free its space.</p>}
             <Card><CardContent className="p-0"><Table>
               <TableHeader><TableRow>
-                {isAdmin && <TableHead className="w-10 pr-0"><Checkbox aria-label="Tick all" checked={can.length > 0 && picked.length === can.length ? true : picked.length ? "indeterminate" : false} onCheckedChange={(on) => setTicked(new Set(on === true ? can.map((f) => f.id) : []))} /></TableHead>}
+                <TableHead className="w-10 pr-0"><Checkbox aria-label="Tick all" checked={t.all} onCheckedChange={(on) => t.tickAll(on === true)} /></TableHead>
                 <SortHead name="name" sort={sort} onSort={setSort}>File</SortHead>
                 <SortHead name="owner" sort={sort} onSort={setSort} className="hidden md:table-cell">Belongs to</SortHead>
                 <SortHead name="size" sort={sort} onSort={setSort} down className="hidden text-right sm:table-cell">Size</SortHead>
@@ -100,11 +104,11 @@ export default function Files() {
                 <TableHead className={isAdmin && !inBin ? "w-14 sm:w-24" : isAdmin ? "w-24" : "w-14"}><span className="sr-only">Actions</span></TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {!rows.length && <TableEmpty columns={isAdmin ? 6 : 5} message={files.length ? "No file matches" : inBin ? "Nothing is deleted" : "No files yet"} hint={inBin && !files.length ? "A deleted file waits here until you put it back or delete it for good." : !files.length ? "Files show here as soon as they are uploaded anywhere in the ERP." : !inBin && folder && found.length ? "There are matches in other folders." : "Try the part code, or a part of the name."}
+                {!rows.length && <TableEmpty columns={6} message={files.length ? "No file matches" : inBin ? "Nothing is deleted" : "No files yet"} hint={inBin && !files.length ? "A deleted file waits here until you put it back or delete it for good." : !files.length ? "Files show here as soon as they are uploaded anywhere in the ERP." : !inBin && folder && found.length ? "There are matches in other folders." : "Try the part code, or a part of the name."}
                   action={!inBin && folder && found.length > 0 && <Button variant="outline" size="sm" onClick={() => setFolder("")}>Look in all folders</Button>} />}
                 {rows.slice(0, shown).map((f) => { const Icon = iconOf(f); return (
-                  <TableRow key={f.id} data-row={f.id} className="cursor-pointer" data-state={ticked.has(f.id) ? "selected" : undefined} onClick={() => go(f.id)}>
-                    {isAdmin && <TableCell className="w-10 pr-0" onClick={(e) => e.stopPropagation()}>{(inBin || canDelete(f)) && <Checkbox aria-label={`Tick ${f.file_name}`} checked={ticked.has(f.id)} onCheckedChange={(on) => tick(f.id, on === true)} />}</TableCell>}
+                  <TableRow key={f.id} data-row={f.id} className="cursor-pointer" data-state={t.has(f.id) ? "selected" : undefined} onClick={() => go(f.id)}>
+                    <TableCell className="w-10 pr-0" onClick={(e) => e.stopPropagation()}><Checkbox aria-label={`Tick ${f.file_name}`} title="Hold Shift to tick all in between" checked={t.has(f.id)} onCheckedChange={(on) => t.tick(f.id, on === true)} /></TableCell>
                     <TableCell className="max-w-0 md:w-[46%]">
                       <div className="flex items-center gap-3">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sunken text-muted-foreground"><Icon className="h-4 w-4" /></span>
@@ -124,12 +128,11 @@ export default function Files() {
               </TableBody>
             </Table>{hasMore && <div ref={more} className="h-8" />}</CardContent></Card>
             {picked.length > 0 && (
-              <div role="toolbar" aria-label="The ticked files" className="sticky bottom-3 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-xl border bg-popover p-2 shadow-lg lg:ml-0">
-                <span className="px-2 text-sm font-medium">{num(picked.length)} ticked, {size(picked.reduce((n, f) => n + (f.size ?? 0), 0))}</span>
-                {inBin ? <><Button size="sm" disabled={putBack.isPending} onClick={() => putBack.mutate(picked, after)}><Undo2 className="h-4 w-4" /> Put back</Button><Twice label="Delete for good" ask="This cannot be undone. Delete?" busy={forGood.isPending} onDo={() => forGood.mutate(picked as BinnedFile[], after)} /></>
-                  : <Twice label="Delete" ask={picked.some(inUse) ? `${num(picked.filter(inUse).length)} in use. Delete?` : null} busy={remove.isPending} onDo={() => remove.mutate(picked, after)} />}
-                <Button size="sm" variant="ghost" onClick={() => setTicked(new Set())}>Clear</Button>
-              </div>)}
+              <TickBar label="The ticked files" onClear={t.clear} text={`${num(picked.length)} ticked, ${size(picked.reduce((n, f) => n + (f.size ?? 0), 0))}`}>
+                <Button size="sm" onClick={() => download(picked)}><Download className="h-4 w-4" /> Download{picked.length > 1 && " as zip"}</Button>
+                {inBin ? <><Button size="sm" variant="outline" disabled={putBack.isPending} onClick={() => putBack.mutate(picked, after)}><Undo2 className="h-4 w-4" /> Put back</Button><Twice label="Delete for good" ask="This cannot be undone. Delete?" busy={forGood.isPending} onDo={() => forGood.mutate(picked as BinnedFile[], after)} /></>
+                  : isAdmin && mayGo.length > 0 && <Twice label={mayGo.length < picked.length ? `Delete ${num(mayGo.length)}` : "Delete"} ask={mayGo.some(inUse) ? `${num(mayGo.filter(inUse).length)} in use. Delete?` : null} busy={remove.isPending} onDo={() => remove.mutate(mayGo, after)} />}
+              </TickBar>)}
           </div>
         </div>
       )}

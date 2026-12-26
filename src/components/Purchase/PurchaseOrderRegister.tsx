@@ -1,3 +1,10 @@
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ExcelButton, TickBar } from "@/components/ui/list-tools";
+import { useTicks } from "@/hooks/useTicks";
+import { saveMany } from "@/lib/bulk";
+import type { Cell } from "@/lib/xlsxLite";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { find } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
@@ -19,6 +26,7 @@ import { PurchaseOrderWindow } from "./PurchaseOrderWindow";
 const APPROVED = ["APPROVED", "PARTIALLY_RECEIVED"];
 
 const SORTS: Option[] = [["closing", "Closing date, earliest first"], ["-closing", "Closing date, latest first"], ["-date", "Newest PO first"], ["date", "Oldest PO first"], ["vendor", "Vendor, A to Z"], ["-vendor", "Vendor, Z to A"], ["-pending", "Most lines pending"], ["pending", "Fewest lines pending"]];
+const HEAD = ["PO", "PO date", "Vendor", "Part code", "Part", "Ordered", "Received", "Pending", "Plan", "Closing date", "Status"];
 const CLOSING = "The delivery date on the PO. Without one, the day the plan needs its parts.";
 
 /** Every purchase order, one row each. A row opens the purchase order. With a plan or container chosen, only its lines count. */
@@ -64,6 +72,9 @@ export function PurchaseOrderRegister() {
   const planLabel = (p: Plan) => [planName(p), p.container_number ? `container ${p.container_number}` : "", p.status === "OPEN" ? "" : "closed"].filter(Boolean).join(", ");
   const choices: Option[] = [["", "All plans and containers"], ...plans.filter((p) => p.status === "OPEN").map((p): Option => [p.id, planLabel(p)]), ...boxes.map((b): Option => [b.id, b.label]), ["none", "Not for a plan"], ...plans.filter((p) => p.status !== "OPEN" && used.has(p.id)).map((p): Option => [p.id, planLabel(p)])];
   useAsked("open", setOpen, !isLoading);
+  const t2 = useTicks(shown.map((r) => r.po.id)), picked = shown.filter((r) => t2.has(r.po.id));
+  const pdfs = async () => { const { purchaseOrderFile } = await import("@/lib/purchaseOrderPdf"); await saveMany(picked.map((r) => ({ name: `${String(r.po.po_number).replace(/\//g, "-")}.pdf`, load: () => purchaseOrderFile(r.po.id) })), "Purchase orders"); };
+  const sheet = (list: typeof shown) => list.flatMap((r) => r.items.map((i): Cell[] => [r.po.po_number, dmy(r.po.po_date), r.po.vendors?.name, i.parts?.part_code, i.parts?.name, Number(i.quantity), Number(i.received_quantity ?? 0), r.todo.includes(i) ? Number(i.pending_quantity) : 0, plans.find((p) => p.id === i.production_plan_id)?.plan_number ?? "", r.closing ? dmy(r.closing) : "", String(r.po.status).toLowerCase().replace(/_/g, " ")]));
 
   const badge = (r: (typeof all)[number]) => (r.po.status === "PENDING_APPROVAL" ? <Badge variant="warning">To approve</Badge> : r.po.status === "CANCELLED" ? <Badge variant="outline">Cancelled</Badge> : r.late ? <Badge variant="destructive">{r.late} late</Badge> : r.todo.length ? <Badge variant="secondary">Open</Badge> : <Badge variant="outline">Closed</Badge>);
   const closing = (r: (typeof all)[number], className: string) => <span className={cn("whitespace-nowrap", r.closing && r.closing < today() && r.todo.length > 0 && "font-medium text-destructive", className)}>{r.closing ? dmy(r.closing) : "—"}{r.closing && !r.po.promised_delivery_date && <span className="block text-xs font-normal text-muted-foreground">from the plan</span>}</span>;
@@ -80,15 +91,16 @@ export function PurchaseOrderRegister() {
         <Pick label="Sort by" value={sort} onChange={setSort} options={SORTS} />
         <Field className="col-span-2 lg:col-span-1" label="Search" placeholder="PO number, part or vendor" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      <p className="text-sm text-muted-foreground">{plural(shown.length, "PO")}, {plural(shown.reduce((n, r) => n + r.todo.length, 0), "line")} pending
-        {made && hidden > 0 && <>. {num(hidden)} more for this choice. <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setShow("all")}>Show all {num(found.length)}</button></>}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{plural(shown.length, "PO")}, {plural(shown.reduce((n, r) => n + r.todo.length, 0), "line")} pending
+        {made && hidden > 0 && <>. {num(hidden)} more for this choice. <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setShow("all")}>Show all {num(found.length)}</button></>}</p>{shown.length > 0 && <ExcelButton name="Purchase orders" header={HEAD} rows={() => sheet(picked.length ? picked : shown)} />}</div>
       <CloseNote show={close} q={q} />
       <Card><CardContent className="p-0"><Table>
-        <TableHeader><TableRow><SortHead name="date" down sort={sort} onSort={setSort}>PO</SortHead><SortHead name="vendor" sort={sort} onSort={setSort} className="hidden md:table-cell">Vendor</SortHead><TableHead className="hidden lg:table-cell">Plan</TableHead><SortHead name="closing" sort={sort} onSort={setSort} title={CLOSING} className="hidden sm:table-cell">Closing date</SortHead><SortHead name="pending" down sort={sort} onSort={setSort} className="text-right">Lines pending</SortHead><TableHead>Status</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead className="w-10 pr-0"><Checkbox aria-label="Tick all POs" checked={t2.all} onCheckedChange={(on) => t2.tickAll(on === true)} /></TableHead><SortHead name="date" down sort={sort} onSort={setSort}>PO</SortHead><SortHead name="vendor" sort={sort} onSort={setSort} className="hidden md:table-cell">Vendor</SortHead><TableHead className="hidden lg:table-cell">Plan</TableHead><SortHead name="closing" sort={sort} onSort={setSort} title={CLOSING} className="hidden sm:table-cell">Closing date</SortHead><SortHead name="pending" down sort={sort} onSort={setSort} className="text-right">Lines pending</SortHead><TableHead>Status</TableHead></TableRow></TableHeader>
         <TableBody>
-          {!shown.length && <Empty cols={6}>{isLoading ? <Loading className="justify-center" /> : "No PO matches."}</Empty>}
+          {!shown.length && <Empty cols={7}>{isLoading ? <Loading className="justify-center" /> : "No PO matches."}</Empty>}
           {shown.map((r) => (
             <TableRow key={r.po.id} className="cursor-pointer" data-po={r.po.po_number} data-row={r.po.id} onClick={() => setOpen(r.po.id)}>
+              <TableCell className="w-10 pr-0" onClick={(e) => e.stopPropagation()}><Checkbox aria-label={`Tick ${r.po.po_number}`} checked={t2.has(r.po.id)} onCheckedChange={(on) => t2.tick(r.po.id, on === true)} /></TableCell>
               <TableCell><button type="button" className="whitespace-nowrap font-mono font-medium">{r.po.po_number}</button><span className="block text-xs text-muted-foreground">{dmy(r.po.po_date)}</span><span className="block text-sm md:hidden">{r.po.vendors?.name}{parts(r)}</span>{r.closing && <span className="mt-0.5 block text-xs sm:hidden">Closing {closing(r, "")}</span>}</TableCell>
               <TableCell className="hidden text-sm md:table-cell">{r.po.vendors?.name}{parts(r)}</TableCell><TableCell className="hidden text-sm lg:table-cell">{r.plans.map((p) => <span key={p.id} className="block"><span className="whitespace-nowrap font-mono">{p.plan_number}</span><span className="block text-xs text-muted-foreground">{planWork(p)}</span></span>)}{!r.plans.length && <span className="text-muted-foreground">Not for a plan</span>}</TableCell>
               <TableCell className="hidden text-sm sm:table-cell">{closing(r, "block")}</TableCell>
@@ -96,6 +108,7 @@ export function PurchaseOrderRegister() {
             </TableRow>))}
         </TableBody>
       </Table></CardContent></Card>
+      {picked.length > 0 && <TickBar label="The ticked POs" text={`${plural(picked.length, "PO")} ticked`} onClear={t2.clear}><Button size="sm" onClick={pdfs}><Download className="h-4 w-4" /> Download PDFs</Button></TickBar>}
       {open && <PurchaseOrderWindow id={open} ids={shown.map((r) => r.po.id)} onGo={setOpen} onClose={() => { showRow(open); setOpen(""); }} />}
     </div>
   );

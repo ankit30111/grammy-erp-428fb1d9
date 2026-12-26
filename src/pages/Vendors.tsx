@@ -1,3 +1,4 @@
+import { ExcelButton } from "@/components/ui/list-tools";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useState, type ReactNode } from "react";
@@ -147,6 +148,7 @@ const Vendors = () => {
               <Input aria-label="Search vendors" placeholder="Code, name, what they supply, contact, GST" className="pl-9" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
             </div>
             <span className="text-sm text-muted-foreground">{!isLoading && `${shown.length} vendor${shown.length === 1 ? "" : "s"}${q ? " found" : ""}`}</span>
+            {shown.length > 0 && <ExcelButton name="Vendors" header={["Code", "Vendor", "Supplies", "Contact", "Phone", "Email", "Location", "GST number"]} rows={() => shown.map((v: any) => [v.vendor_code, v.name, v.supplies, v.contact_person_name, v.contact_number, v.email, v.location, v.gst_number])} />}
           </div>
           <CloseNote show={close} q={searchQuery} />
           <div className="overflow-x-auto rounded-md border">
