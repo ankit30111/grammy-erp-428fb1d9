@@ -1,3 +1,10 @@
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
+import { Input } from "@/components/ui/input";
+import { dmy, num } from "@/hooks/usePlans";
 import { PartCode } from "@/components/Parts/PartMarks";
 import { Fragment, memo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -24,6 +31,11 @@ interface ProductionVoucherListProps {
   onSelectVoucher: (voucherId: string, ids: string[]) => void;
 }
 
+/** The newest ones: more than this is not loaded. */
+const NEWEST = 500;
+const forWhom = (o: any): string => o.production_schedules?.projections?.customers?.name ?? o.production_schedules?.production_plans?.plan_number ?? "Stock build";
+const words = (s: unknown) => String(s).replace(/_/g, " ");
+
 const statusVariant = (status: string) => {
   switch (status) {
     case "COMPLETED":
@@ -44,6 +56,7 @@ const statusVariant = (status: string) => {
 const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListProps) => {
   const plantId = usePlantId();
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [q, setQ] = useState(""), [sort, setSort] = useState("");
 
   const { data: orders = [], isLoading } = useQuery({
     queryKey: ["production-orders-list", plantId],
@@ -67,7 +80,7 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
         `)
         .eq("plant_id", plantId!)
         .order("created_at", { ascending: false })
-        .limit(50);
+        .limit(NEWEST);
       if (error) throw error;
       return data ?? [];
     },
@@ -92,26 +105,38 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
     );
   }
 
+  const { rows: found, close } = find(orders as any[], q, (o) => textOf(o.voucher_number, o.parts?.part_code, o.parts?.name, forWhom(o), words(o.status)));
+  const shown = sortRows(found, sort, (o, key) => (key === "product" ? o.parts?.name : key === "quantity" ? Number(o.quantity) : key === "produced" ? Number(o.produced_quantity ?? 0) : key === "date" ? o.planned_date : key === "status" ? o.status : o.voucher_number));
+
   return (
+    <div className="space-y-3">
+    <div className="flex flex-wrap items-center gap-2">
+      <Input aria-label="Search production vouchers" className="min-w-0 flex-1 sm:max-w-sm" placeholder="Voucher, product, customer or plan" value={q} onChange={(e) => setQ(e.target.value)} />
+      {shown.length > 0 && <ExcelButton name="Production vouchers" header={["Voucher", "Part code", "Product", "Customer or plan", "Quantity", "Produced", "Balance", "Plan date", "Kit", "Status"]}
+        rows={() => shown.map((o) => [o.voucher_number, o.parts?.part_code, o.parts?.name, forWhom(o), Number(o.quantity), Number(o.produced_quantity ?? 0), Number(o.quantity) - Number(o.produced_quantity ?? 0), o.planned_date ? dmy(o.planned_date) : "", o.kit_preparation?.[0]?.status ? words(o.kit_preparation[0].status).toLowerCase() : "not prepared", words(o.status).toLowerCase()])} />}
+      {orders.length === NEWEST && <span className="text-xs text-muted-foreground">The newest {num(NEWEST)} vouchers</span>}
+    </div>
+    <CloseNote show={close} q={q} />
     <div className="rounded-lg border overflow-x-auto">
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead className="w-10" />
-            <TableHead>Voucher</TableHead>
-            <TableHead>Product</TableHead>
-            <TableHead className="text-right">Quantity</TableHead>
-            <TableHead className="text-right">Produced</TableHead>
-            <TableHead>Plan Date</TableHead>
-            <TableHead>Status</TableHead>
+            <SortHead name="number" down sort={sort} onSort={setSort}>Voucher</SortHead>
+            <SortHead name="product" sort={sort} onSort={setSort}>Product</SortHead>
+            <SortHead name="quantity" down sort={sort} onSort={setSort} className="text-right">Quantity</SortHead>
+            <SortHead name="produced" down sort={sort} onSort={setSort} className="text-right">Produced</SortHead>
+            <SortHead name="date" down sort={sort} onSort={setSort}>Plan Date</SortHead>
+            <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
             <TableHead className="text-right">Action</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {orders.map((o: any) => {
+          {shown.length === 0 && <TableRow><TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">No voucher matches.</TableCell></TableRow>}
+          {shown.map((o) => {
             const isOpen = expanded === o.id;
             const kitStatus = o.kit_preparation?.[0]?.status ?? null;
-            const show = () => onSelectVoucher(o.id, orders.map((x: any) => x.id));
+            const show = () => onSelectVoucher(o.id, shown.map((x) => x.id));
             return (
               <Fragment key={o.id}>
                 <TableRow data-row={o.id} className="cursor-pointer" onClick={show}>
@@ -168,7 +193,7 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
                         <div>
                           <span className="text-muted-foreground">Customer</span>
                           <div className="font-medium">
-                            {o.production_schedules?.projections?.customers?.name ?? o.production_schedules?.production_plans?.plan_number ?? "Stock build"}
+                            {forWhom(o)}
                           </div>
                         </div>
                         <div>
@@ -200,6 +225,7 @@ const ProductionVoucherList = memo(({ onSelectVoucher }: ProductionVoucherListPr
           })}
         </TableBody>
       </Table>
+    </div>
     </div>
   );
 });

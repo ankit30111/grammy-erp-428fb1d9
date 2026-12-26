@@ -1,3 +1,6 @@
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
 import { useOnItsWay } from "@/lib/intake/hand";
 
 import { PartCode } from "@/components/Parts/PartMarks";
@@ -36,6 +39,9 @@ const grnTabs = [
   { id: "create", label: "Create GRN" },
   { id: "tracking", label: "GRN Tracking" },
 ];
+
+const STATUS: Record<string, string> = { IQC_PENDING: "Waiting for IQC", IQC_DONE: "IQC done, to count", STORE_CONFIRMED: "In the store" };
+const HEAD = ["GRN", "Received", "Vendor", "PO", "Invoice", "Invoice date", "Part code", "Part", "On the PO", "Received quantity", "IQC", "Note", "Status"];
 
 const GRN = () => {
   const [activeTab, setActiveTab] = useState("create");
@@ -84,7 +90,12 @@ const GRN = () => {
   };
 
   // Filter GRNs based on search query
-  const { rows: filteredGRNs, close } = find(existingGRNs ?? [], searchQuery, (g) => textOf(g.grn_number, g.vendors?.name, g.purchase_orders?.po_number));
+  const [sort, setSort] = useState("");
+  const { rows: found, close } = find(existingGRNs ?? [], searchQuery, (g) => textOf(g.grn_number, g.vendors?.name, g.purchase_orders?.po_number));
+  const filteredGRNs = sortRows(found, sort, (g, key) => (key === "date" ? g.received_date : key === "vendor" ? g.vendors?.name : key === "po" ? g.purchase_orders?.po_number : key === "lines" ? g.grn_items?.length ?? 0 : key === "status" ? STATUS[g.status] ?? g.status : g.grn_number));
+  // one row for each part that came in
+  const sheet = () => filteredGRNs.flatMap((g: any) => (g.grn_items?.length ? g.grn_items : [null]).map((i: any) => [g.grn_number, dmy(g.received_date), g.vendors?.name, g.purchase_orders?.po_number ?? "Without a PO", g.invoice_number, g.invoice_date ? dmy(g.invoice_date) : "",
+    i?.parts?.part_code, i?.parts?.name, i?.po_line ? Number(i.po_line.quantity) : "", i ? Number(i.received_quantity) : "", i ? String(i.iqc_outcome || "PENDING").toLowerCase() : "", g.notes, STATUS[g.status] ?? g.status]));
 
   const opened = existingGRNs?.find((g) => g.id === selectedGRN) as any;
   useAsked("open", setSelectedGRN, !grnLoading);
@@ -92,11 +103,11 @@ const GRN = () => {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'IQC_PENDING':
-        return <Badge variant="warning">Waiting for IQC</Badge>;
+        return <Badge variant="warning">{STATUS[status]}</Badge>;
       case 'IQC_DONE':
-        return <Badge variant="secondary">IQC done, to count</Badge>;
+        return <Badge variant="secondary">{STATUS[status]}</Badge>;
       case 'STORE_CONFIRMED':
-        return <Badge>In the store</Badge>;
+        return <Badge>{STATUS[status]}</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
@@ -126,18 +137,20 @@ const GRN = () => {
           {activeTab === "tracking" && (
 
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
                 <CardTitle>Received material</CardTitle>
-                <div className="flex items-center gap-2">
-                  <div className="relative">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                  <div className="relative flex-1">
                     <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       placeholder="Search GRN, PO, or vendor..."
-                      className="pl-8 w-64"
+                      aria-label="Search GRNs"
+                      className="pl-8 sm:w-64"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                     />
                   </div>
+                  {filteredGRNs.length > 0 && <ExcelButton name="GRNs" header={HEAD} rows={sheet} />}
                 </div>
               </CardHeader>
               <CardContent>
@@ -149,12 +162,12 @@ const GRN = () => {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>GRN</TableHead>
-                          <TableHead>Date</TableHead>
-                          <TableHead>Vendor</TableHead>
-                          <TableHead>PO</TableHead>
-                          <TableHead className="text-right">Lines</TableHead>
-                          <TableHead>Status</TableHead>
+                          <SortHead name="grn" down sort={sort} onSort={setSort}>GRN</SortHead>
+                          <SortHead name="date" down sort={sort} onSort={setSort}>Date</SortHead>
+                          <SortHead name="vendor" sort={sort} onSort={setSort}>Vendor</SortHead>
+                          <SortHead name="po" sort={sort} onSort={setSort}>PO</SortHead>
+                          <SortHead name="lines" down sort={sort} onSort={setSort} className="text-right">Lines</SortHead>
+                          <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
                           <TableHead><span className="sr-only">Actions</span></TableHead>
                         </TableRow>
                       </TableHeader>

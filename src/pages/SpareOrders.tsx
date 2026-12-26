@@ -1,4 +1,10 @@
-
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
+import { TableEmpty } from "@/components/ui/table-state";
+import { dmy } from "@/hooks/usePlans";
 import { useState, useEffect } from "react";
 import { DashboardLayout } from "@/components/Layout/DashboardLayout";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -240,6 +246,10 @@ const SpareOrders = () => {
     }
   };
 
+  const [q, setQ] = useState(""), [sort, setSort] = useState("");
+  const { rows: found, close } = find(spareOrders, q, (o) => textOf(o.spare_order_number, o.customers?.name, o.status));
+  const shown = sortRows(found, sort, (o, key) => (key === "customer" ? o.customers?.name : key === "date" ? o.order_date : key === "items" ? o.spare_order_items?.length ?? 0 : key === "status" ? o.status : o.spare_order_number));
+
   return (
     <DashboardLayout>
       <PageHeader title="Spare Orders" />
@@ -369,24 +379,30 @@ const SpareOrders = () => {
         </div>
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <CardTitle>
               Spare Orders
             </CardTitle>
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <Input aria-label="Search spare orders" className="flex-1 sm:w-64" placeholder="Order number, customer or status" value={q} onChange={(e) => setQ(e.target.value)} />
+              {shown.length > 0 && <ExcelButton name="Spare orders" header={["Order", "Customer", "Order date", "Items", "Status"]} rows={() => shown.map((o) => [o.spare_order_number, o.customers?.name, dmy(o.order_date), o.spare_order_items?.length ?? 0, o.status.toLowerCase()])} />}
+            </div>
           </CardHeader>
           <CardContent>
+            <CloseNote show={close} q={q} className="pb-3" />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Order Number</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Order Date</TableHead>
-                  <TableHead>Items</TableHead>
-                  <TableHead>Status</TableHead>
+                  <SortHead name="number" down sort={sort} onSort={setSort}>Order Number</SortHead>
+                  <SortHead name="customer" sort={sort} onSort={setSort}>Customer</SortHead>
+                  <SortHead name="date" down sort={sort} onSort={setSort}>Order Date</SortHead>
+                  <SortHead name="items" down sort={sort} onSort={setSort}>Items</SortHead>
+                  <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {spareOrders.map((order) => (
+                {shown.length === 0 && <TableEmpty columns={5} message={q ? "No spare order matches" : "No spare orders yet"} />}
+                {shown.map((order) => (
                   <TableRow key={order.id}>
                     <TableCell className="font-mono">{order.spare_order_number}</TableCell>
                     <TableCell>{order.customers?.name || 'Unknown Customer'}</TableCell>

@@ -1,4 +1,7 @@
-
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { dmy } from "@/hooks/usePlans";
 import { find, textOf } from "@/lib/find";
 import { CloseNote } from "@/components/ui/close-note";
 import { useState } from "react";
@@ -46,7 +49,10 @@ const CompletedProduction = () => {
     },
   });
 
-  const { rows: filteredProduction, close } = find(completedProduction, searchTerm, (o) => textOf(o.voucher_number, o.parts?.part_code, o.parts?.name, o.production_schedules?.projections?.customers?.name));
+  const [sort, setSort] = useState("");
+  const { rows: found, close } = find(completedProduction, searchTerm, (o) => textOf(o.voucher_number, o.parts?.part_code, o.parts?.name, o.production_schedules?.projections?.customers?.name));
+
+  const filteredProduction = sortRows(found, sort, (o, key) => (key === "product" ? o.parts?.name : key === "customer" ? o.production_schedules?.projections?.customers?.name : key === "quantity" ? Number(o.quantity) : key === "planned" ? o.planned_date : key === "done" ? o.updated_at : key === "status" ? o.status : o.voucher_number));
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -68,11 +74,11 @@ const CompletedProduction = () => {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2">
             Completed Production
           </CardTitle>
-          <div className="relative w-64">
+          <div className="flex w-full items-center gap-2 sm:w-auto"><div className="relative flex-1 sm:w-64">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Search voucher, product, customer..."
@@ -80,7 +86,7 @@ const CompletedProduction = () => {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
-          </div>
+          </div>{filteredProduction.length > 0 && <ExcelButton name="Completed production" header={["Voucher", "Part code", "Product", "Customer", "Quantity", "Scheduled", "Completed", "Status"]} rows={() => filteredProduction.map((o) => [o.voucher_number, o.parts?.part_code, o.parts?.name, o.production_schedules?.projections?.customers?.name ?? "Stock build", Number(o.quantity), dmy(o.planned_date), format(new Date(o.updated_at), "dd-MM-yyyy"), o.status.replace("_", " ").toLowerCase()])} />}</div>
         </div>
       </CardHeader>
       <CardContent>
@@ -94,13 +100,13 @@ const CompletedProduction = () => {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Voucher No.</TableHead>
-                <TableHead>Product</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Quantity</TableHead>
-                <TableHead>Scheduled Date</TableHead>
-                <TableHead>Completion Date</TableHead>
-                <TableHead>Status</TableHead>
+                <SortHead name="number" down sort={sort} onSort={setSort}>Voucher No.</SortHead>
+                <SortHead name="product" sort={sort} onSort={setSort}>Product</SortHead>
+                <SortHead name="customer" sort={sort} onSort={setSort}>Customer</SortHead>
+                <SortHead name="quantity" down sort={sort} onSort={setSort}>Quantity</SortHead>
+                <SortHead name="planned" down sort={sort} onSort={setSort}>Scheduled Date</SortHead>
+                <SortHead name="done" down sort={sort} onSort={setSort}>Completion Date</SortHead>
+                <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
                 <TableHead>Actions</TableHead>
               </TableRow>
             </TableHeader>

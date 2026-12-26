@@ -35,7 +35,7 @@ export const MovementFilters = ({
       </div>
       <div className="flex gap-2">
         <Select value={filterType} onValueChange={onFilterChange}>
-          <SelectTrigger className="w-64">
+          <SelectTrigger className="min-w-0 flex-1 sm:w-64" aria-label="Kind of movement">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

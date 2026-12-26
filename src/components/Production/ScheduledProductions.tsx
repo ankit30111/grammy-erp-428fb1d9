@@ -1,4 +1,10 @@
-
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
+import { Input } from "@/components/ui/input";
+import { dmy } from "@/hooks/usePlans";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -63,22 +69,8 @@ const ScheduledProductions = () => {
     refetchInterval: 5000, // Real-time updates
   });
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'PLANNED':
-        return <Badge variant="secondary">Scheduled</Badge>;
-      case 'IN_PRODUCTION':
-        return <Badge variant="default">In Progress</Badge>;
-      case 'KIT_PREPARED':
-        return <Badge variant="outline">Kit Prepared</Badge>;
-      case 'KIT_SENT':
-        return <Badge variant="outline">Materials Sent</Badge>;
-      case 'COMPLETED':
-        return <Badge variant="outline">Pending OQC</Badge>;
-      default:
-        return <Badge variant="secondary">{status}</Badge>;
-    }
-  };
+  const STATUS: Record<string, string> = { PLANNED: "Scheduled", IN_PRODUCTION: "In Progress", KIT_PREPARED: "Kit Prepared", KIT_SENT: "Materials Sent", COMPLETED: "Pending OQC" };
+  const getStatusBadge = (status: string) => <Badge variant={status === "IN_PRODUCTION" ? "default" : ["KIT_PREPARED", "KIT_SENT", "COMPLETED"].includes(status) ? "outline" : "secondary"}>{STATUS[status] ?? status}</Badge>;
 
   // A voucher can run on several lines — show all of them.
   const getProductionLineDisplay = (production: any) => {
@@ -91,6 +83,11 @@ const ScheduledProductions = () => {
 
     return lines.length > 0 ? lines.join(', ') : "Not Assigned";
   };
+
+  const [q, setQ] = useState(""), [sort, setSort] = useState("");
+  const forWhom = (p: any): string => p.production_schedules?.projections?.customers?.name || p.production_schedules?.production_plans?.plan_number || "Stock build";
+  const { rows: found, close } = find(productionOrders as any[], q, (p) => textOf(p.voucher_number, p.parts?.part_code, p.parts?.name, forWhom(p), getProductionLineDisplay(p), STATUS[p.status] ?? p.status));
+  const shown = sortRows(found, sort, (p, key) => (key === "product" ? p.parts?.name : key === "code" ? p.parts?.part_code : key === "customer" ? forWhom(p) : key === "date" ? p.planned_date : key === "quantity" ? Number(p.quantity) : key === "status" ? STATUS[p.status] ?? p.status : p.voucher_number));
 
   if (isLoading) {
     return (
@@ -120,35 +117,40 @@ const ScheduledProductions = () => {
   return (
     <>
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle className="flex items-center gap-2">
             <Calendar className="h-5 w-5" />
             Scheduled Productions
           </CardTitle>
+          {productionOrders.length > 0 && <div className="flex w-full items-center gap-2 sm:w-auto">
+            <Input aria-label="Search scheduled productions" className="min-w-0 flex-1 sm:w-64" placeholder="Voucher, product, customer or line" value={q} onChange={(e) => setQ(e.target.value)} />
+            {shown.length > 0 && <ExcelButton name="Scheduled productions" header={["Voucher", "Part code", "Product", "Customer or plan", "Scheduled", "Quantity", "Lines", "Status"]} rows={() => shown.map((p) => [p.voucher_number, p.parts?.part_code, p.parts?.name, forWhom(p), p.planned_date ? dmy(p.planned_date) : "", Number(p.quantity), getProductionLineDisplay(p), STATUS[p.status] ?? p.status])} />}
+          </div>}
         </CardHeader>
         <CardContent>
+          <CloseNote show={close} q={q} className="pb-3" />
           {productionOrders.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <p>No scheduled productions found</p>
               <p className="text-sm mt-1">Production orders will appear here when scheduled</p>
             </div>
-          ) : (
+          ) : shown.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No production matches.</p> : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Voucher Number</TableHead>
-                  <TableHead>Product</TableHead>
-                  <TableHead>Product Code</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Scheduled Date</TableHead>
-                  <TableHead>Quantity</TableHead>
-                  <TableHead>Production Line Assignments</TableHead>
-                  <TableHead>Status</TableHead>
+                  <SortHead name="number" down sort={sort} onSort={setSort}>Voucher</SortHead>
+                  <SortHead name="product" sort={sort} onSort={setSort}>Product</SortHead>
+                  <SortHead name="code" sort={sort} onSort={setSort}>Code</SortHead>
+                  <SortHead name="customer" sort={sort} onSort={setSort}>Customer</SortHead>
+                  <SortHead name="date" sort={sort} onSort={setSort}>Date</SortHead>
+                  <SortHead name="quantity" down sort={sort} onSort={setSort}>Quantity</SortHead>
+                  <TableHead>Lines</TableHead>
+                  <SortHead name="status" sort={sort} onSort={setSort}>Status</SortHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {productionOrders.map((production) => (
+                {shown.map((production) => (
                   <TableRow key={production.id}>
                     <TableCell className="font-medium">
                       {production.voucher_number}
@@ -158,7 +160,7 @@ const ScheduledProductions = () => {
                       {production.parts?.part_code || 'N/A'}
                     </TableCell>
                     <TableCell>
-                      {production.production_schedules?.projections?.customers?.name || (production.production_schedules as any)?.production_plans?.plan_number || 'Stock build'}
+                      {forWhom(production)}
                     </TableCell>
                     <TableCell>
                       {production.planned_date ? format(new Date(production.planned_date), "MMM dd, yyyy") : 'N/A'}
@@ -179,7 +181,7 @@ const ScheduledProductions = () => {
                           className="gap-1"
                         >
                           <Eye className="h-3 w-3" />
-                          View Details
+                          View
                         </Button>
                       </div>
                     </TableCell>

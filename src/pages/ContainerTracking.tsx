@@ -1,3 +1,9 @@
+import { ExcelButton } from "@/components/ui/list-tools";
+import { SortHead } from "@/components/ui/sort-head";
+import { sortRows } from "@/lib/sortRows";
+import { find, textOf } from "@/lib/find";
+import { CloseNote } from "@/components/ui/close-note";
+import { Input } from "@/components/ui/input";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Ship } from "lucide-react";
@@ -41,6 +47,12 @@ export default function ContainerTracking() {
     return [...byPo.values()];
   }, [lines]);
 
+  const [q, setQ] = useState(""), [sort, setSort] = useState("");
+  const poNos = (c: ImportContainer) => [...new Set(c.lines.map((l) => l.po_item?.purchase_order?.po_number).filter(Boolean))].join(", ");
+  const { rows: shownPos, close: posClose } = find(pos, q, (po) => textOf(po[0].po_number, po[0].vendor_name, po[0].origin_country, ...po.flatMap((l) => [l.part_code, l.part_name])));
+  const { rows: found, close: boxClose } = find(containers, q, (c) => textOf(c.container_number, c.shipping_line, c.vessel_name, poNos(c), STAGES[stageIndex(c.current_status)]?.label, c.last_location, ...c.lines.flatMap((l) => [l.part?.part_code, l.part?.name])));
+  const boxes = sortRows(found, sort, (c, key) => (key === "stage" ? stageIndex(c.current_status) : key === "place" ? c.last_location : key === "eta" ? c.eta ?? c.planned_factory : key === "freight" ? (c.freight_cost == null ? null : Number(c.freight_cost)) : c.container_number));
+
   const onTheWay = containers.filter((c) => c.current_status !== "AT_FACTORY");
   const { data: times = [] } = useContainerTimes();
   // Average days per leg, from containers that have completed that leg.
@@ -67,9 +79,17 @@ export default function ContainerTracking() {
           </Button>
         )}
       />
-      <TabBar tabs={tabs} value={tab} onChange={setTab} />
+      <TabBar tabs={tabs} value={tab} onChange={(id) => { setTab(id); setQ(""); }} />
 
       <div className="space-y-4 pt-4">
+        {(tab === "pos" ? pos : containers).length > 0 && <div className="flex flex-wrap items-center gap-2">
+          <Input aria-label={tab === "pos" ? "Search import POs" : "Search containers"} className="min-w-0 flex-1 sm:max-w-sm" placeholder={tab === "pos" ? "PO, vendor or part" : "Container, PO, part, stage or place"} value={q} onChange={(e) => setQ(e.target.value)} />
+          {tab === "pos" && shownPos.length > 0 && <ExcelButton name="Import POs" header={["PO", "PO date", "Vendor", "Country", "Promised loading", "Promised delivery", "Part code", "Part", "Unit", "Ordered", "Not loaded yet", "On the way", "Received"]}
+            rows={() => shownPos.flat().map((l) => [l.po_number, fmtDate(l.po_date), l.vendor_name, l.origin_country, fmtDate(l.promised_loading_date), fmtDate(l.promised_delivery_date), l.part_code, l.part_name, l.uom, l.ordered, Math.max(0, l.to_load), l.on_the_way, l.received])} />}
+          {tab === "containers" && boxes.length > 0 && <ExcelButton name="Containers" header={["Container", "Shipping line", "Vessel", "POs", "Lines", "Stage", "Since", "Where it is", "Checked", "Expected at factory", "Freight", "Invoice", "Currency"]}
+            rows={() => boxes.map((c) => { const s = STAGES[stageIndex(c.current_status)]; return [c.container_number, c.shipping_line, c.vessel_name, poNos(c), c.lines.length, s?.label, fmtDate((c as any)[s?.dateField]), c.last_location, fmtDate(c.last_tracked_at), fmtDate(c.eta ?? c.planned_factory), c.freight_cost == null ? "" : Number(c.freight_cost), c.invoice_amount == null ? "" : Number(c.invoice_amount), c.invoice_amount == null ? "" : c.currency]; })} />}
+        </div>}
+        <CloseNote show={tab === "pos" ? posClose : boxClose} q={q} />
         {tab === "pos" && (loadingLines ? <Loading className="justify-center py-10" />
           : !pos.length ? (
             <Card><CardContent className="space-y-2 py-10 text-center">
@@ -80,7 +100,7 @@ export default function ContainerTracking() {
                 "Imported purchase". Once it is approved it appears here, ready to be loaded into a container.
               </p>
             </CardContent></Card>
-          ) : pos.map((po) => {
+          ) : !shownPos.length ? <p className="py-8 text-center text-sm text-muted-foreground">No import PO matches.</p> : shownPos.map((po) => {
             const h = po[0], left = po.reduce((n, l) => n + l.to_load, 0);
             return (
               <Card key={h.purchase_order_id}>
@@ -146,24 +166,24 @@ export default function ContainerTracking() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Container</TableHead><TableHead>PO</TableHead><TableHead>Stage</TableHead>
-                      <TableHead>Where it is</TableHead><TableHead>Expected at factory</TableHead><TableHead className="text-right">Freight</TableHead>
+                      <SortHead name="number" sort={sort} onSort={setSort}>Container</SortHead><TableHead>PO</TableHead><SortHead name="stage" sort={sort} onSort={setSort}>Stage</SortHead>
+                      <SortHead name="place" sort={sort} onSort={setSort}>Where it is</SortHead><SortHead name="eta" sort={sort} onSort={setSort}>Expected at factory</SortHead><SortHead name="freight" down sort={sort} onSort={setSort} className="text-right">Freight</SortHead>
                       <TableHead className="text-right">Invoice</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {loadingContainers ? <TableRow><TableCell colSpan={7} className="py-8"><Loading className="justify-center" /></TableCell></TableRow>
                       : !containers.length ? <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">No container yet. Load an import PO into one from the Import POs tab.</TableCell></TableRow>
-                      : containers.map((c) => {
+                      : !boxes.length ? <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">No container matches.</TableCell></TableRow>
+                      : boxes.map((c) => {
                         const at = stageIndex(c.current_status), s = STAGES[at];
-                        const poNos = [...new Set(c.lines.map((l) => l.po_item?.purchase_order?.po_number).filter(Boolean))];
                         return (
                           <TableRow key={c.id} data-row={c.id} className="cursor-pointer" onClick={() => setDialog({ container: c })}>
                             <TableCell>
                               <div className="font-mono font-medium">{c.container_number}</div>
                               <div className="text-xs text-muted-foreground">{[c.shipping_line, c.vessel_name].filter(Boolean).join(" · ") || "—"}</div>
                             </TableCell>
-                            <TableCell className="text-sm"><span className="font-mono">{poNos.join(", ") || "—"}</span>
+                            <TableCell className="text-sm"><span className="font-mono">{poNos(c) || "—"}</span>
                               <div className="text-xs text-muted-foreground">{plural(c.lines.length, "line")}</div></TableCell>
                             <TableCell>
                               <div className="text-sm font-medium">{s.label}{(c as any)[s.dateField] ? <span className="ml-2 font-normal text-muted-foreground">{fmtDate((c as any)[s.dateField])}</span> : null}</div>
@@ -188,7 +208,7 @@ export default function ContainerTracking() {
       </div>
 
       {dialog && <ContainerDialog container={dialog.container} presetPoId={dialog.poId} poLines={lines} canEdit={canEdit}
-                                  ids={containers.map((c) => c.id)} onGo={openById} onClose={() => { showRow(dialog.container?.id); setDialog(null); }} />}
+                                  ids={boxes.map((c) => c.id)} onGo={openById} onClose={() => { showRow(dialog.container?.id); setDialog(null); }} />}
     </DashboardLayout>
   );
 }
