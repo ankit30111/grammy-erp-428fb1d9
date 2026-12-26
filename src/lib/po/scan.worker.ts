@@ -1,7 +1,6 @@
-/** Reads the words of a scanned page with PP-OCR, a small open model. It runs here, in the browser: the page is not sent anywhere. */
+/** Reads a photo or a scanned page with PP-OCR, a small open model. It runs here, in the browser: the page is not sent anywhere. */
 import * as ort from "onnxruntime-web";
-import { PaddleOcrService } from "ppu-paddle-ocr/web";
-import type { Word } from "./readPo";
+import { type Eyes, type How, type Run, see } from "./seeText";
 
 /** The files lie in public/reader, packed and cut into parts (the web host takes only small files at a time). */
 const PARTS: Record<string, number> = { engine: 2, find: 1, read: 2, signs: 1 };
@@ -13,20 +12,18 @@ async function load(name: string): Promise<ArrayBuffer> {
   }));
   return new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
-let reader: Promise<PaddleOcrService> | null = null;
-const start = async () => {
-  const [engine, detection, recognition, charactersDictionary] = await Promise.all(["engine", "find", "read", "signs"].map(load));
-  ort.env.wasm.wasmPaths = undefined; // nothing from other sites
-  ort.env.wasm.wasmBinary = engine; ort.env.wasm.numThreads = 1;
-  const s = new PaddleOcrService({ model: { detection, recognition, charactersDictionary }, session: { executionProviders: ["wasm"] } } as any);
-  await s.initialize(); return s;
-};
-self.onmessage = async ({ data }: MessageEvent<{ id: number; image: ImageBitmap }>) => {
+let engine: Promise<void> | null = null;
+const begin = () => (engine ??= load("engine").then((e) => { ort.env.wasm.wasmPaths = undefined; ort.env.wasm.wasmBinary = e; ort.env.wasm.numThreads = 1; ort.env.logLevel = "error"; }).catch((e) => { engine = null; throw e; })); // nothing from other sites
+const model = async (name: string): Promise<Run> => { const [file] = await Promise.all([load(name), begin()]), s = await ort.InferenceSession.create(new Uint8Array(file), { executionProviders: ["wasm"] }); return async (data, dims) => { const o = await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", data, dims) }), t = o[s.outputNames[0]]; return { data: t.data as Float32Array, dims: t.dims }; }; };
+let eyes: Promise<Eyes> | null = null;
+/** One sign on each line; the first line is empty and means "nothing here". */
+const open = async (): Promise<Eyes> => { const [find, read, signs] = await Promise.all([model("find"), model("read"), load("signs")]); return { find, read, signs: [...new TextDecoder().decode(signs).replace(/\n$/, "").split("\n"), " "] }; };
+
+export interface Ask { id: number; image: ImageBitmap; how: Omit<How, "step"> }
+let turn: Promise<unknown> = Promise.resolve();
+self.onmessage = ({ data }: MessageEvent<Ask>) => { turn = turn.then(async () => {
   try {
-    reader ??= start(); const s = await reader.catch((e) => { reader = null; throw e; });
-    const canvas = new OffscreenCanvas(data.image.width, data.image.height); canvas.getContext("2d")!.drawImage(data.image, 0, 0);
-    const r: any = await s.recognize(canvas as any, { flatten: true } as any);
-    const words: Word[] = r.results.map((w: any) => ({ t: w.text, x: w.box.x, y: w.box.y, w: w.box.width, h: w.box.height }));
-    self.postMessage({ id: data.id, words });
+    const e = await (eyes ??= open().catch((x) => { eyes = null; throw x; })), c = new OffscreenCanvas(data.image.width, data.image.height), g = c.getContext("2d", { willReadFrequently: true })!; g.drawImage(data.image, 0, 0); data.image.close();
+    self.postMessage({ id: data.id, seen: await see(g.getImageData(0, 0, c.width, c.height), e, { ...data.how, step: (done, of) => self.postMessage({ id: data.id, done, of }) }) });
   } catch (e: any) { self.postMessage({ id: data.id, error: e?.message ?? "The scan could not be read" }); }
-};
+}); };
