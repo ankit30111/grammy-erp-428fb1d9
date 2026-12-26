@@ -1,0 +1,12 @@
+plugins { id "com.android.application" }
+// The key is not in the repository. Give its place and password when building: see README.md
+def key = System.getenv("ERP_KEYSTORE")
+android {
+  namespace "com.grammyelectronics.erp"
+  compileSdk 36
+  defaultConfig { applicationId "com.grammyelectronics.erp"; minSdk 24; targetSdk 36; versionCode 1; versionName "1.0" }
+  signingConfigs { release { if (key) { storeFile file(key); storePassword System.getenv("ERP_KEY_PASSWORD"); keyAlias "grammy-erp"; keyPassword System.getenv("ERP_KEY_PASSWORD") } } }
+  buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"); if (key) signingConfig signingConfigs.release } }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0" }

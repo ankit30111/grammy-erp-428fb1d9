@@ -13,6 +13,7 @@ const tell = (name: string, detail?: unknown) => window.dispatchEvent(new Custom
 /** In the top bar. With a mouse: choose files. On a phone: take a photo, scan a label, or choose files. */
 export function IntakeButton() {
   const files = useRef<HTMLInputElement>(null), camera = useRef<HTMLInputElement>(null), [photos, setPhotos] = useState<File[]>([]), [scan, setScan] = useState(false), [busy, setBusy] = useState(false);
+  useEffect(() => { const u = new URL(location.href); if (u.searchParams.get("scan") !== "1") return; u.searchParams.delete("scan"); history.replaceState(history.state, "", u); setScan(true); }, []);
   useEffect(() => { const on = () => setScan(true); window.addEventListener("erp-scan", on); return () => window.removeEventListener("erp-scan", on); }, []);
   const thumbs = useMemo(() => photos.map((f) => URL.createObjectURL(f)), [photos]); useEffect(() => () => thumbs.forEach((u) => URL.revokeObjectURL(u)), [thumbs]);
   const read = async () => { setBusy(true); try { const file = await onePaper(photos); setPhotos([]); tell("erp-files", [file]); tell("erp-photo"); } catch (e: any) { toast.error(e?.message ?? "The photo could not be used"); } setBusy(false); };

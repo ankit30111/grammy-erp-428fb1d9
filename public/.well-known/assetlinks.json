@@ -1,0 +1,1 @@
+[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "android_app", "package_name": "com.grammyelectronics.erp", "sha256_cert_fingerprints": ["AD:C6:6C:80:BB:04:9C:82:97:72:0A:F5:8B:B2:7E:CA:3C:26:CF:EB:74:A9:CE:35:55:65:9A:B3:ED:AC:36:1C"] } }]
