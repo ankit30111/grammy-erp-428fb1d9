@@ -244,7 +244,7 @@ export function matchCustomer(po: ReadPo, customers: KnownCustomer[], earlier: M
 
 /* ---- a vendor's invoice against our purchase orders ---- */
 export interface OpenLine { id: string; part_id: string; part_code: string; name: string; pending: number }
-export interface OpenPo { id: string; po_number: string; vendor_id: string | null; vendor: string; gst?: string | null; lines: OpenLine[] }
+export interface OpenPo { id: string; po_number: string; vendor_id: string | null; vendor: string; gst?: string | null; /** Everything on it came in: only its number on the paper leads to it. */ done?: boolean; lines: OpenLine[] }
 export interface InvoiceLine { text: string; quantity: number | null; warn: string[] }
 /** What an invoice says about one PO: the figure for each line of the PO, and the lines of the invoice that are not on it. */
 export interface InvoiceMatch { po: OpenPo | null; how: "number" | "vendor" | null; vendor_id: string | null; found: Map<string, InvoiceLine & { sure: boolean }>; rest: InvoiceLine[] }
@@ -274,9 +274,11 @@ export function matchInvoice(read: ReadPo, pos: OpenPo[], vendors: { id: string;
   const byNumber = pos.filter((p) => p.po_number.length > 5 && doc.includes(plain(p.po_number)));
   const own = vendors.filter((v) => !/^GRAMMY/.test(company(v.name))), byGst = own.filter((v) => v.gst_number && gst.has(plain(v.gst_number))), byName = own.filter((v) => company(v.name).length > 4 && names.includes(company(v.name)));
   const vendor = byGst.length === 1 ? byGst[0].id : byName.length === 1 ? byName[0].id : null;
-  const pool = byNumber.length ? byNumber : vendor ? pos.filter((p) => p.vendor_id === vendor) : [];
+  const pool = byNumber.length ? byNumber : vendor ? pos.filter((p) => p.vendor_id === vendor && !p.done) : [];
   const best = pool.map((po) => ({ po, ...lay(read, po.lines) })).sort((a, b) => b.found.size - a.found.size || a.rest.length - b.rest.length);
-  const top = best[0], tie = best.length > 1 && best[1].found.size === top.found.size && best[1].rest.length === top.rest.length;
+  const top = best[0], codes = (b: (typeof best)[number]) => b.po.lines.filter((l) => b.found.has(l.id)).map((l) => l.part_code).sort().join();
+  // Several POs of the same part: the one made first (they come in that order). What is more than it waits for goes on to the next one.
+  const tie = best.length > 1 && !(top.found.size && codes(top) === codes(best[1])) && best[1].found.size === top.found.size && best[1].rest.length === top.rest.length;
   if (!top || (!byNumber.length && (tie || (!top.found.size && best.length > 1)))) return { po: null, how: null, vendor_id: vendor, found: new Map(), rest: read.lines.map((l) => ({ text: itemKey(l), quantity: l.quantity, warn: l.warn })) };
   return { po: top.po, how: byNumber.length ? "number" : "vendor", vendor_id: top.po.vendor_id, found: top.found, rest: top.rest };
 }

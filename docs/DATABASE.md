@@ -200,3 +200,11 @@ A file deleted on the Files page moves to the table `file_bin`: it stays in its 
 - `team_tasks.is_urgent`: on top of every list. Set with `team_task_urgent()`, in the form, or when a task is added whose text says so (`says_urgent()`).
 - `today_board()`: late, short and coming in seven days, for the departments that have to do with it.
 - `price_rises()` compares a price with the last order of the same part in the same currency, or with the price of the part. `po_price_rises()` does it for whole orders.
+
+## Receiving any quantity, the invoice of a dispatch (26 Dec 2026)
+
+- `grn_split()` lays what came in over the PO on the paper and the other open POs of the vendor for that part, and only reads. `grn_receive()` saves one delivery: one GRN per PO,
+  tied by `grn.delivery_id`, all or nothing; a second click makes nothing new.
+- `purchase_order_items.received_percent`, `over_quantity`, `over_percent` are worked out by the database. `po_received()` gives them for whole POs.
+- `receiving_settings`: one row. When closing a small rest is suggested (5 %), and when a very large quantity is asked once more.
+- `dispatch_orders.invoice_path`: our invoice as a file in the bucket `dispatch-invoices`, read by those who open the page of the dispatches.

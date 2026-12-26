@@ -17,6 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Empty, Field, Option, Pick, SearchPick, useParam } from "@/components/Plans/fields";
 import { useAsked } from "@/hooks/useAsked";
 import { useImportContainers } from "@/hooks/useImports";
+import { usePoReceived } from "@/hooks/useReceive";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { dmy, num, partsBy, Plan, planName, planWork, plural, today, usePlans } from "@/hooks/usePlans";
 import { showRow } from "@/lib/showRow";
@@ -26,12 +27,12 @@ import { PurchaseOrderWindow } from "./PurchaseOrderWindow";
 const APPROVED = ["APPROVED", "PARTIALLY_RECEIVED"];
 
 const SORTS: Option[] = [["closing", "Closing date, earliest first"], ["-closing", "Closing date, latest first"], ["-date", "Newest PO first"], ["date", "Oldest PO first"], ["vendor", "Vendor, A to Z"], ["-vendor", "Vendor, Z to A"], ["-pending", "Most lines pending"], ["pending", "Fewest lines pending"]];
-const HEAD = ["PO", "PO date", "Vendor", "Part code", "Part", "Ordered", "Received", "Pending", "Plan", "Closing date", "Status"];
+const HEAD = ["PO", "PO date", "Vendor", "Part code", "Part", "Ordered", "Received", "Received %", "More than ordered", "Pending", "Plan", "Closing date", "Status"];
 const CLOSING = "The delivery date on the PO. Without one, the day the plan needs its parts.";
 
 /** Every purchase order, one row each. A row opens the purchase order. With a plan or container chosen, only its lines count. */
 export function PurchaseOrderRegister() {
-  const { data: orders = [], isLoading } = usePurchaseOrders(), { data: plans = [] } = usePlans(), { data: containers = [] } = useImportContainers();
+  const { data: orders = [], isLoading } = usePurchaseOrders(), { data: plans = [] } = usePlans(), { data: containers = [] } = useImportContainers(), { data: got } = usePoReceived();
   const [made, setMade] = useParam("plan"), [show, setShow] = useParam("show", "open"), [vendor, setVendor] = useParam("vendor"), [sorted, setSort] = useParam("sort");
   const [q, setQ] = useState(""), [open, setOpen] = useState(""), t = q.trim().toLowerCase();
   // What is pending is read by its date; in the other lists the newest PO comes first.
@@ -74,9 +75,11 @@ export function PurchaseOrderRegister() {
   useAsked("open", setOpen, !isLoading);
   const t2 = useTicks(shown.map((r) => r.po.id)), picked = shown.filter((r) => t2.has(r.po.id));
   const pdfs = async () => { const { purchaseOrderFile } = await import("@/lib/purchaseOrderPdf"); await saveMany(picked.map((r) => ({ name: `${String(r.po.po_number).replace(/\//g, "-")}.pdf`, load: () => purchaseOrderFile(r.po.id) })), "Purchase orders"); };
-  const sheet = (list: typeof shown) => list.flatMap((r) => r.items.map((i): Cell[] => [r.po.po_number, dmy(r.po.po_date), r.po.vendors?.name, i.parts?.part_code, i.parts?.name, Number(i.quantity), Number(i.received_quantity ?? 0), r.todo.includes(i) ? Number(i.pending_quantity) : 0, plans.find((p) => p.id === i.production_plan_id)?.plan_number ?? "", r.closing ? dmy(r.closing) : "", String(r.po.status).toLowerCase().replace(/_/g, " ")]));
+  const sheet = (list: typeof shown) => list.flatMap((r) => r.items.map((i): Cell[] => [r.po.po_number, dmy(r.po.po_date), r.po.vendors?.name, i.parts?.part_code, i.parts?.name, Number(i.quantity), Number(i.received_quantity ?? 0), Number(i.received_percent ?? 0), Number(i.over_quantity ?? 0) || "", r.todo.includes(i) ? Number(i.pending_quantity) : 0, plans.find((p) => p.id === i.production_plan_id)?.plan_number ?? "", r.closing ? dmy(r.closing) : "", String(r.po.status).toLowerCase().replace(/_/g, " ")]));
 
   const badge = (r: (typeof all)[number]) => (r.po.status === "PENDING_APPROVAL" ? <Badge variant="warning">To approve</Badge> : r.po.status === "CANCELLED" ? <Badge variant="outline">Cancelled</Badge> : r.late ? <Badge variant="destructive">{r.late} late</Badge> : r.todo.length ? <Badge variant="secondary">Open</Badge> : <Badge variant="outline">Closed</Badge>);
+  /** How much of the PO came in; every line counts the same. */
+  const far = (r: (typeof all)[number]) => { const g = got?.get(r.po.id); return g && g.percent > 0 && r.po.status !== "CANCELLED" && <span className="block text-xs text-muted-foreground" title="How much came in. Every line counts the same.">{g.percent} % in{g.over_lines > 0 && <span className="block text-warning">more than ordered{r.items.length > 1 ? ` on ${plural(g.over_lines, "line")}` : ""}</span>}</span>; };
   const closing = (r: (typeof all)[number], className: string) => <span className={cn("whitespace-nowrap", r.closing && r.closing < today() && r.todo.length > 0 && "font-medium text-destructive", className)}>{r.closing ? dmy(r.closing) : "—"}{r.closing && !r.po.promised_delivery_date && <span className="block text-xs font-normal text-muted-foreground">from the plan</span>}</span>;
   /** What is on the PO: in short, or with a plan chosen every part and how much of it was ordered for that plan. */
   const parts = (r: (typeof all)[number]) => (made
@@ -104,7 +107,7 @@ export function PurchaseOrderRegister() {
               <TableCell><button type="button" className="whitespace-nowrap font-mono font-medium">{r.po.po_number}</button><span className="block text-xs text-muted-foreground">{dmy(r.po.po_date)}</span><span className="block text-sm md:hidden">{r.po.vendors?.name}{parts(r)}</span>{r.closing && <span className="mt-0.5 block text-xs sm:hidden">Closing {closing(r, "")}</span>}</TableCell>
               <TableCell className="hidden text-sm md:table-cell">{r.po.vendors?.name}{parts(r)}</TableCell><TableCell className="hidden text-sm lg:table-cell">{r.plans.map((p) => <span key={p.id} className="block"><span className="whitespace-nowrap font-mono">{p.plan_number}</span><span className="block text-xs text-muted-foreground">{planWork(p)}</span></span>)}{!r.plans.length && <span className="text-muted-foreground">Not for a plan</span>}</TableCell>
               <TableCell className="hidden text-sm sm:table-cell">{closing(r, "block")}</TableCell>
-              <TableCell className="text-right tabular-nums">{r.todo.length} of {r.items.length}</TableCell><TableCell className="whitespace-nowrap">{badge(r)}</TableCell>
+              <TableCell className="text-right tabular-nums">{r.todo.length} of {r.items.length}{far(r)}</TableCell><TableCell className="whitespace-nowrap">{badge(r)}</TableCell>
             </TableRow>))}
         </TableBody>
       </Table></CardContent></Card>

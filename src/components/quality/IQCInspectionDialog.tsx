@@ -21,6 +21,7 @@ import { useState } from "react";
 import { IQC_OUTCOME, type IqcVerdict } from "@/constants/iqcOutcome";
 import { DOC_ACCEPT, extOf } from "@/lib/uploads";
 import { useGrnPlans } from "@/hooks/useInspectionFlags";
+import { SameDelivery } from "@/components/PPC/ReceiveSplit";
 import { SamplePlanBox } from "./SamplePlanBox";
 import { ReceivedWires } from "@/components/Wires/WireText";
 import { PcbComponentsCard } from "@/components/PLM/PcbComponents";
@@ -164,6 +165,7 @@ function Inspection({ grn, hasNext, onTyped, onDone, onCancel }: { grn: any; has
         <DialogHeader>
           <DialogTitle className="leading-snug">Inspect {grn.grn_number}</DialogTitle>
           <DialogDescription>{[grn.vendors?.name, grn.purchase_orders?.po_number, `received ${dmy(grn.received_date)}`].filter(Boolean).join(", ")}</DialogDescription>
+          <SameDelivery grn={grn} />
         </DialogHeader>
 
         <div className="space-y-6">
