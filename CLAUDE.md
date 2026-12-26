@@ -60,6 +60,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
   `showRow(id)` brings the list back to it (rows carry `data-row`). Long forms: `<DialogFooter sticky>`.
 - Use what is there: `Segmented`, `SearchPick`, `QtyInput` (decimals), `EmptyState`, `Loading`, `TableEmpty`, `Badge`
   (prints a status as words), `PageHeader` (sets the browser tab), `TabBar`, `SortHead` (a heading that sorts).
+- A list that can grow has a search box, `SortHead` with `sortRows()` (`src/lib/sortRows.ts`) and `ExcelButton` with only what that person sees on the page. Ticks only where something can be
+  done with many rows. The employee export never holds ID numbers, bank, salary, date of birth, address or phone.
 - Every search box compares with `find()` from `src/lib/find.ts` (J6 finds JA-006, recieve finds receive), never with `includes()`.
   Show `<CloseNote>` above the list. `public.search_rank` holds the same rules for Ctrl K: change both, then run
   `node scripts/check-search.mjs` and `node scripts/local-db.mjs`.
