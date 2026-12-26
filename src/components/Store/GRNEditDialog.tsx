@@ -193,7 +193,7 @@ export function GRNEditDialog({ grn, onClose }: { grn: any; onClose: () => void 
                     {!l.removed && <ReceiveNote rows={rows.filter((r) => r.item === l.poi)} />}
                   </TableCell>
                   <TableCell>
-                    <Input type="number" min="0" step="any" className="h-9" aria-label={`Received ${l.part.part_code}`}
+                    <Input type="number" min="0" step="any" className="h-9 min-w-24" aria-label={`Received ${l.part.part_code}`}
                            value={l.qty} disabled={l.locked || l.removed} onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                   </TableCell>
                   <TableCell>{unitPicker(l.part, l.unit, (unit) => setLine(l.key, { unit }), l.locked || l.removed)}</TableCell>
