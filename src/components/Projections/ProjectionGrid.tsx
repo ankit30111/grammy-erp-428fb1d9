@@ -1,5 +1,6 @@
 import { ExcelButton } from "@/components/ui/list-tools";
 import { Fragment, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { CellItem, ProjectionCell } from "./ProjectionCell";
@@ -33,6 +34,8 @@ interface Props {
   onPlan: (partId: string, month: string, quantity: number) => void;
   /** Open the list on one finished good and month. */
   onOpen: (partCode: string, month: string) => void;
+  /** Where the Excel button goes: beside the count, so it takes no line of its own. */
+  tools: HTMLElement | null;
 }
 
 const n = (v: unknown) => Number(v) || 0;
@@ -50,7 +53,7 @@ const modelOf = (p: GridPart) =>
  * Each cell is the projected quantity; under it, what is already scheduled ("planned") and what the
  * customer has confirmed ("PO"). A click on a cell changes it.
  */
-export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLogPo, onPlan, onOpen }: Props) {
+export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLogPo, onPlan, onOpen, tools }: Props) {
   const { months, models, monthTotal, monthPo, grand } = useMemo(() => {
     type BrandRow = { part: GridPart; customers: Map<string, string>; cells: Record<string, CellItem[]>; po: Record<string, number>; pos: Record<string, Confirmed["po"][]>; total: number; ordered: number };
     const byModel = new Map<string, { code: string; name: string; group: number; brands: Map<string, BrandRow> }>();
@@ -106,10 +109,12 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
     ...months.flatMap((x) => [sum(b.cells[x]) || "", b.po[x] || ""]), b.total || "", b.ordered || "", inPlans.get(b.part.id) || ""]));
 
   return (
-    <div className="space-y-3">
-    <div className="flex justify-end"><ExcelButton name="Projections" header={["Model", "Part code", "Product", "Brand", "Customers", ...months.flatMap((m) => [monthLabel(m), `${monthLabel(m)} PO`]), "Total", "Total PO", "In plans"]} rows={sheet} /></div>
-    <div className="overflow-x-auto rounded-md border">
-      <table className="w-full min-w-max border-collapse text-sm">
+    <>
+    {tools && createPortal(<ExcelButton name="Projections" header={["Model", "Part code", "Product", "Brand", "Customers", ...months.flatMap((m) => [monthLabel(m), `${monthLabel(m)} PO`]), "Total", "Total PO", "In plans"]} rows={sheet} />, tools)}
+    <div className="overflow-x-auto rounded-md border" style={{ width: `min(100%, ${29 + 11 * (months.length + 1)}rem)` }}>
+      <table className="table-fixed border-collapse text-sm" style={{ minWidth: `${18 + 6.5 * (months.length + 1)}rem`, width: "100%" }}>
+        {/* Names wrap inside their column, the months share the rest: one long name never pushes the figures away. */}
+        <colgroup><col className="w-28 sm:w-44" /><col className="w-44 sm:w-72" />{months.map((m) => <col key={m} />)}<col /></colgroup>
         <thead className="bg-surface-2">
           <tr>
             <th className={cn(th, "sticky left-0 z-10 bg-surface-2")}>Model</th>
@@ -128,12 +133,12 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
                     <td rowSpan={model.brands.length + (model.brands.length > 1 ? 1 : 0)}
                       className="sticky left-0 z-10 border-r border-hairline bg-card px-3 py-2 align-top">
                       <span className="block whitespace-nowrap font-mono text-sm font-semibold">{model.code}</span>
-                      {model.name && <span className="block whitespace-nowrap text-xs text-muted-foreground">{model.name}</span>}
+                      {model.name && <span className="block break-words text-xs text-muted-foreground">{model.name}</span>}
                     </td>
                   )}
-                  <td className="px-3 py-2">
-                    <span className="block whitespace-nowrap font-medium">{model.group ? ["", "Sub-assembly", "Bought part"][model.group] : brandName(b.part.brand) || "No brand"}</span>
-                    <span className="block whitespace-nowrap text-xs text-muted-foreground" title={[...b.customers.values()].join(", ")}>
+                  <td className="px-3 py-2 align-top">
+                    <span className="block break-words font-medium">{model.group ? ["", "Sub-assembly", "Bought part"][model.group] : brandName(b.part.brand) || "No brand"}</span>
+                    <span className="block break-words text-xs text-muted-foreground" title={[...b.customers.values()].join(", ")}>
                       {model.group ? [...b.customers.values()].join(", ") : <>{b.part.part_code} · {b.part.name}</>}
                     </span>
                   </td>
@@ -177,6 +182,6 @@ export function ProjectionGrid({ rows, confirmed, inPlans, brandName, can, onLog
         </tfoot>
       </table>
     </div>
-    </div>
+    </>
   );
 }

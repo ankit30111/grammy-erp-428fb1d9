@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { ExcelButton } from "@/components/ui/list-tools";
 import { SortHead } from "@/components/ui/sort-head";
 import { sortRows } from "@/lib/sortRows";
@@ -52,6 +53,7 @@ const Projection = () => {
   const { brands } = useBrands();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [view, setView] = useState<"grid" | "list">("grid");
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   const setFilter = (key: keyof Filters, value: string) => setFilters((f) => ({ ...f, [key]: value }));
   const filtersOn = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
 
@@ -165,11 +167,14 @@ const Projection = () => {
                 <CardTitle>Current projections</CardTitle>
                 <Segmented label="View" value={view} onChange={setView} options={[["grid", "Model × month"], ["list", "List"]]} />
               </div>
-              {!projectionsLoading && (
-                <span className="text-sm text-muted-foreground">
-                  {shown.length} of {projections?.length ?? 0} · {shownQty.toLocaleString("en-IN")} pcs
-                </span>
-              )}
+              <div className="flex items-center gap-3">
+                {!projectionsLoading && (
+                  <span className="text-sm text-muted-foreground">
+                    {shown.length} of {projections?.length ?? 0}, {shownQty.toLocaleString("en-IN")} pcs
+                  </span>
+                )}
+                <span ref={setTools} className="contents" />
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))_auto]">
               <div className="relative col-span-2 sm:col-span-3 lg:col-span-1">
@@ -215,14 +220,14 @@ const Projection = () => {
             {projectionsLoading ? (
               <Loading className="justify-center py-4">Loading projections…</Loading>
             ) : view === "grid" && (active.length > 0 || confirmed.length > 0) ? (
-              <ProjectionGrid rows={active} confirmed={confirmed} inPlans={inPlans} brandName={brandName} can={can}
+              <ProjectionGrid tools={tools} rows={active} confirmed={confirmed} inPlans={inPlans} brandName={brandName} can={can}
                 onLogPo={(part_id, customer_id, quantity) => setPo({ part_id, customer_id, quantity })}
                 onPlan={(part, month, qty) => setPlan({ part, qty, month })}
                 onOpen={(partCode, month) => { setFilters({ ...NO_FILTERS, search: partCode, month }); setView("list"); }} />
             ) : (
               <>
-              {shown.length > 0 && <div className="flex justify-end"><ExcelButton name="Projections" header={["Customer", "Part code", "Product", "Category", "Brand", "Projected", "Scheduled", "Vouchered", "Remaining", "Month", "Status"]}
-                rows={() => shown.map((r) => [r.customers?.name, r.parts?.part_code, r.parts?.name, categoryName(r.parts?.category), brandName(r.parts?.brand), Number(r.quantity), Number(r.scheduled_quantity) || 0, Number(r.vouchered_quantity) || 0, leftOf(r), formatMonth(r.month), String(r.status ?? "").toLowerCase()])} /></div>}
+              {shown.length > 0 && tools && createPortal(<ExcelButton name="Projections" header={["Customer", "Part code", "Product", "Category", "Brand", "Projected", "Scheduled", "Vouchered", "Remaining", "Month", "Status"]}
+                rows={() => shown.map((r) => [r.customers?.name, r.parts?.part_code, r.parts?.name, categoryName(r.parts?.category), brandName(r.parts?.brand), Number(r.quantity), Number(r.scheduled_quantity) || 0, Number(r.vouchered_quantity) || 0, leftOf(r), formatMonth(r.month), String(r.status ?? "").toLowerCase()])} />, tools)}
               <div className="overflow-x-auto">
               <Table className="min-w-[52rem] [&_td]:px-3 [&_th]:px-3">
                 <TableHeader>
