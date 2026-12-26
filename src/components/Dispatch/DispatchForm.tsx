@@ -15,7 +15,7 @@ import { partsOf, tellPasted, usePasted } from "@/hooks/usePasted";
 import { dmy, num, plural, today } from "@/hooks/usePlans";
 import { useSafeClose } from "@/hooks/useSafeClose";
 import { type PastedRow, readPasted } from "@/lib/intake/pasted";
-import { rowsOfFile } from "@/lib/intake/rowsOfFile";
+import { rowsOfFile, sheetOfFile } from "@/lib/intake/rowsOfFile";
 import { NEXT, offerNext } from "@/lib/next";
 import { cn } from "@/lib/utils";
 import { Differ, dropAndPaste, InvoiceBox, useInvoiceCheck, useInvoiceFile, useSameInvoice } from "./InvoiceFile";
@@ -92,7 +92,7 @@ export function DispatchForm({ po, file, invoice, onClose, onSaved }: { po?: Cus
   // A file dropped or pasted on the form: an invoice is attached, a packing list fills the quantities
   const sort = async (files: File[]) => {
     const [x] = files; if (/\.(xlsx|csv)$/i.test(x.name)) return read(x);
-    if (files.length === 1) { setReading(true); try { const cells = await rowsOfFile(x); if (!/\binvoice\b|bill\s*of\s*supply/i.test(cells.flat().join(" "))) { const r = readPasted(cells); if (r.some((y) => y.code && y.quantity)) return setWaiting(r); } } catch { /* it is attached all the same */ } finally { setReading(false); } }
+    if (files.length === 1) { setReading(true); try { const { rows: cells, words } = await sheetOfFile(x); if (!/\binvoice\b|bill\s*of\s*supply/i.test(words)) { const r = readPasted(cells); if (r.some((y) => y.code && y.quantity)) return setWaiting(r); } } catch { /* it is attached all the same */ } finally { setReading(false); } }
     await inv.take(files);
   };
 
