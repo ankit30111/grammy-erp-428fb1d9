@@ -1,13 +1,15 @@
 import { matchCustomer, readPo, type KnownCustomer, type ReadPo, type Word } from "@/lib/po/readPo";
 import { pageGrid } from "@/lib/intake/grid";
+import { itemsOf } from "@/lib/intake/items";
 import { readPasted } from "@/lib/intake/pasted";
+import { ourInvoice } from "@/lib/intake/ourInvoice";
 import { readWireSheet, sheetGrid } from "@/lib/wireSheet";
 
 /**
  * What is this file, and what can be done with it? Rules only, no AI and no service: the words of the file first, its name second.
  * Every answer comes with its reason, and a person can always say that it is something else.
  */
-export type Kind = "customer-po" | "our-po" | "invoice" | "challan" | "wire-sheet" | "drawing" | "iqc" | "pqc" | "oqc" | "cir" | "image" | "instruction" | "chart" | "parts-list" | "customers-list" | "stock-count" | "part-rows" | "dispatch-rows" | "unknown";
+export type Kind = "customer-po" | "our-po" | "invoice" | "our-invoice" | "challan" | "wire-sheet" | "drawing" | "iqc" | "pqc" | "oqc" | "cir" | "image" | "instruction" | "chart" | "parts-list" | "customers-list" | "stock-count" | "part-rows" | "dispatch-rows" | "unknown";
 export interface Guess { kind: Kind; sure: boolean; why: string; read?: ReadPo; wires?: number; /** Part codes in the file name, or else in the file. */ codes: string[]; /** Numbers that look like our purchase orders. */ orders: string[]; customer?: string; vendor?: string }
 export interface Known { customers: KnownCustomer[]; vendors: { id: string; name: string; gst_number?: string | null }[] }
 export interface Content { pages: Word[][]; scan: boolean; rows?: string[][] }
@@ -33,7 +35,7 @@ export function recognise(name: string, content: Content, known: Known): Guess {
   if (wires) return out("wire-sheet", true, `It has ${wires} wires with connectors, sequence and colours`, { wires });
 
   // a packing list of ours: codes with boxes x pieces
-  const listed = /tax\s*invoice/i.test(text) ? [] : readPasted(content.rows ?? content.pages.flatMap(pageGrid)).filter((r) => r.code && r.quantity !== null), packed = listed.some((r) => r.packing) ? listed : [];
+  const listed = /tax\s*invoice/i.test(text) ? [] : readPasted(content.rows ?? content.pages.flatMap((p) => itemsOf(p)?.rows ?? pageGrid(p))).filter((r) => r.code && r.quantity !== null), packed = listed.some((r) => r.packing) ? listed : [];
   if (packed.length) return { ...out("dispatch-rows", true, `It has ${packed.length} product${packed.length === 1 ? "" : "s"} with boxes and pieces`), codes: packed.slice(0, 5).map((r) => r.code) };
   if (content.rows) { const rows = readPasted(content.rows).filter((r) => r.code && r.quantity !== null); if (rows.length) return out("part-rows", true, `It has ${rows.length} part code${rows.length === 1 ? "" : "s"} with quantities`); }
 
@@ -48,7 +50,8 @@ export function recognise(name: string, content: Content, known: Known): Guess {
   if (invoiced || ordered) {
     const title = text.slice(0, 400), isOrder = ordered && (!invoiced || /purchase\s*order/i.test(title) && !/tax\s*invoice|challan/i.test(title));
     if (isOrder) { const read = readPo(content.pages, content.scan), customer = matchCustomer(read, known.customers, new Map()) || undefined; return out("customer-po", !!customer || !!read.number, `It says purchase order${read.number ? `, number ${read.number}` : ""}`, { read, customer }); }
-    const read = readPo(content.pages, content.scan, "invoice"), vendor = vendorOn(text, known.vendors)?.id, customer = vendor ? undefined : vendorOn(text, known.customers)?.id || matchCustomer(read, known.customers, new Map()) || undefined, back = /return|repair|warranty|defective|faulty|service\s*cent/i.test(text), word = /challan/i.test(title) && !/tax\s*invoice/i.test(title) ? "delivery challan" : "invoice";
+    const read = readPo(content.pages, content.scan, "invoice"), sold = ourInvoice(read, known.customers); if (sold) return out("our-invoice", true, `Grammy's own invoice to a customer${read.number ? `, number ${read.number}` : ""}`, { read, customer: sold });
+    const vendor = vendorOn(text, known.vendors)?.id, customer = vendor ? undefined : vendorOn(text, known.customers)?.id || matchCustomer(read, known.customers, new Map()) || undefined, back = /return|repair|warranty|defective|faulty|service\s*cent/i.test(text), word = /challan/i.test(title) && !/tax\s*invoice/i.test(title) ? "delivery challan" : "invoice";
     if (!vendor && back && (customer || word === "delivery challan")) return out("challan", !!customer, `A ${word}${customer ? " of a customer" : ""} about ${text.match(/return|repair|warranty|defective|faulty|service\s*cent\w*/i)![0].toLowerCase()}`, { read, customer });
     return out("invoice", !!vendor || !!read.number, `It says ${word}${read.number ? `, number ${read.number}` : ""}`, { read, vendor, customer });
   }

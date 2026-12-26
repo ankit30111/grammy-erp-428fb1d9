@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Boxes, ClipboardCheck, FileInput, FileQuestion, FileText, ImageIcon, ListChecks, Loader2, PackageCheck, Plug, RotateCcw, RotateCw, ScrollText, type Upload, X } from "lucide-react";
+import { ArrowRight, Boxes, ClipboardCheck, FileInput, FileQuestion, FileText, ImageIcon, ListChecks, Loader2, PackageCheck, Plug, ReceiptText, RotateCcw, RotateCw, ScrollText, type Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,6 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCustomers } from "@/hooks/useCustomers";
 import { useCustomerPos } from "@/hooks/useCustomerPos";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useDispatchInvoiceTwins } from "@/hooks/useDispatch";
 import { dmy, plural } from "@/hooks/usePlans";
 import { docKey, useInvoiceTwins } from "@/hooks/useTwins";
 import { supabase } from "@/integrations/supabase/client";
@@ -28,6 +29,7 @@ const icon = (I: typeof Upload) => <I className="h-5 w-5" />;
 const WORK: Record<Exclude<Kind, "unknown" | "our-po">, Work> = {
   "customer-po": { label: "Customer PO", many: "Customer POs", icon: icon(ScrollText), does: "Read the products, quantities and dates, and log it as a confirmed order", button: (n) => (n > 1 ? `Log these ${n} POs` : "Log this PO"), to: "/customer-pos", hand: "customer-po", who: "sales" },
   invoice: { label: "Vendor invoice or challan", many: "Vendor invoices", icon: icon(PackageCheck), does: "Find the purchase order and receive the material", button: (n) => (n > 1 ? `Receive these ${n}` : "Receive the material"), to: "/grn?tab=create", hand: "invoice", also: [{ label: "It has no PO", to: "/grn?tab=create&mode=none", hand: "invoice-no-po" }], who: "store" },
+  "our-invoice": { label: "Our invoice to a customer", many: "Invoices to customers", icon: icon(ReceiptText), does: "Attach it to its dispatch. Its number and date are filled in", button: (n) => (n > 1 ? `Attach these ${n}` : "Attach it to the dispatch"), to: "/sales?tab=dispatch", hand: "dispatch-invoice", who: "sending" },
   challan: { label: "Customer's return challan", many: "Return challans", icon: icon(RotateCcw), does: "Receive the complaint pieces with it", button: () => "Receive the complaint", to: "/customer-complaints?tab=receive", hand: "challan", who: "quality" },
   "wire-sheet": { label: "Wire specification sheet", many: "Wire specification sheets", icon: icon(Plug), does: "Complete the wires that have a Y code, and find or make codes for the others", button: (n) => (n > 1 ? `Open these ${n} sheets` : "Open the wires"), to: "/rnd?tab=wires", hand: "wire-sheet", who: "masters" },
   drawing: { label: "Drawing or specification sheet", many: "Drawings", icon: icon(FileText), does: "Keep it with its part", button: () => "Save with the part", to: "/management/parts", hand: "part-files", detail: "spec", who: "masters" },
@@ -109,7 +111,7 @@ export function Intake() {
   const go = (kind: Kind, list: Item[], second?: { to: string; hand: Handed }) => { const w = WORK[kind as keyof typeof WORK]; if (!w) return; const way = second ?? w; handOver({ to: way.hand!, files: list.map((x) => x.file), detail: w.detail }); nav(way.to); drop(list.map((x) => x.id)); setOpen(false); };
   // A paper photographed with the phone goes straight on when there is no doubt what it is.
   const [photo, setPhoto] = useState(false); useEffect(() => { const on = () => setPhoto(true); window.addEventListener("erp-photo", on); return () => window.removeEventListener("erp-photo", on); }, []);
-  useEffect(() => { if (!photo || job || !items.length) return; setPhoto(false); const [x] = items, g = x.guess!; if (items.length === 1 && g.sure && ["invoice", "challan", "customer-po"].includes(g.kind) && may[WORK[g.kind as keyof typeof WORK].who]) go(g.kind, [x]); }, [photo, job, items]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!photo || job || !items.length) return; setPhoto(false); const [x] = items, g = x.guess!; if (items.length === 1 && g.sure && ["invoice", "our-invoice", "challan", "customer-po"].includes(g.kind) && may[WORK[g.kind as keyof typeof WORK].who]) go(g.kind, [x]); }, [photo, job, items]); // eslint-disable-line react-hooks/exhaustive-deps
   const doubtful = items.filter((x) => x.guess && isPicture(x.file) && (!x.guess.sure || x.kind === "unknown"));
   const options: Option[] = [["unknown", "Choose what it is"], ...Object.entries(WORK).filter(([, w]) => may[w.who]).map(([k, w]): Option => [k, w.label])];
   return (<>
@@ -140,8 +142,8 @@ const isPicture = (f: File) => /\.(pdf|jpe?g|png)$/i.test(f.name) || /^image\/(p
 function Line({ x, vendors, customers, options, onKind, onAway, onGo }: { x: Item; vendors: { id: string; name: string }[]; customers: { id: string; name: string }[]; options: Option[]; onKind: (k: Kind, own?: boolean) => void; onAway: () => void; onGo: () => void }) {
   const g = x.guess!, r = g.read, isPo = x.kind === "customer-po", { data: logged = [] } = useCustomerPos();
   const { data: ours = [] } = useQuery({ queryKey: ["purchase_orders", "dropped", g.orders], enabled: g.orders.length > 0, queryFn: async () => { const { data, error } = await supabase.from("purchase_orders").select("id, po_number, status, vendors:vendor_id ( name )").in("po_number", g.orders); if (error) throw error; return data as any[]; } });
-  const { data: parts = [] } = useQuery({ queryKey: ["parts", "dropped", g.codes], enabled: g.codes.length > 0 && !["customer-po", "invoice", "challan"].includes(x.kind!), queryFn: async () => { const { data, error } = await supabase.from("parts").select("id, part_code, name").in("part_code", g.codes); if (error) throw error; return data as { id: string; part_code: string; name: string }[]; } });
-  const twin = isPo && r?.number ? logged.find((p) => docKey(p.po_number) === docKey(r.number) && (!g.customer || p.customer_id === g.customer)) : undefined, { data: got = [] } = useInvoiceTwins(x.kind === "invoice" ? g.vendor ?? "" : "", r?.number ?? "");
+  const { data: parts = [] } = useQuery({ queryKey: ["parts", "dropped", g.codes], enabled: g.codes.length > 0 && !["customer-po", "invoice", "our-invoice", "challan"].includes(x.kind!), queryFn: async () => { const { data, error } = await supabase.from("parts").select("id, part_code, name").in("part_code", g.codes); if (error) throw error; return data as { id: string; part_code: string; name: string }[]; } });
+  const twin = isPo && r?.number ? logged.find((p) => docKey(p.po_number) === docKey(r.number) && (!g.customer || p.customer_id === g.customer)) : undefined, { data: got = [] } = useInvoiceTwins(x.kind === "invoice" ? g.vendor ?? "" : "", r?.number ?? ""), { data: on = [] } = useDispatchInvoiceTwins(x.kind === "our-invoice" ? g.customer ?? "" : "", r?.number ?? "");
   // a purchase order that we sent ourselves
   useEffect(() => { if (isPo && ours.length && !g.customer && r && docKey(r.number) === docKey(ours[0].po_number)) onKind("our-po", true); }, [ours.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const from = (g.vendor ? vendors : customers).find((v) => v.id === (g.vendor ?? g.customer))?.name, found = [r?.number, from, r?.lines.length ? plural(r.lines.length, "line") : "", r?.date ? dmy(r.date) : "", x.kind === "invoice" && ours[0] ? `for ${ours[0].po_number}` : "", g.wires ? plural(g.wires, "wire") : "", ...parts.slice(0, 3).map((p) => `${p.part_code} ${p.name}`)].filter(Boolean).join(", ");
@@ -152,6 +154,7 @@ function Line({ x, vendors, customers, options, onKind, onAway, onGo }: { x: Ite
         {(x.again || x.more) && <p role="status" className="mt-0.5 flex items-center gap-1.5 text-xs text-primary"><Loader2 className="h-3.5 w-3.5 animate-spin" /> {x.step ?? "Reading more closely…"}</p>}
         {twin && <p className="mt-1 text-warning">{twin.po_number} is logged already, on {dmy(twin.po_date)}. <Link className="font-medium underline underline-offset-2" to={`/customer-pos?open=${twin.id}`} onClick={() => { onAway(); onGo(); }}>Open it</Link></p>}
         {got.length > 0 && <p className="mt-1 text-warning">This invoice was received on {dmy(got[0].received_date)} with {got[0].grn_number}. <Link className="font-medium underline underline-offset-2" to={`/grn?tab=tracking&open=${got[0].grn_id}`} onClick={() => { onAway(); onGo(); }}>Open it</Link></p>}
+        {on.length > 0 && <p className="mt-1 text-warning">This number is on {on[0].dispatch_number} of {dmy(on[0].dispatch_date)}. <Link className="font-medium underline underline-offset-2" to={`/sales?tab=dispatch&open=${on[0].id}`} onClick={() => { onAway(); onGo(); }}>Open it</Link></p>}
         {(x.kind === "our-po" || (x.kind !== "invoice" && isPo && !g.customer)) && ours.map((o) => <p key={o.id} className="mt-1">{o.po_number}{o.vendors?.name ? ` to ${o.vendors.name}` : ""}. <Link className="font-medium underline underline-offset-2" to={`/purchase?tab=purchase-orders&open=${o.id}`} onClick={() => { onAway(); onGo(); }}>Open it</Link></p>)}
         <div className="flex flex-wrap gap-x-4">{!x.again && !x.more && isPicture(x.file) && (!g.sure || x.kind === "unknown" || !r?.lines.length) && <button type="button" className="mt-1 text-xs font-medium text-primary underline underline-offset-2" onClick={() => change(x.id, { again: true })}>Read again</button>}
         {x.pages && <button type="button" className="mt-1 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => import("@/lib/intake/toExcel").then((m) => m.saveAsExcel(x.file.name, x.pages!)).catch((e) => toast.error(e.message))}>Save as Excel</button>}</div></div>

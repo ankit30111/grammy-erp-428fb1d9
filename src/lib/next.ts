@@ -13,7 +13,7 @@ export const NEXT = {
   posMade: (n: number): Next => ({ done: n === 1 ? "1 PO is made" : `${n} POs are made`, label: n === 1 ? "Approve it" : "Approve them", to: "/approvals?tab=purchase-orders", who: "approve", otherwise: "Management approves next. Then they can go to the vendor" }),
   poApproved: (id: string, number: string): Next => ({ done: `${number} is approved`, label: "Send it to the vendor", to: `/purchase?tab=purchase-orders&open=${id}`, who: "purchase", otherwise: "Purchase sends it to the vendor next" }),
   posApproved: (n: number): Next => ({ done: `${n} POs are approved`, label: "Send them to the vendors", to: "/purchase?tab=purchase-orders&sort=-date", who: "purchase", otherwise: "Purchase sends them to the vendors next" }),
-  received: (grn: string): Next => ({ done: `${grn} is made`, label: "Inspect it (IQC)", to: "/quality/iqc", who: "quality", otherwise: "Quality inspects it next" }),
+  received: (grn: string): Next => ({ done: `${grn} ${grn.includes(",") ? "are" : "is"} made`, label: "Inspect it (IQC)", to: "/quality/iqc", who: "quality", otherwise: "Quality inspects it next" }),
   inspected: (): Next => ({ done: "The inspection is saved", label: "Count it into the store", to: "/store?tab=grn-receiving", who: "store", otherwise: "The store counts it in next" }),
   counted: (): Next => ({ done: "The material is in the store", label: "See what can be built", to: "/plans", who: "planning", otherwise: "Planning sees it as ready now" }),
   plansAdded: (n: number): Next => ({ done: n === 1 ? "The plan is added" : `${n} plans are added`, label: "What is short for them", to: "/purchase?tab=material-shortages&for=plans", who: "purchase", otherwise: "Purchase orders what is short next" }),

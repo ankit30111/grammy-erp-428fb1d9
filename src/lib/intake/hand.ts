@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** Files on their way from "drop it anywhere" to the page that works with them. They stay in this browser tab. */
-export type Handed = "customer-po" | "invoice" | "invoice-no-po" | "challan" | "wire-sheet" | "part-files" | "import-list" | "stock-count" | "part-rows" | "dispatch" | "ready-stock";
+export type Handed = "customer-po" | "invoice" | "invoice-no-po" | "challan" | "wire-sheet" | "part-files" | "import-list" | "stock-count" | "part-rows" | "dispatch" | "dispatch-invoice" | "ready-stock";
 interface Parcel { to: Handed; files: File[]; detail?: string }
 let parcel: Parcel | null = null; const listeners = new Set<() => void>(), tell = () => listeners.forEach((l) => l());
 export const handOver = (p: Parcel) => { parcel = p; tell(); };

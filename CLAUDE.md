@@ -14,7 +14,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | What we build next | `/plans`, `/plans/:id` | The projection cell and each product of a customer PO open the same form. A plan may exist before the parts list (`noPartsList`). It needs its month (`MonthDate`), the date may follow (`day_known`): print it with `whenOf()`. Several ticked POs: one plan per product (`PlanMany.tsx`) |
 | Which customer PO a plan is for, closing a plan | `/plans/:id` (`Plans/PlanPos.tsx`) | The customer PO links to a plan too, only of the same product. A plan's quantity is a target, never a limit |
 | Which PO is served first | The order they were received: PO date, then number. `byReceived()` and `po_order()` in the database, for dispatch, ready stock and plans | Never by delivery date |
-| What went to a customer | `/sales?tab=dispatch` (`Dispatch/Dispatches.tsx`, form `DispatchForm.tsx`), by the open POs, with or without an invoice | The customer PO opens the same form. `customer_po_progress()` says what is dispatched, left, ready and not planned |
+| What went to a customer | `/sales?tab=dispatch` (`Dispatch/Dispatches.tsx`, form `DispatchForm.tsx`), by the open POs, with or without an invoice; its file: `InvoiceFile.tsx`, bucket `dispatch-invoices` | The customer PO opens the same form. `customer_po_progress()` says what is dispatched, left, ready and not planned |
 | Ready stock and the production of a day | `/finished-goods` (`Dispatch/ReadyStock.tsx`, form `EntryForm.tsx`) | Ready stock goes to the earliest plans first (`plan_cover()`): only the rest is to build. Finished goods are lots, boards and packs are in the store's ledger; `ready_stock()` reads both |
 | What is short | `/purchase?tab=material-shortages`, for plans, without a plan (`for=none`, `loose_lines()`: customer POs, bought parts sold as they are, spare orders, vouchers) or for projections | Source and vendor are only read there: they belong to the part and change by an ECN or a 4M change |
 | Making a PO | `/purchase?tab=create-po` (`CreatePo.tsx`), from shortages or by hand, imports too | |
@@ -27,7 +27,8 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | ICs, chipsets, and the PC tools that load software | `/rnd/ics`, tabs Components and Software tools | "ICs used" on a product picks from it |
 | Counting stock, old stock too | `/store?tab=stock-reconciliation` | |
 | Where the stock of a part went | `/store?tab=inventory`, click the part | |
-| Receiving material | `/grn` | |
+| Receiving material | `/grn`. What came in is laid over the POs by `grn_split()` and saved by `grn_receive()`: one GRN per PO, tied by `grn.delivery_id` (`hooks/useReceive.ts`, `PPC/ReceiveSplit.tsx`) | Any quantity is accepted. The PO on the paper first, then PO date and number |
+| How far a PO is received | `purchase_order_items.received_percent`, `over_quantity`, `over_percent`, `po_received()` | PO window and list |
 | What waits for somebody | `my_tasks()` in the database | Dashboard, bell, menu numbers |
 | Any uploaded file: find, look at, download, delete | `/files` (`Files.tsx`), from the view `erp_files` | Files are added and replaced where they belong. Administrators delete here: `files_delete()` puts a file into `file_bin` ("Deleted"), from there it goes back or is removed for good. A new file store needs its branch in `erp_files`, a new column with a path its line in `file_places()` |
 | A question in plain words | `/ask` (`src/lib/ask`), see "Ask the ERP" below | |
@@ -38,6 +39,7 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | Filling a form from a printed sheet (PDF or photo) | `components/Paper/Paper.tsx` with `readPo.ts` | Used by the customer PO, both GRN forms (vendor's invoice) and Receive complaint (return challan). A form that is typed from paper gets the same: read, show beside the picture, the person saves |
 | The ERP on a phone, files shared from WhatsApp | `/android` (shows the live site), `public/sw.js`, `manifest.webmanifest`, `src/lib/phoneApp.ts` | `sw.js` never stores pages, code or figures. Keep it that way |
 | Text on a printed paper (PO, voucher, labels, ID cards) | `src/lib/paper.ts` (`write`, `wrap`, `fitLines`) | Never `doc.text` with helvetica for data: it has no ₹ or Ω. A date or address that is not known is never invented. After a change run `node scripts/check-papers.mjs` |
+| The lines of a printed table of goods | `itemsOf()` in `lib/intake/items.ts` | Columns by their headings, checked against the printed total. A quantity that is not certain stays empty |
 | Dropping, pasting or uploading any file | `components/Intake/Intake.tsx`, everywhere | It reads the file, says what it is (`lib/intake/what.ts`, rules only) and hands it to the page that works with it (`useHanded`). A new kind of file: a rule, a line in `WORK`, `useHanded` on its page. Then run `node scripts/check-intake.mjs` |
 | Is this entered already? | `useTwins.ts` with `po_twins`, `customer_po_twins`, `invoice_twins`, `wire_match` | A form that can be filled twice from the same paper asks one of these |
 | Many files at once | `usePaperStack` (one form after the other), `CustomerPoStack`, `BulkFiles` (files of parts), `WireUpload` | Every file input that fills a form is `multiple` |
