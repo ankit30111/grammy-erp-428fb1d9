@@ -12,6 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { VendorDropdown } from "@/components/PPC/VendorDropdown";
 import { RawMaterialDropdown } from "@/components/PPC/RawMaterialDropdown";
+import { ReceiveNote, Sure } from "@/components/PPC/ReceiveSplit";
+import { useSplit } from "@/hooks/useReceive";
 import { useRawMaterials } from "@/hooks/useRawMaterials";
 import { supabase } from "@/integrations/supabase/client";
 import { entryUnitsFor, fmtQty, toStockQty, type UnitPart } from "@/lib/units";
@@ -100,6 +102,8 @@ export function GRNEditDialog({ grn, onClose }: { grn: any; onClose: () => void 
   };
 
   const live = lines.filter((l) => !l.removed);
+  // How far the PO is with the figures as they stand here; what this GRN brought before does not count twice.
+  const { rows, ready, error } = useSplit(isPO ? live.filter((l) => l.poi).map((l) => ({ item: l.poi!, quantity: stockOf(l), split: {} })) : [], grn.id), unsure = rows.some((r) => r.unsure && !live.find((l) => l.poi === r.item)?.locked), [sure, setSure] = useState(false);
   const save = async () => {
     if (!isPO && !vendorId) return toast.error("Choose the vendor");
     if (!invoice.trim()) return toast.error("Enter the invoice number");
@@ -186,6 +190,7 @@ export function GRNEditDialog({ grn, onClose }: { grn: any; onClose: () => void 
                   <TableCell className={cn("text-sm", l.removed && "line-through")}>
                     <PartCode code={l.part.part_code} /> {l.part.name}
                     {!l.id && <Badge variant="outline" className="ml-2">new</Badge>}
+                    {!l.removed && <ReceiveNote rows={rows.filter((r) => r.item === l.poi)} />}
                   </TableCell>
                   <TableCell>
                     <Input type="number" min="0" step="any" className="h-9" aria-label={`Received ${l.part.part_code}`}
@@ -230,6 +235,7 @@ export function GRNEditDialog({ grn, onClose }: { grn: any; onClose: () => void 
           <Button variant="outline" onClick={addLine}><Plus className="h-4 w-4" /> Add line</Button>
         </div>
 
+        {unsure && <Sure checked={sure} onChange={setSure} />}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
             {pendingCount < lines.length ? `${lines.length - pendingCount} of the lines are inspected by IQC and stay as they are. ` : ""}
@@ -237,7 +243,7 @@ export function GRNEditDialog({ grn, onClose }: { grn: any; onClose: () => void 
           </p>
           <div className="flex gap-2">
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button onClick={save} disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
+            <Button onClick={save} disabled={saving || (unsure && !sure) || (!ready && !error)}>{saving ? "Saving…" : "Save changes"}</Button>
           </div>
         </div>
       </DialogContent>

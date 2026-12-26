@@ -390,6 +390,68 @@ const spots = await q("SELECT c.table_name t, c.column_name c FROM information_s
   ok((await as("buyer", () => q("SELECT * FROM my_tasks() WHERE key = 'loose-order'"))).length === 1, "Purchase is told about it"); ok(await val("SELECT NOT has_function_privilege('anon','loose_lines(uuid)','EXECUTE') AND NOT has_function_privilege('anon','need_lines(uuid,boolean)','EXECUTE')"), "nobody without a login can read it");
 }
 
+// ── receiving: more, less, over several POs ──
+{
+  const J = JSON.stringify, num = (v) => Number(v), stock = async (p, loc) => num(await val("SELECT coalesce(sum(b.quantity),0) FROM stock_balance b JOIN stock_locations l ON l.id = b.location_id WHERE b.part_id = $1 AND l.code = $2", [p, loc]));
+  const vend = await val("INSERT INTO vendors (vendor_code, name) VALUES ('', 'RECEIVE TEST WORKS') RETURNING id"), other = await val("INSERT INTO vendors (vendor_code, name) VALUES ('', 'RECEIVE TEST OTHER') RETURNING id");
+  await db.exec("SET session_replication_role = replica");
+  const part = (c) => val("INSERT INTO parts (part_code,name,category,source_type,approval_status,is_active,uom,is_ccl) VALUES ($1,$1,'P','PURCHASED','APPROVED',true,'PCS',false) RETURNING id", [c]), A = await part("P-971"), B = await part("P-972");
+  await db.exec("SET session_replication_role = origin");
+  const po = async (lines, date, v = vend, ok2 = true, imp = false) => { const id = await as("buyer", async () => { const id = await val("INSERT INTO purchase_orders (vendor_id, plant_id, po_date, is_import, promised_delivery_date) VALUES ($1,$2,$3,$4,'2027-01-01') RETURNING id", [v, PL, date, imp]); for (const [p, n, price = 2] of lines) await q("INSERT INTO purchase_order_items (purchase_order_id, part_id, quantity, unit_price) VALUES ($1,$2,$3,$4)", [id, p, n, price]); return id; }); if (ok2) await as("mgr", () => q("SELECT approve_purchase_orders(ARRAY[$1]::uuid[])", [id])); return id; };
+  const line = (o, p = A) => val("SELECT id FROM purchase_order_items WHERE purchase_order_id = $1 AND part_id = $2", [o, p]), split = (who, l) => as(who, () => q("SELECT * FROM grn_split($1)", [J(l)])), gets = (r) => r.map((x) => num(x.gets)).join();
+  let nr = 0; const recv = async (who, o, l, x = {}) => { const shown = x.shown ?? (await split(who, l)); return as(who, () => val("SELECT grn_receive($1,$2,$3,$4,$5,$6,$7,$8,$9)", [x.id ?? crypto.randomUUID(), o, x.inv ?? `R/${++nr}`, "2026-12-26", J(l), J(shown), x.close ?? [], x.again ?? false, x.sure ?? false])); };
+  const state = async (id) => { const i = await one("SELECT * FROM purchase_order_items WHERE id = $1", [id]); return [num(i.received_quantity), num(i.received_percent), num(i.over_quantity), num(i.over_percent)].join(); };
+  // a user of Purchase who also has the store, as on the live ERP
+  await q("INSERT INTO user_departments (user_id, department_id) SELECT $1, id FROM departments WHERE name = 'Store' ON CONFLICT DO NOTHING", [U.buyer]);
+
+  // two POs: the one on the paper is not the older one
+  const o1 = await po([[A, 7000]], "2026-12-10"), o2 = await po([[A, 5000, 2.5]], "2026-12-15"), l1 = await line(o1), l2 = await line(o2);
+  await po([[A, 9000]], "2026-12-01", other); await po([[A, 9000]], "2026-12-02", vend, false); await po([[A, 9000]], "2026-12-03", vend, true, true);
+  let s = await split("buyer", [{ item: l1, quantity: 10900 }]);
+  ok(s.length === 2 && gets(s) === "7000,3900" && s[0].chosen && s[0].percent === 100 && num(s[0].still) === 0 && s[1].percent === 78 && num(s[1].still) === 1100 && s[1].other_price && !s[1].unsure, "10,900 on a PO of 7,000: that one is full, the next open PO of the vendor gets 3,900, 78 %. No other vendor, no import, none that waits for approval");
+  ok(gets(await split("buyer", [{ item: l1, quantity: 10900, split: {} }])) === "10900,0" && gets(await split("buyer", [{ item: l1, quantity: 10900, split: { [l2]: 5000 } }])) === "5900,5000", "all on one PO, or a split of one's own");
+  s = await split("buyer", [{ item: l2, quantity: 3000 }]); ok(gets(s) === "3000,0" && s[1].older && !s[0].older, "less than pending: nothing is moved, the older PO is told");
+  ok(/Only Store/.test(await fails("qc", () => q("SELECT grn_receive(gen_random_uuid(),$1,'X1',NULL,$2,$3)", [o1, J([{ item: l1, quantity: 1 }]), J([{ po_item: l1, gets: 1 }])]))), "quality cannot receive");
+  const id = await val("SELECT gen_random_uuid()"); let d = await recv("buyer", o1, [{ item: l1, quantity: 10900 }], { id, inv: "188" });
+  ok(d.grn_numbers.length === 2 && (await state(l1)) === "7000,100,0,0" && (await state(l2)) === "3900,78,0,0" && (await stock(A, "QUAR")) === 10900, "saved in one go: a GRN for each PO, 10,900 in quarantine");
+  const g = await q("SELECT g.*, (SELECT sum(received_quantity) FROM grn_items WHERE grn_id = g.id)::int AS q FROM grn g WHERE delivery_id = $1 ORDER BY grn_number", [id]);
+  ok(g.length === 2 && g[0].purchase_order_id === o1 && g[1].purchase_order_id === o2 && g.every((x) => x.invoice_number === "188" && x.created_by === U.buyer) && g[0].q === 7000, "both carry the invoice, each its own PO");
+  d = await recv("buyer", o1, [{ item: l1, quantity: 10900 }], { id, inv: "188", shown: [{ po_item: l1, gets: 7000 }, { po_item: l2, gets: 3900 }] }); ok(d.repeated && (await stock(A, "QUAR")) === 10900, "a second click makes nothing new");
+  const twice = await fails("buyer", () => q("SELECT grn_receive($1,$2,'188',NULL,$3,$4)", [id, o1, J([{ item: l1, quantity: 5 }]), J([{ po_item: l1, gets: 5 }])])); ok(/saved already/.test(twice), "other figures for a delivery that is saved are refused, not lost");
+  const more = await split("buyer", [{ item: l2, quantity: 100 }]); ok(/received already/.test(await fails("buyer", () => q("SELECT grn_receive(gen_random_uuid(),$1,'1-88',NULL,$2,$3)", [o2, J([{ item: l2, quantity: 100 }]), J(more)]))), "the same invoice again is asked, also on the other PO");
+  ok((await as("buyer", () => q("SELECT * FROM invoice_twins($1,'188',$2)", [vend, o2]))).length === 2, "and both GRNs are found by the invoice");
+  ok(/in the meantime/.test(await fails("buyer", () => q("SELECT grn_receive(gen_random_uuid(),$1,'189',NULL,$2,$3)", [o1, J([{ item: l1, quantity: 10900 }]), J([{ po_item: l1, gets: 7000 }, { po_item: l2, gets: 3900 }])]))), "two people at once: the second sees the new figures first");
+  // change and delete one of the two
+  const it = (x) => val("SELECT id FROM grn_items WHERE grn_id = $1", [x]), edit = async (x, n) => as("buyer", async () => q("SELECT grn_edit($1,NULL,$2)", [x.id, J([{ id: await it(x.id), purchase_order_item_id: null, part_id: A, received_quantity: n }])]));
+  const ed = await as("buyer", () => q("SELECT * FROM grn_split($1,$2)", [J([{ item: l2, quantity: 6000, split: {} }]), g[1].id])); ok(num(ed[0].total_after) === 6000 && num(ed[0].over) === 1000 && ed[0].over_percent === 20, "changing a GRN: its own quantity does not count twice");
+  await edit(g[1], 6000); ok((await state(l2)) === "6000,100,1000,20" && (await stock(A, "QUAR")) === 13000, "a GRN is changed to more than ordered: 1,000 over, 20 %"); await edit(g[1], 3900);
+  await as("buyer", () => q("SELECT grn_delete($1)", [g[1].id])); ok((await state(l1)) === "7000,100,0,0" && (await state(l2)) === "0,0,0,0" && (await stock(A, "QUAR")) === 7000, "deleting one of the two gives its PO its rest back");
+  // IQC and the count of the store go on as before
+  await as("qc", () => q("UPDATE grn_items SET iqc_outcome='PARTIAL', iqc_accepted_quantity=6900, iqc_rejected_quantity=100 WHERE grn_id = $1", [g[0].id])); await as("store", () => q("UPDATE grn_items SET store_counted_quantity=6800, store_confirmed_at=now() WHERE grn_id = $1", [g[0].id])); await as("store", async () => q("SELECT resolve_store_variance($1,'SHORT_SUPPLY','100 less in the box')", [await it(g[0].id)]));
+  ok((await state(l1)) === "6900,98,0,0", "100 short in the store: the PO waits for them again");
+  // three POs, by date and then by number
+  const o3 = await po([[A, 1000]], "2026-12-15"), o4 = await po([[A, 1000]], "2026-12-05"), l3 = await line(o3), l4 = await line(o4); s = await split("buyer", [{ item: l1, quantity: 7000 }]);
+  ok(s.map((x) => x.po_item).join() === [l1, l4, l2, l3].join() && gets(s) === "100,1000,5000,900", "over three more POs: the oldest first, on the same day the smaller number"); d = await recv("buyer", o1, [{ item: l1, quantity: 7000 }]); ok(d.grn_numbers.length === 4 && (await state(l3)) === "900,90,0,0", "four GRNs in one go");
+  // no other PO, and several lines at once
+  const o5 = await po([[B, 7000], [A, 50]], "2026-12-20"), l5 = await line(o5, B), l6 = await line(o5); s = await split("buyer", [{ item: l5, quantity: 10900 }, { item: l6, quantity: 60 }]); ok(gets(s) === "10900,50,10" && num(s[0].over) === 3900 && s[0].over_percent === 56, "several lines at once, and without another PO the extra stays: 3,900 more, 56 %");
+  await recv("buyer", o5, [{ item: l5, quantity: 10900 }, { item: l6, quantity: 60 }]); ok((await state(l5)) === "10900,100,3900,56", "received"); const p5 = (await as("store", () => q("SELECT * FROM po_received($1)", [[o5]])))[0]; ok(p5.percent === 100 && p5.over_lines === 1, "the PO is at 100 %, one line over");
+  ok(num(await as("sam", () => val("SELECT coalesce(min(on_order),0) FROM plan_lines($1)", [PL]))) >= 0, "nothing on order is below zero");
+  await as("buyer", () => q("SELECT change_purchase_order($1,$2,'2027-02-01','x',$3)", [o5, vend, J([{ id: l5, quantity: 7000, unit_price: 3 }])])); ok(/less than the 10900/.test(await fails("buyer", () => q("UPDATE purchase_order_items SET quantity = 6000 WHERE id = $1", [l5]))), "its price can still be changed, the order not below what came in");
+  ok(/not approved/.test(await fails("buyer", () => q("SELECT grn_receive(gen_random_uuid(),$1,'190',NULL,$2,$3)", [o5, J([{ item: l5, quantity: 5 }]), J([{ po_item: l5, gets: 5 }])]))), "a PO that waits for approval receives nothing");
+  // a typing mistake, and less than ordered
+  const o6 = await po([[B, 7000]], "2026-12-21"), l7 = await line(o6, B); s = await split("store", [{ item: l7, quantity: 69000 }]); ok(s[0].unsure && /Far more than ordered/.test(await fails("store", () => q("SELECT grn_receive(gen_random_uuid(),$1,'191',NULL,$2,$3)", [o6, J([{ item: l7, quantity: 69000 }]), J(s)]))), "69,000 for 7,000 asks once more");
+  s = await split("store", [{ item: l7, quantity: 6900 }]); ok(s[0].nearly && num(s[0].still) === 100 && !(await split("store", [{ item: l7, quantity: 5000 }]))[0].nearly, "100 of 7,000 missing: closing is suggested, 2,000 missing: not");
+  ok(/Only Purchase/.test(await fails("store", () => q("SELECT grn_receive(gen_random_uuid(),$1,'192',NULL,$2,$3,$4)", [o6, J([{ item: l7, quantity: 6900 }]), J(s), [l7]]))) && num(await val("SELECT received_quantity FROM purchase_order_items WHERE id=$1", [l7])) === 0, "only Purchase closes, and then nothing is saved by half");
+  await recv("buyer", o6, [{ item: l7, quantity: 6900 }], { close: [l7] }); ok(!!(await val("SELECT closed_at FROM purchase_order_items WHERE id=$1", [l7])), "received and closed in one go"); s = await split("store", [{ item: l7, quantity: 300 }]); ok(num(s[0].still) === 0 && num(s[0].over) === 200, "more on a closed line: possible too"); await recv("store", o6, [{ item: l7, quantity: 300 }]); ok((await state(l7)) === "7200,100,200,3", "and counted");
+  // an import container
+  const o7 = await po([[B, 500]], "2026-12-22", vend, true, true), l8 = await line(o7, B), c = await val("INSERT INTO import_containers (container_number) VALUES ('RCV 1') RETURNING id"); const cl = await val("INSERT INTO container_materials (container_id, part_id, purchase_order_item_id, quantity) VALUES ($1,$2,$3,500) RETURNING id", [c, B, l8]);
+  await as("store", () => q("SELECT grn_from_container($1,'2026-12-26',$2)", [c, J([{ line_id: cl, quantity: 560 }])])); ok((await state(l8)) === "560,100,60,12", "a container with more than ordered");
+  ok(await val("SELECT NOT has_function_privilege('anon','grn_receive(uuid,uuid,text,date,jsonb,jsonb,uuid[],boolean,boolean)','EXECUTE') AND NOT has_function_privilege('anon','grn_split(jsonb,uuid)','EXECUTE') AND NOT has_function_privilege('anon','po_received(uuid[])','EXECUTE') AND NOT has_table_privilege('anon','receiving_settings','SELECT')"), "nobody without a login can use it");
+  ok((await as("buyer", () => q("UPDATE receiving_settings SET close_percent = 50 RETURNING one"))).length === 0 && (await as("sam", () => q("UPDATE receiving_settings SET close_percent = 5 RETURNING one"))).length === 1, "only administrators change when it is suggested");
+  ok(num(await val("SELECT count(*) FROM purchase_order_items i JOIN purchase_orders o ON o.id = i.purchase_order_id WHERE o.vendor_id = $1 AND i.received_quantity <> coalesce((SELECT sum(gi.received_quantity) FROM grn_items gi WHERE gi.purchase_order_item_id = i.id), 0)", [vend])) === 0 && (await stock(A, "QUAR")) + (await stock(B, "QUAR")) === num(await val("SELECT sum(gi.received_quantity) FROM grn_items gi JOIN grn g ON g.id = gi.grn_id WHERE g.vendor_id = $1 AND g.invoice_number IS DISTINCT FROM '188'", [vend])) + 7000, "received on every PO equals its GRN lines, and the stock too");
+  await q("DELETE FROM user_departments WHERE user_id = $1 AND department_id = (SELECT id FROM departments WHERE name = 'Store')", [U.buyer]);
+}
+
 // ── urgent tasks ──
 {
   const says = async (t) => val("SELECT says_urgent($1)", [t]); ok(await says("URGENT: call the vendor") && await says("Send it asap") && !(await says("This is not urgent")) && !(await says("Insurgent papers")), "urgent is recognised in words, not urgent is not");

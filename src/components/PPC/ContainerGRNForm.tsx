@@ -12,6 +12,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { supabase } from "@/integrations/supabase/client";
+import { ReceiveNote, Sure } from "@/components/PPC/ReceiveSplit";
+import { useSplit } from "@/hooks/useReceive";
 import { STAGES, stageIndex, useImportContainers } from "@/hooks/useImports";
 
 const num = (v: number) => Number(v || 0).toLocaleString("en-IN");
@@ -38,6 +40,9 @@ export function ContainerGRNForm() {
   const receiving = lines.filter((l) => Number(value(l.id, l.quantity)) > 0);
   const poCount = new Set(receiving.map((l) => l.po_item?.purchase_order?.id)).size;
 
+  // more than ordered is never refused, it is said
+  const { rows } = useSplit(receiving.filter((l) => l.purchase_order_item_id).map((l) => ({ item: l.purchase_order_item_id!, quantity: Number(value(l.id, l.quantity)), split: {} }))), unsure = rows.some((r) => r.unsure), [sure, setSure] = useState(false);
+
   const create = useMutation({
     mutationFn: async () => {
       const { data, error } = await (supabase as any).rpc("grn_from_container", {
@@ -61,7 +66,7 @@ export function ContainerGRNForm() {
         <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="space-y-1">
             <Label htmlFor="grn-container">Container</Label>
-            <Select value={containerId} onValueChange={(v) => { setContainerId(v); setQty({}); }}>
+            <Select value={containerId} onValueChange={(v) => { setContainerId(v); setQty({}); setSure(false); }}>
               <SelectTrigger id="grn-container"><SelectValue placeholder={isLoading ? "Loading…" : open.length ? "Choose a container" : "No container is waiting to be received"} /></SelectTrigger>
               <SelectContent>
                 {open.map((c) => (
@@ -96,7 +101,7 @@ export function ContainerGRNForm() {
                         <div className="font-mono">{l.po_item?.purchase_order?.po_number ?? "—"}</div>
                         <div className="text-xs text-muted-foreground">{l.po_item?.purchase_order?.vendor?.name ?? ""}</div>
                       </TableCell>
-                      <TableCell className="text-sm"><PartCode code={l.part?.part_code} /> <span className="text-muted-foreground">{l.part?.name}</span></TableCell>
+                      <TableCell className="text-sm"><PartCode code={l.part?.part_code} /> <span className="text-muted-foreground">{l.part?.name}</span>{receiving.includes(l) && <ReceiveNote rows={rows.filter((r) => r.item === l.purchase_order_item_id)} />}</TableCell>
                       <TableCell className="text-right tabular-nums">{num(l.quantity)} <span className="text-xs text-muted-foreground">{l.part?.uom ?? ""}</span></TableCell>
                       <TableCell className="text-right">
                         <Input type="number" min={0} step="any" className="h-8 text-right tabular-nums" aria-label={`Received quantity of ${l.part?.part_code}`}
@@ -107,12 +112,13 @@ export function ContainerGRNForm() {
                 </TableBody>
               </Table>
             </div>
+            {unsure && <Sure checked={sure} onChange={setSure} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="max-w-2xl text-sm text-muted-foreground">
                 Enter 0 for a line that did not arrive; it stays open on the container. Creates {poCount} GRN{poCount === 1 ? "" : "s"} (one per PO),
                 puts the material into quarantine for IQC, and marks the container as at the factory.
               </p>
-              <Button disabled={!receiving.length || !date || create.isPending} onClick={() => create.mutate()}>
+              <Button disabled={!receiving.length || !date || create.isPending || (unsure && !sure)} onClick={() => create.mutate()}>
                 <PackageCheck className="mr-2 h-4 w-4" /> {create.isPending ? "Creating…" : "Create GRN"}
               </Button>
             </div>

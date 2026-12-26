@@ -5,76 +5,48 @@ import { useSearchParams } from "react-router-dom";
 import { Card, CardContent } from "@/components/ui/card";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { useToast } from "@/hooks/use-toast";
-import { useCreateGRN } from "@/hooks/useGRN";
+import { useReceive, useSplit } from "@/hooks/useReceive";
+import { useAuth } from "@/contexts/AuthContext";
+import { Button } from "@/components/ui/button";
+import { PurchaseOrderWindow } from "@/components/Purchase/PurchaseOrderWindow";
 import GRNFormHeader from "./GRNFormHeader";
 import GRNFormInputs from "./GRNFormInputs";
 import { ReceivedWires } from "@/components/Wires/WireText";
-import GRNItemsTable from "./GRNItemsTable";
+import GRNItemsTable, { type GRNItem } from "./GRNItemsTable";
+import { ReceiveSplit, Sure } from "./ReceiveSplit";
 import { EmptyState, Loading } from "@/components/ui/meter";
 import { plural, today } from "@/hooks/usePlans";
 import { Note, PaperButton, PaperPicture, StackBar, usePaper, usePaperStack } from "@/components/Paper/Paper";
 import { InvoiceTwin } from "@/components/Paper/InvoiceTwin";
 import { useInvoiceTwins } from "@/hooks/useTwins";
 import { useVendors } from "@/hooks/useVendors";
-import { type InvoiceLine, type InvoiceMatch, matchInvoice, type OpenPo, readPo, type ReadPo } from "@/lib/po/readPo";
+import { type InvoiceMatch, matchInvoice, type OpenPo, readPo, type ReadPo } from "@/lib/po/readPo";
 import { cn } from "@/lib/utils";
 
-interface GRNItem {
-  /** The PO line this receipt is against. Without it the PO's received/pending
-   *  tracking cannot update - recalc_po_item_received returns early on NULL. */
-  purchase_order_item_id: string;
-  part_id: string;
-  part_code: string;
-  material_name: string;
-  po_quantity: number;
-  received_quantity: number;
-  pending_quantity: number;
-  /** What the invoice says for this line, when it was read from the paper. */
-  paper?: InvoiceLine & { sure: boolean };
-}
+const APPROVED = ["APPROVED", "PARTIALLY_RECEIVED"];
+const waitsFor = (po: any) => (po.purchase_order_items ?? []).some((i: any) => i.pending_quantity > 0);
+/** The PO made first comes first: by its date, then by its number. */
+const byMade = (a: any, b: any) => String(a.po_date).localeCompare(String(b.po_date)) || String(a.po_number).localeCompare(String(b.po_number), "en", { numeric: true });
 
 const GRNForm = () => {
   const [selectedPO, setSelectedPO] = useState<string>("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [receivedDate, setReceivedDate] = useState(today());
-  const [grnItems, setGRNItems] = useState<GRNItem[]>([]);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  
-  const { data: purchaseOrders, refetch: refetchPOs, isLoading } = usePurchaseOrders();
-  const { toast } = useToast();
-  const createGRNMutation = useCreateGRN();
+  /** What came in, per line of the chosen PO. */
+  const [came, setCame] = useState<Record<string, number>>({}), [splits, setSplits] = useState<Record<string, Record<string, number>>>({}), [editing, setEditing] = useState(""), [closing, setClosing] = useState<string[]>([]), [sure, setSure] = useState(false);
+  /** Complete lines are shown when somebody asks for them. */
+  const [whole, setWhole] = useState(false), [seePo, setSeePo] = useState(""), [delivery, setDelivery] = useState(() => crypto.randomUUID());
 
-  const handlePOSelection = (poId: string, paper?: InvoiceMatch["found"]) => {
-    setSelectedPO(poId);
-    const po = purchaseOrders?.find(p => p.id === poId);
-    if (po?.purchase_order_items) {
-      const items: GRNItem[] = po.purchase_order_items
-        .filter(item => (item.pending_quantity ?? item.quantity) > 0) // Only show items with pending quantities
-        .map(item => ({
-          purchase_order_item_id: item.id,
-          part_id: item.part_id,
-          part_code: item.parts?.part_code || '',
-          material_name: item.parts?.name || '',
-          po_quantity: item.quantity,
-          received_quantity: paper?.get(item.id)?.quantity ?? 0,
-          paper: paper?.get(item.id),
-          pending_quantity: item.pending_quantity ?? item.quantity
-        }));
-      setGRNItems(items);
-      
-      if (items.length === 0) {
-        toast({
-          title: "No Pending Items",
-          description: "All items in this purchase order have been fully received.",
-          variant: "destructive",
-        });
-      }
-    }
-  };
+  const { data: purchaseOrders, refetch: refetchPOs, isLoading } = usePurchaseOrders();
+  const { toast } = useToast(), { canAccessModule } = useAuth() as any;
+  const receive = useReceive(), isSubmitting = receive.isPending;
+
+  const clearLines = () => { setCame({}); setSplits({}); setEditing(""); setClosing([]); setSure(false); setWhole(false); setDelivery(crypto.randomUUID()); };
+  const handlePOSelection = (poId: string, paper?: InvoiceMatch["found"]) => { clearLines(); setSelectedPO(poId); if (paper) setCame(Object.fromEntries([...paper].map(([id, l]) => [id, l.quantity ?? 0]))); };
 
   // From the vendor's invoice: the PO, the number and what came in. The person compares it with the paper and saves.
   const { vendors } = useVendors(), [file, setFile] = useState<File>(), [read, setRead] = useState<ReadPo | null>(null), [match, setMatch] = useState<InvoiceMatch | null>(null);
-  const openPos = (): OpenPo[] => availablePOs.map((po: any) => ({ id: po.id, po_number: po.po_number, vendor_id: po.vendor_id, vendor: po.vendors?.name ?? "", lines: (po.purchase_order_items ?? []).map((i: any) => ({ id: i.id, part_id: i.part_id, part_code: i.parts?.part_code ?? "", name: i.parts?.name ?? "", pending: i.pending_quantity ?? i.quantity })).filter((l: any) => l.pending > 0) }));
+  const openPos = (): OpenPo[] => [...availablePOs].sort(byMade).map((po: any) => ({ id: po.id, done: !waitsFor(po), po_number: po.po_number, vendor_id: po.vendor_id, vendor: po.vendors?.name ?? "", lines: (po.purchase_order_items ?? []).map((i: any) => ({ id: i.id, part_id: i.part_id, part_code: i.parts?.part_code ?? "", name: i.parts?.name ?? "", pending: i.pending_quantity ?? i.quantity })).filter((l: any) => l.pending > 0 || !waitsFor(po)) }));
   const { busy, doc, problem } = usePaper(file, (d) => setRead(readPo(d.pages.map((p) => p.words), d.scan, "invoice")));
   useEffect(() => {
     if (!read || isLoading || !vendors.length) return;
@@ -85,7 +57,7 @@ const GRNForm = () => {
   const choosePO = (id: string) => { const po = openPos().find((p) => p.id === id); if (read && po) { const m = matchInvoice(read, [po], vendors as any[]), one = m.po ? m : { ...m, po, ...{ found: new Map() } }; setMatch({ ...one, po, how: null }); handlePOSelection(id, one.found); } else handlePOSelection(id); };
   const clearPaper = () => { setFile(undefined); setRead(null); setMatch(null); };
   // Many invoices at once: each is opened, compared and saved, then the next one.
-  const stack = usePaperStack((f) => { setRead(null); setMatch(null); setSelectedPO(""); setGRNItems([]); setInvoiceNumber(""); setAgain(false); setFile(f); });
+  const stack = usePaperStack((f) => { setRead(null); setMatch(null); setSelectedPO(""); clearLines(); setInvoiceNumber(""); setAgain(false); setFile(f); });
   useHanded("invoice", (f) => stack.choose(f, false), !isLoading);
   const [again, setAgain] = useState(false), vendorOf = (purchaseOrders?.find((p) => p.id === selectedPO)?.vendor_id as string) || match?.vendor_id || "", { data: twins = [] } = useInvoiceTwins(vendorOf, invoiceNumber, selectedPO);
   const empty = !!read && !read.number && !read.lines.length;
@@ -97,92 +69,36 @@ const GRNForm = () => {
     if (wantedPO && !selectedPO && purchaseOrders?.some((p) => p.id === wantedPO)) handlePOSelection(wantedPO);
   }, [wantedPO, purchaseOrders]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // More than pending is shown on the line itself, and the GRN cannot be created until it is right.
-  const updateReceivedQuantity = (index: number, quantity: number) => setGRNItems(grnItems.map((item, i) => (i === index ? { ...item, received_quantity: quantity } : item)));
+  const po: any = purchaseOrders?.find((p) => p.id === selectedPO), poOpen = !!po && waitsFor(po), approved = !po || APPROVED.includes(po.status);
+  const lines: GRNItem[] = ((po?.purchase_order_items ?? []) as any[]).map((i) => ({ id: i.id, part_code: i.parts?.part_code ?? "", material_name: i.parts?.name ?? "", ordered: Number(i.quantity), pending: i.pending_quantity, came: came[i.id] ?? 0, paper: match?.po?.id === selectedPO ? match?.found.get(i.id) : undefined }));
+  // What is complete already is out of the way, unless something came for it all the same.
+  const items = lines.filter((i) => whole || !poOpen || i.pending > 0 || i.came > 0), complete = lines.length - items.length;
+  // Any quantity can come in. The database lays it over this PO and the other open POs of the vendor, and says how far each one is.
+  const input = lines.filter((i) => i.came > 0).map((i) => ({ item: i.id, quantity: i.came, ...(splits[i.id] && { split: splits[i.id] }) })), { rows, ready, error } = useSplit(input);
+  const setQuantity = (id: string, quantity: number) => { setCame((old) => ({ ...old, [id]: quantity })); setSplits(({ [id]: _, ...rest }) => rest); setEditing((e) => (e === id ? "" : e)); setSure(false); };
   // The vendor's list copied from Excel: what was received, by part code.
   usePasted((list) => {
     const got = new Map(list.filter((r) => r.quantity !== null).map((r) => [r.code, r.quantity!])), codeOf = (i: any) => String(i.part_code).toUpperCase();
-    setGRNItems(grnItems.map((i) => (got.has(codeOf(i)) ? { ...i, received_quantity: got.get(codeOf(i))! } : i))); tellPasted(grnItems.filter((i) => got.has(codeOf(i))).length, [...got.keys()].filter((c) => !grnItems.some((i) => codeOf(i) === c)), "line");
-  }, grnItems.length > 0);
-  const receiveAll = () => setGRNItems(grnItems.map((item) => ({ ...item, received_quantity: item.pending_quantity })));
+    lines.filter((i) => got.has(codeOf(i))).forEach((i) => setQuantity(i.id, got.get(codeOf(i))!)); tellPasted(lines.filter((i) => got.has(codeOf(i))).length, [...got.keys()].filter((c) => !lines.some((i) => codeOf(i) === c)), "line");
+  }, lines.length > 0);
+  const receiveAll = () => lines.filter((i) => i.pending > 0).forEach((i) => setQuantity(i.id, i.pending));
 
-  const handleSubmit = async () => {
-    if (!selectedPO || !invoiceNumber || grnItems.length === 0) {
-      toast({
-        title: "Missing Information",
-        description: "Please select PO, enter invoice number and add items",
-        variant: "destructive",
-      });
-      return;
-    }
-
+  const unsure = rows.some((r) => r.unsure), filled = input.length;
+  const missing = !filled ? "Enter what came in." : rows.some((r) => r.gets < 0) ? "The split does not add up." : unsure && !sure ? "Tick that the quantity is right." : !invoiceNumber.trim() ? "Enter the invoice number." : "";
+  const handleSubmit = () => {
     if (twins.length && !again) { toast({ title: "This invoice is received already", description: `${twins[0].grn_number}. Tick that this is other material if it is meant.`, variant: "destructive" }); return; }
-
-    // Check if any items have been received
-    const hasReceivedItems = grnItems.some(item => item.received_quantity > 0);
-    
-    if (!hasReceivedItems) {
-      toast({
-        title: "No items received",
-        description: "Please enter received quantities for at least one item",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setIsSubmitting(true);
-    
-    try {
-      const selectedPOData = purchaseOrders?.find(p => p.id === selectedPO);
-      
-      // Prepare data for the mutation
-      const grnData = {
-        purchase_order_id: selectedPO,
-        vendor_id: selectedPOData?.vendor_id || '',
-        received_date: receivedDate,
-        invoice_number: invoiceNumber.trim(),
-        items: grnItems.filter(item => item.received_quantity > 0).map(item => ({
-          purchase_order_item_id: item.purchase_order_item_id,
-          part_id: item.part_id,
-          received_quantity: item.received_quantity
-        }))
-      };
-
-      console.log('Submitting GRN data:', grnData);
-      
-      await createGRNMutation.mutateAsync(grnData);
-
-      // Reset form on success
-      setSelectedPO("");
-      setInvoiceNumber("");
-      setGRNItems([]);
-      setReceivedDate(today());
-      setAgain(false);
-
-      // Refresh PO data to update pending quantities: the next invoice may be for the same PO
-      await refetchPOs();
-      if (stack.waiting.length) stack.next(); else { clearPaper(); stack.stop(); }
-
-    } catch (error) {
-      console.error('Error in GRN submission:', error);
-      // Error handling is done by the mutation
-    } finally {
-      setIsSubmitting(false);
-    }
+    receive.mutate({ delivery, po: selectedPO, invoice: invoiceNumber.trim(), date: receivedDate, lines: input, shown: rows.filter((r) => r.gets > 0), close: closing.filter((id) => rows.some((r) => r.po_item === id && r.nearly)), again, sure }, {
+      onSuccess: async () => {
+        setSelectedPO(""); setInvoiceNumber(""); clearLines(); setReceivedDate(today()); setAgain(false);
+        // Refresh PO data to update pending quantities: the next invoice may be for the same PO
+        await refetchPOs();
+        if (stack.waiting.length) stack.next(); else { clearPaper(); stack.stop(); }
+      },
+    });
   };
 
-  // Enhanced filtering for available POs - only show APPROVED POs that have items with pending quantities > 0
-  const availablePOs = purchaseOrders?.filter(po => {
-    const validStatus = po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED';
-    
-    // Check if PO has any items with pending quantities
-    const hasPendingItems = po.purchase_order_items?.some((item: any) => {
-      const pending = item.pending_quantity ?? item.quantity;
-      return pending > 0;
-    });
-    
-    return validStatus && hasPendingItems;
-  }) || [];
+  // Every approved PO: more may come on one that is complete. Those that still wait for something come first.
+  const availablePOs = (purchaseOrders ?? []).filter((p) => APPROVED.includes(p.status) && p.purchase_order_items?.length).sort((a, b) => +waitsFor(b) - +waitsFor(a)), waiting = availablePOs.filter(waitsFor).length;
 
   return (
     <Card>
@@ -217,31 +133,33 @@ const GRNForm = () => {
           receivedDate={receivedDate}
           onReceivedDateChange={setReceivedDate}
           availablePOs={availablePOs}
+          onSeePo={() => setSeePo(selectedPO)}
         />
+        {!approved && <Note>{po.po_number} is not approved now, so nothing can be received on it.</Note>}
 
         <InvoiceTwin vendor={vendorOf} invoice={invoiceNumber} po={selectedPO} again={again} onAgain={setAgain} />
 
-        {grnItems.length > 0 && (
-          <GRNItemsTable
-            grnItems={grnItems}
-            onQuantityUpdate={updateReceivedQuantity}
-            onReceiveAll={receiveAll}
-            onSubmit={handleSubmit}
-            isSubmitting={isSubmitting}
-            invoiceNumber={invoiceNumber}
-          />
+        {items.length > 0 && (
+          <GRNItemsTable items={items} onQuantity={setQuantity} onReceiveAll={receiveAll}
+            under={(i) => { const own = rows.filter((r) => r.item === i.id); return own.length > 0 && <ReceiveSplit rows={own} split={splits[i.id]} onSplit={(v) => { setSure(false); setSplits(({ [i.id]: _, ...rest }) => (v ? { ...rest, [i.id]: v } : rest)); }} editing={editing === i.id} onEditing={(v) => setEditing(v ? i.id : "")}
+              closing={closing} onClosing={(id, on) => setClosing((c) => (on ? [...c, id] : c.filter((x) => x !== id)))} canClose={canAccessModule("purchase")} onSeePo={setSeePo} />; }}>
+            {complete > 0 && <button type="button" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => setWhole(true)}>More came for a part that is complete ({plural(complete, "line")})</button>}
+            {unsure && <Sure checked={sure} onChange={setSure} code={[...new Set(rows.filter((r) => r.unsure).map((r) => lines.find((i) => i.id === r.item)?.part_code))].join(", ")} />}
+            {error && <Note>{error.message}</Note>}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">{filled} of {items.length} lines came in. {missing}</p>
+              <Button onClick={handleSubmit} disabled={!!missing || !ready || !approved || isSubmitting}>{isSubmitting ? "Saving…" : "Create GRN"}</Button>
+            </div>
+          </GRNItemsTable>
         )}
 
         <ReceivedWires po={selectedPO || null} />
-        {selectedPO && grnItems.length === 0 && (
-          <EmptyState title="Nothing is pending on this PO" hint="Everything on it has come in, or the pending lines were closed." />
-        )}
-
         {!selectedPO && (isLoading ? <Loading className="justify-center py-12" />
-          : availablePOs.length === 0 ? <EmptyState title="No PO is waiting for material" hint="A PO shows here once it is approved, until everything on it has come in." />
-          : <EmptyState title="Choose the PO that came in" hint={`${plural(availablePOs.length, "approved PO")} with pending parts.`} />)}
+          : waiting === 0 ? <EmptyState title="No PO is waiting for material" hint="A PO shows here once it is approved, until everything on it has come in." />
+          : <EmptyState title="Choose the PO that came in" hint={`${plural(waiting, "approved PO")} with pending parts.`} />)}
         </div>
       </CardContent>
+      {seePo && <PurchaseOrderWindow id={seePo} ids={[seePo]} onGo={setSeePo} onClose={() => setSeePo("")} />}
     </Card>
   );
 };

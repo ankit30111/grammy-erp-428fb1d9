@@ -3,7 +3,7 @@ import { usePriceRises } from "@/hooks/usePrices";
 import { PriceRise } from "./PriceRise";
 import { VendorMessage } from "./VendorMessage";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { BellRing, Check, Download, MessageCircle, Eye, Loader2, PackagePlus, Pencil, X, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import { RecordNav } from "@/components/shell/RecordNav";
@@ -17,6 +17,7 @@ import { Field, Option, PartText, Pick, SearchPick } from "@/components/Plans/fi
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { dmy, num, partsBy, planName, today, usePlans, useSetPoLine, useVendorList } from "@/hooks/usePlans";
+import { usePoReceived } from "@/hooks/useReceive";
 import { pendingOf, useApprovePos, usePurchaseOrder, useRejectPo, useSavePo } from "@/hooks/usePurchaseOrder";
 import { useSafeClose } from "@/hooks/useSafeClose";
 import { downloadPurchaseOrder, purchaseOrderExcel, viewPurchaseOrder } from "@/lib/purchaseOrderPdf";
@@ -55,12 +56,13 @@ export function PurchaseOrderWindow({ id, ids, onGo, onClose, queue }: Props) {
 }
 
 function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?: boolean; next?: string; onGo: (id: string) => void; onClose: () => void; onTyped: (typed: boolean) => void }) {
-  const nav = useNavigate(), { canAccessModule } = useAuth() as any, { canApprove } = usePermissions(), canBuy = canAccessModule("purchase");
+  const nav = useNavigate(), atGrn = useLocation().pathname === "/grn", { canAccessModule } = useAuth() as any, { canApprove } = usePermissions(), canBuy = canAccessModule("purchase");
   const { data: po, isLoading, error } = usePurchaseOrder(id), { data: plans = [] } = usePlans(), { data: vendors = [] } = useVendorList();
   const approve = useApprovePos(), reject = useRejectPo(), save = useSavePo(), setLine = useSetPoLine();
   const [form, setForm] = useState<{ vendor_id: string; date: string; notes: string; lines: Record<string, { quantity: string; unit_price: string }> } | null>(null);
   const [reason, setReason] = useState<string | null>(null), [sure, setSure] = useState(""), [tell, setTell] = useState<{ title: string; text: string; withPdf?: boolean } | null>(null), [busy, setBusy] = useState("");
 
+  const { data: got } = usePoReceived([id]), nearly = got?.get(id)?.nearly ?? [];
   const { data: wires = [] } = usePoWires(id), { data: warnings = [] } = useWireWarnings((po?.purchase_order_items ?? []).map((i: any) => i.part_id)), addWires = useAddPoWires();
   const [twins] = usePoTwins([{ vendor: po?.status === "PENDING_APPROVAL" ? po.vendor_id : "", plan: (po?.purchase_order_items as any[])?.[0]?.production_plan_id ?? null, items: ((po?.purchase_order_items ?? []) as any[]).map((i) => ({ part_id: i.part_id, quantity: Number(i.quantity) })), except: id }]);
   // a price above the last one: while it waits for approval, and while it is being changed
@@ -82,7 +84,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
   const change = (v: Partial<NonNullable<typeof form>>) => { onTyped(true); setForm({ ...form!, ...v }); };
   const line = (i: any, v: Partial<{ quantity: string; unit_price: string }>) => change({ lines: { ...form!.lines, [i.id]: { ...form!.lines[i.id], ...v } } });
   const other = (i: any) => !!form?.lines[i.id] && (+form.lines[i.id].quantity !== Number(i.quantity) || +form.lines[i.id].unit_price !== Number(i.unit_price ?? 0));
-  const bad = !form?.vendor_id || items.some((i) => form.lines[i.id] && (!(+form.lines[i.id].quantity > 0) || +form.lines[i.id].quantity < Number(i.received_quantity || 0) || form.lines[i.id].unit_price === "" || !(+form.lines[i.id].unit_price >= 0)));
+  const bad = !form?.vendor_id || items.some((i) => form.lines[i.id] && (!(+form.lines[i.id].quantity > 0) || (+form.lines[i.id].quantity !== Number(i.quantity) && +form.lines[i.id].quantity < Number(i.received_quantity || 0)) || form.lines[i.id].unit_price === "" || !(+form.lines[i.id].unit_price >= 0)));
   // The database sends an approved PO back to Approvals for everything but the note.
   const again = !!form && !waiting && (form.vendor_id !== po.vendor_id || form.date !== (po.promised_delivery_date ?? "") || items.some(other));
   const store = () => save.mutate({
@@ -106,7 +108,9 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
 
   const status = waiting ? <Badge variant="warning">To approve</Badge> : po.status === "CANCELLED" ? <Badge variant="outline">Cancelled</Badge> : items.some(late) ? <Badge variant="destructive">Late</Badge> : open.length ? <Badge>Open</Badge> : <Badge variant="secondary">Closed</Badge>;
   const lineStatus = (i: any) => (po.status === "CANCELLED" ? null : i.closed_at ? <Badge variant="secondary">Closed short</Badge> : !left(i) ? <Badge variant="outline">Received</Badge> : late(i) ? <Badge variant="destructive">Late</Badge> : <Badge variant="secondary">{i.received_quantity > 0 ? "Part received" : "Open"}</Badge>);
-  const lineState = (i: any) => <>{lineStatus(i)}{canBuy && running && left(i) > 0 && <button type="button" title="The rest will not come. It goes back to the shortage list." disabled={setLine.isPending} onClick={() => closeShort(i)} className={cn("mt-1 block rounded-sm text-xs underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:ml-2 max-sm:mt-0 max-sm:inline-block", sure === i.id ? "font-medium text-destructive" : "text-muted-foreground")}>{sure === i.id ? "Click again" : "Close short"}</button>}</>;
+  /** How far a line is received, as the database says it. */
+  const far = (i: any) => Number(i.received_quantity) > 0 && i.received_percent !== undefined && (left(i) > 0 || i.closed_at || Number(i.over_quantity) > 0) && <span data-far className={cn("mt-1 block text-xs", Number(i.over_quantity) ? "text-warning" : "text-muted-foreground")}>{Number(i.over_quantity) ? <>{num(i.over_quantity)} more than ordered <span className="whitespace-nowrap">({num(i.over_percent)} %)</span></> : `${num(i.received_percent)} % received`}</span>;
+  const lineState = (i: any) => <>{lineStatus(i)}{far(i)}{canBuy && running && left(i) > 0 && <button type="button" title="The rest will not come. It goes back to the shortage list." disabled={setLine.isPending} onClick={() => closeShort(i)} className={cn("mt-1 block rounded-sm text-xs underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:ml-2 max-sm:mt-0 max-sm:inline-block", sure === i.id ? "font-medium text-destructive" : "text-muted-foreground")}>{sure === i.id ? "Click again" : nearly.includes(i.id) ? "Nothing more comes: close" : "Close short"}</button>}</>;
   const fact = (label: string, value: React.ReactNode) => <div className="min-w-0 bg-card px-4 py-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-words font-medium">{value}</dd></div>;
   const total = form ? items.reduce((n, i) => n + (+form.lines[i.id]?.quantity || 0) * (+form.lines[i.id]?.unit_price || 0), 0) : Number(po.total_amount ?? 0);
   // Following the material is not part of approving or changing, so those two views stay short.
@@ -125,7 +129,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("view")}>{busy === "view" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />} View PDF</Button>
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("save")}>{busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download PDF</Button>
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => pdf("excel")}>{busy === "excel" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />} Excel</Button>
-        {open.length > 0 && <>{canBuy && <><Button size="sm" variant="outline" onClick={sendPo}><MessageCircle className="h-4 w-4" /> Send to vendor</Button><Button size="sm" variant={items.some(late) ? "default" : "outline"} onClick={remind}><BellRing className="h-4 w-4" /> Remind vendor</Button></>}{canAccessModule("store") && <Button size="sm" variant="outline" onClick={() => nav(`/grn?tab=create&po=${id}`)}><PackagePlus className="h-4 w-4" /> Receive material</Button>}</>}
+        {open.length > 0 && <>{canBuy && <><Button size="sm" variant="outline" onClick={sendPo}><MessageCircle className="h-4 w-4" /> Send to vendor</Button><Button size="sm" variant={items.some(late) ? "default" : "outline"} onClick={remind}><BellRing className="h-4 w-4" /> Remind vendor</Button></>}{canAccessModule("store") && !atGrn && <Button size="sm" variant="outline" onClick={() => nav(`/grn?tab=create&po=${id}`)}><PackagePlus className="h-4 w-4" /> Receive material</Button>}</>}
         {canEdit && !form && <Button size="sm" variant="outline" onClick={edit}><Pencil className="h-4 w-4" /> Change</Button>}
       </div>
 
@@ -141,7 +145,7 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
           {fact("Value", total ? cash(total, po.currency) : "No prices yet")}
           {fact("Delivery by", po.promised_delivery_date ? dmy(po.promised_delivery_date) : "Not set")}
           {fact("For", planNames.join(", ") || "Not for a plan")}
-          {fact("Lines", open.length ? `${open.length} of ${items.length} pending` : num(items.length))}
+          {fact("Lines", `${open.length ? `${open.length} of ${items.length} pending` : num(items.length)}${running && got?.get(id)?.percent ? `, ${got.get(id)!.percent} % received` : ""}`)}
         </dl>
       )}
       {!form && po.notes && <p className="text-sm text-muted-foreground">{po.notes}</p>}
@@ -159,12 +163,12 @@ function View({ id, queue, next, onGo, onClose, onTyped }: { id: string; queue?:
               <TableRow key={i.id}>
                 <TableCell className="min-w-[9rem] text-sm lg:min-w-[11rem]"><PartText code={code} name={i.parts?.name} />{!follow && <PriceRise rise={riseOf(i)} />}{follow && needed(i) && left(i) > 0 && <span className="block text-xs text-muted-foreground lg:hidden">Needed on <When d={needed(i)} /></span>}{follow && <span className="mt-1.5 block sm:hidden">{lineState(i)}</span>}</TableCell>
                 {follow && <TableCell className={cn("w-[14rem]", wide)}>{canBuy ? <Pick small label={`Plan for ${code}`} value={planOf(i)?.status === "OPEN" ? i.production_plan_id : ""} onChange={(v) => setLine.mutate({ id: i.id, plan_id: v || null }, { onSuccess: () => toast.success("Saved") })} options={planOptions} /> : <span className="text-sm">{planOf(i) ? planName(planOf(i)) : "Not for a plan"}</span>}</TableCell>}
-                <TableCell className="whitespace-nowrap text-right">{f ? <Input type="number" min={Number(i.received_quantity || 0)} step="any" aria-label={`Quantity of ${code}`} className="ml-auto h-9 w-20 px-2 text-right sm:w-28 sm:px-3" value={f.quantity} onChange={(e) => line(i, { quantity: e.target.value })} /> : <>{num(i.quantity)} <span className="text-xs text-muted-foreground">{unit}</span></>}</TableCell>
+                <TableCell className="whitespace-nowrap text-right">{f ? <Input type="number" min={Math.min(Number(i.quantity), Number(i.received_quantity || 0))} step="any" aria-label={`Quantity of ${code}`} className="ml-auto h-9 w-20 px-2 text-right sm:w-28 sm:px-3" value={f.quantity} onChange={(e) => line(i, { quantity: e.target.value })} /> : <>{num(i.quantity)} <span className="text-xs text-muted-foreground">{unit}</span></>}</TableCell>
                 {!waiting && <TableCell className={cn("text-right", follow ? wide : small)}>{Number(i.received_quantity) ? num(i.received_quantity) : "—"}</TableCell>}
                 {follow && <><TableCell className="text-right font-medium">{left(i) ? num(left(i)) : "—"}</TableCell><TableCell className={cn("text-sm", wide)}>{left(i) > 0 ? <When d={needed(i)} /> : "—"}</TableCell></>}
                 {priced && <><TableCell className={cn("whitespace-nowrap text-right", follow ? wide : !form && small)}>{f ? <Input type="number" min={0} step="any" aria-label={`Price of ${code}`} className="ml-auto h-9 w-20 px-2 text-right sm:w-28 sm:px-3" value={f.unit_price} onChange={(e) => line(i, { unit_price: e.target.value })} /> : Number(i.unit_price) ? cash(Number(i.unit_price), po.currency) : "—"}</TableCell>
                 <TableCell className={cn("whitespace-nowrap text-right", follow ? wide : form && small)}>{f ? cash((+f.quantity || 0) * (+f.unit_price || 0), po.currency) : Number(i.line_total) ? cash(Number(i.line_total), po.currency) : "—"}</TableCell></>}
-                {follow && <TableCell className={cn("w-28 whitespace-nowrap", small)}>{lineState(i)}</TableCell>}
+                {follow && <TableCell className={cn("w-36", small)}>{lineState(i)}</TableCell>}
               </TableRow>); })}
           </TableBody>
         </Table>
