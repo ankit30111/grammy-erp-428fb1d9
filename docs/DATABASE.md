@@ -208,3 +208,4 @@ A file deleted on the Files page moves to the table `file_bin`: it stays in its 
 - `purchase_order_items.received_percent`, `over_quantity`, `over_percent` are worked out by the database. `po_received()` gives them for whole POs.
 - `receiving_settings`: one row. When closing a small rest is suggested (5 %), and when a very large quantity is asked once more.
 - `dispatch_orders.invoice_path`: our invoice as a file in the bucket `dispatch-invoices`, read by those who open the page of the dispatches.
+- `dispatch_orders.delivery_note_number`, `delivery_note_path`: the delivery note of a dispatch and its file in the bucket `dispatch-notes`.
