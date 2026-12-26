@@ -10,12 +10,13 @@ and extend that one. Links from other pages may lead to it; a second screen for 
 | Thing | The only place | Other pages |
 |---|---|---|
 | Projections: add, change, cancel | `/projection` (grid cell or the form on top) | The button in the top bar opens it |
-| A customer's confirmed PO | `/customer-pos`, by hand or from its file (`CustomerPoForm.tsx`) | The projection cell opens the same form |
-| What we build next | `/plans`, `/plans/:id` | The projection cell and each product of a customer PO open the same form. A plan may exist before the parts list (`noPartsList`) |
+| A customer's confirmed PO | `/customer-pos`, by hand or from its file (`CustomerPoForm.tsx`). By PO or by product; rows below in `PoLines.tsx` | The projection cell opens the same form |
+| What we build next | `/plans`, `/plans/:id` | The projection cell and each product of a customer PO open the same form. A plan may exist before the parts list (`noPartsList`). It needs its month (`MonthDate`), the date may follow (`day_known`): print it with `whenOf()`. Several ticked POs: one plan per product (`PlanMany.tsx`) |
 | Which customer PO a plan is for, closing a plan | `/plans/:id` (`Plans/PlanPos.tsx`) | The customer PO links to a plan too, only of the same product. A plan's quantity is a target, never a limit |
+| Which PO is served first | The order they were received: PO date, then number. `byReceived()` and `po_order()` in the database, for dispatch, ready stock and plans | Never by delivery date |
 | What went to a customer | `/sales?tab=dispatch` (`Dispatch/Dispatches.tsx`, form `DispatchForm.tsx`), by the open POs, with or without an invoice | The customer PO opens the same form. `customer_po_progress()` says what is dispatched, left, ready and not planned |
 | Ready stock and the production of a day | `/finished-goods` (`Dispatch/ReadyStock.tsx`, form `EntryForm.tsx`) | Ready stock goes to the earliest plans first (`plan_cover()`): only the rest is to build. Finished goods are lots, boards and packs are in the store's ledger; `ready_stock()` reads both |
-| What is short | `/purchase?tab=material-shortages`, for plans or for projections | Source and vendor are only read there: they belong to the part and change by an ECN or a 4M change |
+| What is short | `/purchase?tab=material-shortages`, for plans, without a plan (`for=none`, `loose_lines()`: customer POs, bought parts sold as they are, spare orders, vouchers) or for projections | Source and vendor are only read there: they belong to the part and change by an ECN or a 4M change |
 | Making a PO | `/purchase?tab=create-po` (`CreatePo.tsx`), from shortages or by hand, imports too | |
 | All purchase orders: sort, by plan or container | `/purchase?tab=purchase-orders` (`PurchaseOrderRegister.tsx`) | Plans link to it with `plan=` |
 | One purchase order: approve, reject, change, PDF, remind, close short | `PurchaseOrderWindow.tsx` | Opened by Approvals and by Purchase |

@@ -52,7 +52,7 @@ const PlanningEnhanced: React.FC = () => {
     const done = new Map((progress ?? []).map((g) => [g.plan_id, g]));
     const fromPlans = progress ? plans.filter((p) => p.status === "OPEN").map((p) => ({
       id: p.id, is_plan: true, part_id: p.part_id, quantity: p.quantity, scheduled_quantity: (() => { const g = done.get(p.id); return !g ? 0 : g.to_build === null ? Number(g.vouchered) : Number(p.quantity) - g.to_build; })(),
-      month: p.needed_on, customers: { name: p.plan_number }, parts: p.parts,
+      month: p.needed_on, day_known: p.day_known !== false, customers: { name: p.plan_number }, parts: p.parts,
     })) : [];
     return [...fromPlans, ...(allProjections as any[]).filter((p) => p.status !== "CANCELLED")];
   }, [allProjections, plans, progress]);
@@ -145,7 +145,7 @@ const PlanningEnhanced: React.FC = () => {
                               {p.customers?.name} — <span className="font-mono">{p.parts?.part_code}</span> {p.parts?.name}
                             </div>
                             <div className="text-sm text-muted-foreground">
-                              {p.month ? `${format(parseISO(p.month), p.is_plan ? "d MMM yyyy" : "MMM yyyy")} · ` : ""}
+                              {p.month ? `${format(parseISO(p.month), p.is_plan && p.day_known ? "d MMM yyyy" : "MMM yyyy")} · ` : ""}
                               Total {n(p.quantity)} · Scheduled {n(p.scheduled_quantity)} · Balance {n(left)}
                             </div>
                           </div>

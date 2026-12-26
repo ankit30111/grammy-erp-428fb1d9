@@ -1,4 +1,4 @@
-import { dmy, noPartsList, num, partsBy, partsListLink, Plan, PlanProgress, plural, today } from "@/hooks/usePlans";
+import { dmy, noPartsList, num, partsBy, partsListLink, Plan, PlanProgress, plural, today, whenOf } from "@/hooks/usePlans";
 
 /** The steps of a plan, in the order they are done, each with the page where it is done. */
 export interface Step { key: string; title: string; where: string; to?: string; text: string; state: "done" | "now" | "later"; short: string }
@@ -10,7 +10,7 @@ export function planSteps(p: Plan, g?: PlanProgress): Step[] {
   if (p.with_container) {
     const due = p.needed_on <= today();
     steps.push({ key: "container", title: "Container at the factory", where: p.import_container_id ? "GRN, From a packing list" : "On this page", to: p.import_container_id && !p.received_on ? "/grn?mode=container" : undefined, state: p.received_on ? "done" : due ? "now" : "later",
-      text: p.received_on ? `Received on ${dmy(p.received_on)}` : `Expected on ${dmy(p.needed_on)}`, short: "Receive the container" });
+      text: p.received_on ? `Received on ${dmy(p.received_on)}` : `Expected ${p.day_known === false ? "in" : "on"} ${whenOf(p)}`, short: "Receive the container" });
   }
   if (g.not_counted) steps.push({ key: "count", title: "Confirm the old stock", where: "Store, Stock Reconciliation", to: `/store?tab=stock-reconciliation&show=old&${q}`, state: "now",
     text: `${plural(g.not_counted, "part")} not counted yet${g.count_first ? `, ${num(g.count_first)} of them look short until they are counted` : ""}`, short: `Count ${plural(g.count_first || g.not_counted, "part")}` });

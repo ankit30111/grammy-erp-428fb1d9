@@ -3,7 +3,7 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 
 const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
-  ({ className, type, ...props }, ref) => {
+  ({ className, type, onClick, ...props }, ref) => {
     return (
       <input
         type={type}
@@ -12,6 +12,8 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
           className
         )}
         ref={ref}
+        // A click anywhere in a date opens the calendar, not only one on its small icon. Typing still works.
+        onClick={type === "date" ? (e) => { onClick?.(e); try { e.currentTarget.showPicker(); } catch { /* an older browser: its icon opens it */ } } : onClick}
         {...props}
       />
     )

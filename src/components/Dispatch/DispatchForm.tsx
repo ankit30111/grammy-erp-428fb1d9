@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { FileUp, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { PasteHint } from "@/components/ui/paste-hint";
 import { Field, Option, PartText, SearchPick } from "@/components/Plans/fields";
-import { CustomerPo, useCustomerPos } from "@/hooks/useCustomerPos";
+import { byReceived, CustomerPo, useCustomerPos } from "@/hooks/useCustomerPos";
 import { useCustomers } from "@/hooks/useCustomers";
 import { asksTick, packed, useSaveDispatch } from "@/hooks/useDispatch";
 import { partsOf, tellPasted, usePasted } from "@/hooks/usePasted";
@@ -36,12 +36,12 @@ export function DispatchForm({ po, file, onClose }: { po?: CustomerPo; file?: Fi
     setCustomer(open.length === 1 ? open[0] : open.includes(last) ? last : "");
   }, [isSuccess]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Every product of the open POs that is not dispatched completely, earliest delivery first. */
-  const rowsOf = (c: string): Row[] => pos.filter((p) => p.customer_id === c && p.status === "OPEN" && (!po || p.id === po.id))
-    .flatMap((p) => [...new Set(p.lines.map((l) => l.part_id))].map((part): Row => {
+  /** Every product of the open POs that is not dispatched completely, PO by PO in the order they were received. */
+  const rowsOf = (c: string): Row[] => pos.filter((p) => p.customer_id === c && p.status === "OPEN" && (!po || p.id === po.id)).sort(byReceived)
+    .flatMap((p) => [...new Set(p.lines.slice().sort((a, b) => (a.parts?.part_code ?? "").localeCompare(b.parts?.part_code ?? "", "en", { numeric: true })).map((l) => l.part_id))].map((part): Row => {
       const g = p.progress?.[part], l = p.lines.find((x) => x.part_id === part)!;
       return { key: `${p.id}|${part}`, po: p.id, po_number: p.po_number, due: g?.first_due ?? l.due_on, part_id: part, code: l.parts?.part_code ?? "", name: l.parts?.name ?? "", left: Number(g?.left_to_send ?? l.quantity), ready: Number(g?.ready ?? 0) };
-    })).filter((r) => r.left > 0).sort((a, b) => a.due.localeCompare(b.due) || a.code.localeCompare(b.code, "en", { numeric: true }));
+    })).filter((r) => r.left > 0);
   const rows = useMemo(() => [...rowsOf(customer), ...extra], [pos, customer, extra]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const type = (key: string, v: Partial<Typed[string]>) => {
@@ -52,7 +52,7 @@ export function DispatchForm({ po, file, onClose }: { po?: CustomerPo; file?: Fi
   const over = sent.some((r) => r.po && +typed[r.key].qty > r.left), close = useSafeClose((sent.length > 0 || extra.length > 0) && !save.isPending, onClose);
   const loose = (p: { id: string; part_code: string; name: string }): Row => ({ key: `x|${p.id}`, po: null, po_number: "", due: "", part_id: p.id, code: p.part_code, name: p.name, left: 0, ready: 0 });
 
-  // Rows from Excel, a photo or a packing list: each quantity goes to the earliest open PO first.
+  // Rows from Excel, a photo or a packing list: each quantity goes to the PO received first, what is over to the next one.
   const fill = async (list: PastedRow[]) => {
     const good = list.filter((r) => r.code && r.quantity), known = await partsOf(good), missed: string[] = [];
     let who = customer;
@@ -108,18 +108,21 @@ export function DispatchForm({ po, file, onClose }: { po?: CustomerPo; file?: Fi
 
         {!customer ? <p className="rounded-md border px-4 py-6 text-center text-sm text-muted-foreground">Choose the customer to see what is still to dispatch.</p>
           : !rows.length ? <p className="rounded-md border px-4 py-6 text-center text-sm text-muted-foreground">Nothing is left to dispatch on the open POs of this customer. A product without a PO can be added below.</p>
-          : <ul className="divide-y rounded-md border">{rows.map((r) => {
-              const t = typed[r.key] ?? { qty: "", packing: "" }, sum = packed(t.packing), more = !!r.po && +t.qty > r.left;
-              return (
-                <li key={r.key} data-dispatch-row={r.code} className={cn("grid grid-cols-[minmax(0,1fr)_7rem_2.25rem] items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_10rem_7rem_2.25rem]", +t.qty > 0 && "bg-accent/40")}>
+          : <ul className="divide-y rounded-md border">{rows.map((r, n) => {
+              const t = typed[r.key] ?? { qty: "", packing: "" }, sum = packed(t.packing), more = !!r.po && +t.qty > r.left, next = more ? rows.slice(n + 1).find((x) => x.po && x.part_id === r.part_id) : undefined;
+              const first = n === 0 || rows[n - 1].po !== r.po;
+              return (<Fragment key={r.key}>
+                {first && <li data-dispatch-po={r.po_number} className="flex flex-wrap items-baseline justify-between gap-x-3 bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground"><b className="font-mono text-sm font-semibold text-foreground">{r.po_number || "On no PO"}</b>{r.due && <span>by {dmy(r.due)}</span>}</li>}
+                <li data-dispatch-row={r.code} data-of={r.po_number} className={cn("grid grid-cols-[minmax(0,1fr)_7rem_2.25rem] items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_10rem_7rem_2.25rem]", +t.qty > 0 && "bg-accent/40")}>
                   <div className="col-span-3 min-w-0 text-sm sm:col-span-1"><PartText code={r.code} name={r.name} />
-                    <span className="block text-xs text-muted-foreground">{r.po ? <>{r.po_number}, <b className="font-medium text-foreground">{num(r.left)} left</b>{r.due && ` by ${dmy(r.due)}`}{r.ready > 0 && `, ${num(r.ready)} ready`}</> : "Not on a PO"}</span></div>
+                    <span className="block text-xs text-muted-foreground">{r.po ? <><b className="font-medium text-foreground">{num(r.left)} left</b>{r.ready > 0 && `, ${num(r.ready)} ready`}</> : "Not on a PO"}</span></div>
                   <Input aria-label={`Packing of ${r.code}`} placeholder="16 x 18 + 1 x 33" title="Boxes x pieces. The quantity is added up from it." className="h-9" value={t.packing} onChange={(e) => type(r.key, { packing: e.target.value })} />
                   <Input aria-label={`Quantity of ${r.code}`} type="number" min={0} step="any" placeholder="0" className="h-9 text-right" value={t.qty} onChange={(e) => type(r.key, { qty: e.target.value })} />
                   {r.po ? <Button type="button" variant="ghost" size="sm" className="h-9 px-1 text-xs" title="All that is left" aria-label={`All that is left of ${r.code}`} onClick={() => type(r.key, { qty: String(r.left), packing: "" })}>All</Button>
                     : <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label={`Leave out ${r.code}`} onClick={() => { setExtra(extra.filter((x) => x.key !== r.key)); type(r.key, { qty: "", packing: "" }); }}><Trash2 className="h-4 w-4" /></Button>}
-                  {(more || (sum !== null && +t.qty !== sum)) && <p className="col-span-full text-xs text-warning">{more ? `${num(+t.qty - r.left)} more than is left on ${r.po_number}` : `The packing adds up to ${num(sum!)}, not ${num(+t.qty)}`}</p>}
-                </li>);
+                  {(more || (sum !== null && +t.qty !== sum)) && <p className="col-span-full text-xs text-warning">{more ? <>{num(+t.qty - r.left)} more than is left on {r.po_number}.{next && <button type="button" className="ml-1.5 font-medium text-primary underline underline-offset-2" onClick={() => { type(next.key, { qty: String(+(typed[next.key]?.qty || 0) + +t.qty - r.left) }); type(r.key, { qty: String(r.left), packing: "" }); }}>Put them on {next.po_number}</button>}</>
+                    : <>The packing adds up to {num(sum!)}{t.qty ? `, not ${num(+t.qty)}` : " and no quantity is entered"}.<button type="button" className="ml-1.5 font-medium text-primary underline underline-offset-2" onClick={() => type(r.key, { qty: String(sum) })}>Use {num(sum!)}</button></>}</p>}
+                </li></Fragment>);
             })}</ul>}
         {customer && !po && <AddPart onAdd={(p) => setExtra([...extra.filter((x) => x.part_id !== p.id), loose(p)])} />}
 

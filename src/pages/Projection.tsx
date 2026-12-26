@@ -98,7 +98,7 @@ const Projection = () => {
   const { canAccessModule } = useAuth() as any;
   const can = { edit: canAccessModule("planning"), logPo: useCanPlanSales(), plan: canAccessModule("planning") || canAccessModule("purchase") };
   const [po, setPo] = useState<{ customer_id: string; part_id: string; quantity: number } | null>(null);
-  const [plan, setPlan] = useState<{ part: string; qty: number; date: string } | null>(null);
+  const [plan, setPlan] = useState<{ part: string; qty: number; month: string } | null>(null);
   const deleteProjection = useDeleteProjection();
   const updateProjection = useUpdateProjection();
   const setCancelled = (p: any, cancel: boolean) => updateProjection.mutate({ id: p.id, updates: { status: cancel ? "CANCELLED" : "NEW" } }, {
@@ -209,7 +209,7 @@ const Projection = () => {
             ) : view === "grid" && (active.length > 0 || confirmed.length > 0) ? (
               <ProjectionGrid rows={active} confirmed={confirmed} inPlans={inPlans} brandName={brandName} can={can}
                 onLogPo={(part_id, customer_id, quantity) => setPo({ part_id, customer_id, quantity })}
-                onPlan={(part, month, qty) => setPlan({ part, qty, date: month > format(new Date(), "yyyy-MM") ? `${month}-01` : "" })}
+                onPlan={(part, month, qty) => setPlan({ part, qty, month })}
                 onOpen={(partCode, month) => { setFilters({ ...NO_FILTERS, search: partCode, month }); setView("list"); }} />
             ) : (
               <div className="overflow-x-auto">

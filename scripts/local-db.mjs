@@ -368,6 +368,28 @@ const spots = await q("SELECT c.table_name t, c.column_name c FROM information_s
   ok(/Only Sales, Store or Planning/.test(await fails("qc", () => q("SELECT dispatch_save($1,$2,NULL,$3)", [PL, cu, J([{ part_id: BD, quantity: 1 }])]))), "quality cannot enter a dispatch"); ok((await as("sam", () => q("SELECT * FROM product_position($1)", [PL]))).length >= 2, "the list of products");
 }
 
+// ── shortages without a plan, and plans with only a month ──
+{
+  const PL = await val("SELECT id FROM plants ORDER BY code LIMIT 1"), part = (code, src) => val("INSERT INTO parts (part_code,name,category,source_type,approval_status,is_active,uom,is_ccl) VALUES ($1,$1,'O',$2,'APPROVED',true,'PCS',false) RETURNING id", [code, src]);
+  await db.exec("SET session_replication_role = replica");
+  const pack = await part("O-901", "ASSEMBLED_STOCKED"), cell = await part("O-902", "PURCHASED"), sold = await part("O-903", "PURCHASED"), bare = await part("O-904", "ASSEMBLED_STOCKED");
+  await q("INSERT INTO bom (parent_part_id,child_part_id,quantity,is_active) VALUES ($1,$2,2,true)", [pack, cell]); await db.exec("SET session_replication_role = origin");
+  const cu = await val("SELECT id FROM customers LIMIT 1"), po = async (n, rows) => { const id = await val("INSERT INTO customer_pos (customer_id,po_number,po_date) VALUES ($1,$2,'2026-12-01') RETURNING id", [cu, n]); for (const [p, n2, d] of rows) await q("INSERT INTO customer_po_lines (customer_po_id,part_id,quantity,due_on) VALUES ($1,$2,$3,$4)", [id, p, n2, d]); return id; };
+  const a = await po("L/1", [[pack, 100, "2027-01-20"], [sold, 40, "2027-01-15"], [bare, 5, "2027-01-30"]]); await po("L/2", [[pack, 50, "2027-02-10"], [sold, 10, "2027-02-10"]]);
+  const loose = (p) => as("sam", () => q("SELECT need::int AS need, to_order::int AS o, needed_on::text AS d FROM loose_lines($1) WHERE part_id = $2", [PL, p])), needs = () => as("sam", () => q("SELECT kind, quantity::int AS q, detail, has_list FROM loose_needs($1) WHERE part_id = ANY($2) ORDER BY label", [PL, [pack, sold, bare]]));
+  const n = await needs(); ok(n.length === 3 && n[0].kind === "PO" && n[0].q === 150 && n[0].detail === "L/1, L/2" && n[1].kind === "BOUGHT" && n[1].q === 50 && n[2].has_list === false, "what is on customer POs and in no plan is listed, one line per product");
+  let c = await loose(cell), b = await loose(sold); ok(c.length === 1 && c[0].need === 300 && c[0].o === 300 && c[0].d === "2027-01-13" && b[0].o === 50 && b[0].d === "2027-01-15", "its parts are short without a plan, and a bought part that is sold as it is");
+  const before = await as("sam", () => val("SELECT count(*)::int FROM plan_lines($1) WHERE part_id = $2", [PL, cell])); ok(before === 0, "the shortages of the plans do not show them");
+  const main = await val("SELECT id FROM stock_locations WHERE plant_id = $1 AND location_type = 'STORE' LIMIT 1", [PL]); await q("INSERT INTO stock_balance (plant_id,part_id,location_id,quantity) VALUES ($1,$2,$3,120)", [PL, cell, main]);
+  const plan = await val("INSERT INTO production_plans (plant_id,part_id,quantity,needed_on,day_known) VALUES ($1,$2,100,'2027-03-01',false) RETURNING id", [PL, pack]); await as("sam", () => q("SELECT customer_po_plan_set($1,$2,$3,100)", [a, pack, plan]));
+  c = await loose(cell); const inPlan = (await as("sam", () => q("SELECT need::int AS need, in_store::int AS s, to_order::int AS o FROM plan_lines($1) WHERE plan_id = $2 AND part_id = $3", [PL, plan, cell])))[0];
+  ok(inPlan.need === 200 && inPlan.s === 120 && inPlan.o === 80 && c[0].need === 100 && c[0].o === 100, "a plan takes the stock first, the rest stays short without a plan");
+  const nr = await val("SELECT plan_number FROM production_plans WHERE id = $1", [plan]); ok(/PL-2703-\d\d$/.test(nr), `the plan is numbered by its month: ${nr}`);
+  const so = await val("INSERT INTO spare_orders (plant_id,customer_id,spare_order_number,status) VALUES ($1,$2,'SPX','PENDING') RETURNING id", [PL, cu]); await q("INSERT INTO spare_order_items (spare_order_id,part_id,quantity) VALUES ($1,$2,7)", [so, cell]);
+  ok((await loose(cell)).reduce((t, x) => t + x.o, 0) === 107, "a spare order counts too"); await q("UPDATE spare_orders SET status = 'DISPATCHED' WHERE id = $1", [so]); ok((await loose(cell)).length === 1, "not any more once it is dispatched");
+  ok((await as("buyer", () => q("SELECT * FROM my_tasks() WHERE key = 'loose-order'"))).length === 1, "Purchase is told about it"); ok(await val("SELECT NOT has_function_privilege('anon','loose_lines(uuid)','EXECUTE') AND NOT has_function_privilege('anon','need_lines(uuid,boolean)','EXECUTE')"), "nobody without a login can read it");
+}
+
 // ── urgent tasks ──
 {
   const says = async (t) => val("SELECT says_urgent($1)", [t]); ok(await says("URGENT: call the vendor") && await says("Send it asap") && !(await says("This is not urgent")) && !(await says("Insurgent papers")), "urgent is recognised in words, not urgent is not");

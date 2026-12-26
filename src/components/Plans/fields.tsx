@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { monthText, today } from "@/hooks/usePlans";
 
 export type Option = [value: string, label: string];
 
@@ -68,3 +69,16 @@ export const Panel = ({ title, note, action, children, className }: { title?: Re
   </CardContent></Card>
 );
 export const PartText = ({ code, name }: { code?: string; name?: string }) => <><PartCode code={code} className="font-medium" /> <span className="text-muted-foreground">{name}</span></>;
+
+export interface When { month: string; date: string }
+/** The month a plan needs, and its date as soon as somebody knows it. A date sets its month; another month drops the date. */
+export function MonthDate({ value, onChange, label = "Production", disabled, hint, className }: { value: When; onChange: (v: When) => void; label?: string; disabled?: boolean; hint?: ReactNode; className?: string }) {
+  const now = today(), months = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7) - 1 + i, 1)).toISOString().slice(0, 7));
+  const all = !value.month || months.includes(value.month) ? months : [value.month, ...months];
+  return (
+    <div className={cn("grid grid-cols-2 gap-3", className)}>
+      <Pick label={`${label} month`} value={value.month} placeholder="Choose the month" disabled={disabled} onChange={(month) => onChange({ month, date: value.date.startsWith(month) ? value.date : "" })} options={all.map((m): Option => [m, monthText(m)])} />
+      <Field label="Date, if known" type="date" value={value.date} disabled={disabled} hint={hint} onChange={(e) => onChange({ date: e.target.value, month: e.target.value ? e.target.value.slice(0, 7) : value.month })} />
+    </div>
+  );
+}

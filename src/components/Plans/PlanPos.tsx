@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ClipboardList, Link2, X } from "lucide-react";
+import { Link2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { CustomerPo, orderedOf, unplannedOf, useCustomerPos } from "@/hooks/useCustomerPos";
-import { dmy, noPartsList, num, partsListLink, Plan, useClosePlan, useLinkPo } from "@/hooks/usePlans";
+import { byReceived, CustomerPo, orderedOf, unplannedOf, useCustomerPos } from "@/hooks/useCustomerPos";
+import { dmy, num, Plan, useClosePlan, useLinkPo } from "@/hooks/usePlans";
 import { Field, Option, Panel, PartText, SearchPick } from "./fields";
 
 /** The customer POs a plan builds, one row per product. */
-export const linkedPos = (pos: CustomerPo[], plan: string) => pos.flatMap((po) => (po.plans ?? []).filter((k) => k.plan?.id === plan).map((k) => ({ po, link: k, line: po.lines.find((l) => l.part_id === k.part_id) })));
+export const linkedPos = (pos: CustomerPo[], plan: string) => [...pos].sort(byReceived).flatMap((po) => (po.plans ?? []).filter((k) => k.plan?.id === plan).map((k) => ({ po, link: k, line: po.lines.find((l) => l.part_id === k.part_id) })));
 
 /** On a plan: the customer POs it is for. Always the same product; the quantities may differ. */
 export function PlanPos({ plan, canLink }: { plan: Plan; canLink: boolean }) {
@@ -19,7 +19,7 @@ export function PlanPos({ plan, canLink }: { plan: Plan; canLink: boolean }) {
   const rows = linkedPos(pos, plan.id), open = plan.status === "OPEN";
   const free = pos.filter((po) => po.status === "OPEN").flatMap((po) => [...new Set(po.lines.map((l) => l.part_id))].map((part) => ({ po, part, line: po.lines.find((l) => l.part_id === part)!, left: unplannedOf(po, part) })))
     .filter((x) => x.left > 0 && x.part === plan.part_id && !rows.some((r) => r.po.id === x.po.id && r.link.part_id === x.part))
-    .sort((a, b) => a.line.due_on.localeCompare(b.line.due_on));
+    .sort((a, b) => byReceived(a.po, b.po));
   const chosen = free.find((x) => `${x.po.id}|${x.part}` === pick);
   if (!rows.length && (!open || !canLink)) return null;
   const link = async () => { if (!chosen) return; try { await save.mutateAsync({ po: chosen.po.id, part: chosen.part, plan: plan.id, quantity: +qty }); toast.success(`${chosen.po.po_number} is linked to ${plan.plan_number}`); setPick(""); setQty(""); } catch { /* the message is already shown */ } };
@@ -42,25 +42,6 @@ export function PlanPos({ plan, canLink }: { plan: Plan; canLink: boolean }) {
           </form>
         : !rows.length && <p className="p-4 text-sm text-muted-foreground">No open customer PO for {plan.parts?.part_code} is waiting for a plan. <Link className="underline" to="/customer-pos">Customer POs</Link></p>)}
     </Panel>
-  );
-}
-
-/** On a customer PO, under a product: the plans that build it, and a list to choose one. */
-export function PoPlans({ po, part, plans, canLink, canPlan, onPlan }: { po: CustomerPo; part: string; plans: Plan[]; canLink: boolean; canPlan: boolean; onPlan: (quantity: number) => void }) {
-  const save = useLinkPo(), mine = (po.plans ?? []).filter((k) => k.part_id === part && k.plan), left = unplannedOf(po, part);
-  const free = plans.filter((p) => p.status === "OPEN" && p.part_id === part && !mine.some((k) => k.plan!.id === p.id)), made = ["FINISHED_GOOD", "ASSEMBLED_STOCKED"].includes(po.lines.find((l) => l.part_id === part)?.parts?.source_type ?? "");
-  return (
-    <div className="flex w-full flex-wrap items-center gap-2 text-sm">
-      {mine.map((k) => <span key={k.id} className="inline-flex items-center gap-1 rounded-md border bg-muted/40 px-2 py-1"><Link className="font-mono hover:underline" to={`/plans/${k.plan!.id}`}>{k.plan!.plan_number}</Link> <span className="text-muted-foreground">{num(k.quantity)} pcs{k.plan!.status === "CLOSED" ? `, closed${k.plan!.closed_quantity != null ? ` at ${num(k.plan!.closed_quantity)}` : ""}` : ""}</span>
-        {canLink && k.plan!.status === "OPEN" && <button type="button" className="-mr-1 rounded p-1 hover:bg-muted" disabled={save.isPending} aria-label={`Take off ${k.plan!.plan_number}`} title="Take off this plan" onClick={() => save.mutate({ po: po.id, part, plan: k.plan!.id, quantity: 0 })}><X className="h-3.5 w-3.5" /></button>}</span>)}
-      {canLink && po.status === "OPEN" && left > 0 && free.length > 0 && <div className="w-full sm:w-72"><SearchPick small label={`Plan for ${po.po_number}`} value="" placeholder={mine.length ? `Plan for the other ${num(left)}` : "Link to a plan"} disabled={save.isPending}
-        onChange={(plan) => save.mutate({ po: po.id, part, plan }, { onSuccess: () => { toast.success("Linked to the plan"); } })} options={free.map((p): Option => [p.id, `${p.plan_number}, ${num(p.quantity)} pcs, ${dmy(p.needed_on)}`])} /></div>}
-      {mine.filter((k) => k.plan!.status === "OPEN").map((k) => noPartsList(plans.find((p) => p.id === k.plan!.id))
-        ? <Link key={k.id} to={partsListLink(part)} className="text-sm font-medium text-warning underline underline-offset-2">No parts list yet, add it to see what is short</Link>
-        : <Link key={k.id} to={`/purchase?tab=material-shortages&for=plans&plan=${k.plan!.id}`} className="text-sm font-medium text-primary underline underline-offset-2">What is short{mine.length > 1 ? ` for ${k.plan!.plan_number}` : ""}</Link>)}
-      {canPlan && made && po.status === "OPEN" && left > 0 && <Button size="sm" variant="outline" onClick={() => onPlan(left)}><ClipboardList className="h-4 w-4" /> Make a production plan{mine.length ? ` for the other ${num(left)}` : ""}</Button>}
-      {!made && po.status === "OPEN" && <span className="text-xs text-muted-foreground">A bought part. If we build it, mark it as made here under Parts, then it can be planned.</span>}
-    </div>
   );
 }
 

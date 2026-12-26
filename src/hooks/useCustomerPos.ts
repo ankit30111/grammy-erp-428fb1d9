@@ -16,6 +16,8 @@ export interface CustomerPo {
 }
 /** Worked out in the database: dispatched, left, ready for this PO, and what still needs a plan. */
 export interface PoProgress { ordered: number; sent: number; left_to_send: number; ready: number; to_plan: number; first_due: string }
+/** The order POs were received in: PO date, then number (2701-4, 2701-14, 2701-18). Whatever is shared over POs follows it, as po_order() does in the database. */
+export const byReceived = (a: Pick<CustomerPo, "po_date" | "po_number">, b: Pick<CustomerPo, "po_date" | "po_number">) => a.po_date.localeCompare(b.po_date) || a.po_number.localeCompare(b.po_number, "en", { numeric: true });
 /** Pieces of a product ordered on this PO, and how many of them are not dispatched, not ready and in no plan yet. */
 export const orderedOf = (po: CustomerPo, part: string) => po.lines.filter((l) => l.part_id === part).reduce((n, l) => n + Number(l.quantity), 0);
 export const unplannedOf = (po: CustomerPo, part: string) => po.progress?.[part] ? Number(po.progress[part].to_plan) : Math.max(0, orderedOf(po, part) - (po.plans ?? []).filter((k) => k.part_id === part).reduce((n, k) => n + Number(k.quantity), 0));

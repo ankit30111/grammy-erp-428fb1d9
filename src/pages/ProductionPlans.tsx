@@ -13,7 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useAsked } from "@/hooks/useAsked";
 import { useListNav } from "@/hooks/useListNav";
 import { RecordNav } from "@/components/shell/RecordNav";
-import { dmy, iqcBy, num, partsBy, Plan, planWork, PlanProgress, today, noPartsList, usePlanProgress, usePlans, useReopenPlan, useSavePlan } from "@/hooks/usePlans";
+import { dmy, iqcBy, num, partsBy, Plan, planWork, PlanProgress, today, noPartsList, usePlanProgress, usePlans, useReopenPlan, useSavePlan, whenOf } from "@/hooks/usePlans";
 import { Empty, Field, Panel } from "@/components/Plans/fields";
 import { ClosePlan, linkedPos, PlanPos } from "@/components/Plans/PlanPos";
 import { useCustomerPos } from "@/hooks/useCustomerPos";
@@ -23,7 +23,7 @@ import { nextStep, planSteps } from "@/components/Plans/steps";
 import { cn } from "@/lib/utils";
 import { Loading } from "@/components/ui/meter";
 
-const boxText = (p: Plan) => (!p.with_container ? "No container" : p.received_on ? `Received ${dmy(p.received_on)}` : `Expected ${dmy(p.needed_on)}`);
+const boxText = (p: Plan) => (!p.with_container ? "No container" : p.received_on ? `Received ${dmy(p.received_on)}` : `Expected ${whenOf(p)}`);
 
 /** How far the parts of a plan are: in stock, on the way, to count, to order. */
 function PartsBar({ g, bare }: { g?: PlanProgress; bare?: boolean }) {
@@ -74,7 +74,7 @@ export default function ProductionPlans() {
               <TableRow key={p.id} data-plan={p.plan_number} data-row={p.id} className="cursor-pointer" onClick={() => open(p.id)}>
                 <TableCell><Link to={`/plans/${p.id}`} state={{ ids: rows.map((x) => x.id) }} className="whitespace-nowrap font-mono font-semibold hover:underline" onClick={(e) => e.stopPropagation()}>{p.plan_number}</Link><div className="whitespace-nowrap text-sm">{p.parts?.name?.trim()}</div><div className="whitespace-nowrap text-xs text-muted-foreground">{num(p.quantity)} pcs</div>{forPos(p)}</TableCell>
                 <TableCell className="text-sm">{boxText(p)}{p.container_number && <span className="block font-mono text-xs text-muted-foreground">{p.container_number}</span>}</TableCell>
-                <TableCell className="whitespace-nowrap text-sm">{dmy(p.needed_on)}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(partsBy(p))}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(iqcBy(p))}</TableCell>
+                <TableCell className="whitespace-nowrap text-sm">{whenOf(p)}{p.day_known === false && <span className="block text-xs text-muted-foreground">No date yet</span>}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(partsBy(p))}</TableCell><TableCell className="whitespace-nowrap text-sm">{dmy(iqcBy(p))}</TableCell>
                 <TableCell>{p.status === "OPEN" ? <PartsBar g={by.get(p.id)} bare={noPartsList(p)} /> : <span className="text-sm">{closedAt(p, by.get(p.id)?.passed)}</span>}</TableCell>
                 <TableCell onClick={(e) => e.stopPropagation()}>{n?.to ? <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => nav(n.to!)}>{n.short} <ArrowRight className="h-4 w-4" /></Button> : n ? <Button size="sm" variant="outline" onClick={() => open(p.id)}>{n.short}</Button> : <span className="text-sm text-muted-foreground">Nothing now</span>}</TableCell>
               </TableRow>); })}
@@ -103,8 +103,8 @@ function PlanPage({ id }: { id: string }) {
       <PageHeader title={planWork(p)} breadcrumb={[{ label: "Production Plans", to: "/plans" }, { label: p.plan_number }]} actions={<><RecordNav ids={ids} current={id} onGo={go} noun="plan" />{canPlan && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setForm("copy")}><Repeat className="h-4 w-4" /> Repeat</Button>{open && <Button variant="outline" onClick={() => setForm("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}</div>}</>} />
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border lg:grid-cols-4">
-          {[[p.with_container ? "Container" : "Material", p.with_container ? boxText(p) : "Stock and POs", p.with_container ? p.container_number || "No number yet" : "No container"], ["Production date", dmy(p.needed_on), p.with_container ? "Container arrival" : "Start date"], ["Parts in by", dmy(partsBy(p)), `${p.parts_days} days before`], ["IQC finished by", dmy(iqcBy(p)), `${p.iqc_days} days before`]].map(([l, v, n]) => (
-            <div key={l} className="bg-card px-4 py-3"><div className="text-xs text-muted-foreground">{l}</div><div className="text-lg font-semibold tabular-nums">{v}</div><div className="text-xs text-muted-foreground">{n}</div></div>
+          {[[p.with_container ? "Container" : "Material", p.with_container ? boxText(p) : "Stock and POs", p.with_container ? p.container_number || "No number yet" : "No container"], ["Production", whenOf(p), p.day_known !== false ? (p.with_container ? "Container arrival" : "Start date") : open && canPlan ? <button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => setForm("edit")}>Enter the date</button> : "No date yet"], ["Parts in by", dmy(partsBy(p)), `${p.parts_days} days before${p.day_known === false ? ` ${dmy(p.needed_on)}` : ""}`], ["IQC finished by", dmy(iqcBy(p)), `${p.iqc_days} days before${p.day_known === false ? ` ${dmy(p.needed_on)}` : ""}`]].map(([l, v, n]) => (
+            <div key={String(l)} className="bg-card px-4 py-3"><div className="text-xs text-muted-foreground">{l}</div><div className="text-lg font-semibold tabular-nums">{v}</div><div className="text-xs text-muted-foreground">{n}</div></div>
           ))}
         </div>
         {p.notes && <p className="text-sm text-muted-foreground">{p.notes}</p>}

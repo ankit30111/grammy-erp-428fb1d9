@@ -20,8 +20,8 @@ export default function Purchase() {
   // Shortages are worked out for the production plans or for the projections. The plans come first as
   // soon as there is one; the switch on the page changes it.
   const wanted = params.get("for");
-  const view = wanted === "plans" || wanted === "projections" ? wanted : plans.some((p) => p.status === "OPEN") ? "plans" : "projections";
-  const setView = (v: "plans" | "projections") => setParams({ tab: "material-shortages", for: v }, { replace: true });
+  const view = wanted === "plans" || wanted === "projections" || wanted === "none" ? wanted : plans.some((p) => p.status === "OPEN") ? "plans" : "projections";
+  const setView = (v: "plans" | "projections" | "none") => setParams({ tab: "material-shortages", for: v }, { replace: true });
   const prepare = (more: Draft[]) => setDrafts(addDrafts(drafts, more));
   const tabs = [
     { id: "material-shortages", label: "Material Shortages" },
@@ -38,9 +38,9 @@ export default function Purchase() {
           <>
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-sm text-muted-foreground">Parts needed for</span>
-              <Segmented label="Parts needed for" value={view} onChange={setView} options={[["plans", "Production plans"], ["projections", "Projections"]]} />
+              <Segmented label="Parts needed for" value={view} onChange={setView} options={[["plans", "Production plans"], ["none", "Without a plan"], ["projections", "Projections"]]} />
             </div>
-            {view === "plans" ? <PlanShortages onPrepare={prepare} /> : <MaterialShortagesPage onPrepare={prepare} />}
+            {view !== "projections" ? <PlanShortages key={view} loose={view === "none"} onPrepare={prepare} /> : <MaterialShortagesPage onPrepare={prepare} />}
           </>
         )}
         {activeTab === "create-po" && <CreatePo drafts={drafts} setDrafts={setDrafts} />}

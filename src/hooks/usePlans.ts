@@ -8,6 +8,8 @@ const db = supabase as any;
 /** What we are building next: a product, a quantity and a date. A container is optional. */
 export interface Plan {
   id: string; plan_number: string; plant_id: string; part_id: string; quantity: number; needed_on: string;
+  /** False: only the month is decided, the day follows later. */
+  day_known?: boolean;
   with_container: boolean; container_number: string | null; import_container_id: string | null; received_on: string | null;
   parts_days: number; iqc_days: number; status: "OPEN" | "CLOSED" | "CANCELLED"; notes: string | null; created_at: string;
   /** What was really made, once the plan is closed. May differ from the planned quantity. */
@@ -41,6 +43,11 @@ export interface OldStock { part_id: string; quantity: number; known: boolean; n
 /* ---- small helpers shared by the plan screens ---- */
 export const num = (n: number | null | undefined) => Number(Number(n ?? 0).toFixed(3)).toLocaleString("en-IN");
 export const dmy = (s?: string | null) => (s ? s.slice(0, 10).split("-").reverse().join("-") : "—");
+export const monthText = (s: string) => new Date(`${s.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+/** When a plan is built: its date, or only its month while the day is open. */
+export const whenOf = (p: Pick<Plan, "needed_on" | "day_known">) => (p.day_known === false ? monthText(p.needed_on) : dmy(p.needed_on));
+/** The day to count from while only the month is known: its first, or its last if the month is running. */
+export const dayIn = (month: string) => (month > today().slice(0, 7) ? `${month}-01` : new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).toISOString().slice(0, 10));
 export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 export const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 export const shiftDate = (iso: string, days: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
@@ -53,7 +60,7 @@ export const partsListLink = (part: string) => `/management/parts?bom=${part}`;
 export const planWork = (p: Plan) => `${(p.parts?.name ?? "").trim()}, ${num(p.quantity)} pcs`;
 export const planName = (p?: Plan | null) => (p ? `${p.plan_number}, ${planWork(p)}` : "No plan");
 
-export const PLAN_KEYS = ["plans", "plan-lines", "plan-progress", "old-stock", "shortages", "purchase_orders", "my-tasks", "stock-count-balances", "inventory", "part-supply"];
+export const PLAN_KEYS = ["plans", "plan-lines", "loose-lines", "loose-needs", "plan-progress", "old-stock", "shortages", "purchase_orders", "my-tasks", "stock-count-balances", "inventory", "part-supply"];
 export const useRefreshPlans = () => {
   const qc = useQueryClient();
   return (more: string[] = []) => { for (const k of [...PLAN_KEYS, ...more]) qc.invalidateQueries({ queryKey: [k] }); };
@@ -89,6 +96,10 @@ const rpcQuery = <T,>(key: string, fn: string) => () => {
 };
 /** Worked out in the database each time it is read, so everybody sees the same figures. */
 export const usePlanLines = rpcQuery<PlanLine>("plan-lines", "plan_lines");
+/** What is needed and in no plan. plan_id of its lines is the id of the need. */
+export interface LooseNeed { id: string; kind: "PO" | "BOUGHT" | "SPARE" | "VOUCHER"; part_id: string | null; label: string; detail: string; quantity: number; due: string; parts_by: string; has_list: boolean }
+export const useLooseNeeds = rpcQuery<LooseNeed>("loose-needs", "loose_needs");
+export const useLooseLines = rpcQuery<PlanLine>("loose-lines", "loose_lines");
 export const usePlanProgress = () => {
   const plantId = usePlantId();
   return useQuery({
